@@ -2,6 +2,7 @@
 'use server';
 
 import type { RailAdapter, PaymentInitiationDetails, RailPaymentResult } from './paymentRails/types';
+import type { Donation } from '@/lib/types'; // Added Donation for suspiciousActivityLog
 import * as mpesaAdapter from './paymentRails/mpesaAdapter';
 import * as airtelAdapter from './paymentRails/airtelAdapter';
 import * as mtnAdapter from './paymentRails/mtnAdapter';
@@ -33,6 +34,8 @@ const adapters: Record<string, RailAdapter> = {
 const MOCK_FEE_PERCENTAGE_CARD = 0.029; // 2.9% for card
 const MOCK_FEE_PERCENTAGE_PAYPAL = 0.034; // 3.4% for PayPal
 
+const AML_THRESHOLD_KES = 100000; // Example threshold for "large" donations in KES for AML flagging
+
 /**
  * Payment Orchestrator: Processes a payment by routing it to the appropriate rail adapter.
  *
@@ -61,7 +64,7 @@ export async function processPayment(
   phoneNumber?: string,
   isRecurring: boolean = false,
   recipientDetails?: PaymentInitiationDetails['recipientDetails'] 
-): Promise<PaymentResult> {
+): Promise<PaymentResult & { suspiciousActivityLog?: Donation['suspiciousActivityLog'] }> {
   const kipochiTransactionId = `KIP_${Date.now()}_${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
   let logMessage = `[PAYMENT_ORCHESTRATOR_INFO] KipochiTX: ${kipochiTransactionId} - Processing payment. Method: ${method}, Amount: ${amount} ${currency}, Donor: ${donorName}, Campaign: ${campaignName}`;
   if (phoneNumber) logMessage += `, Phone: ${phoneNumber}`;
@@ -69,6 +72,14 @@ export async function processPayment(
   if (recipientDetails) logMessage += `, RecipientDetails: ${JSON.stringify(recipientDetails)}`;
   console.log(logMessage);
 
+  // --- Simulated AML/Fraud Check ---
+  let suspiciousActivityLog: Donation['suspiciousActivityLog'] = undefined;
+  // Example: Flag large donations or donations from specific (simulated) high-risk patterns
+  if (currency.toUpperCase() === 'KES' && amount > AML_THRESHOLD_KES) {
+    suspiciousActivityLog = `AML_FLAG: Large donation amount (${amount} ${currency}) exceeded threshold ${AML_THRESHOLD_KES} KES. Manual review suggested.`;
+    console.warn(`[PAYMENT_ORCHESTRATOR_AML_WARN] KipochiTX: ${kipochiTransactionId} - ${suspiciousActivityLog}`);
+  }
+  // Add more sophisticated checks here in a real system (e.g., velocity checks, known fraud lists)
 
   const adapter = adapters[method.toLowerCase()];
 
@@ -90,13 +101,14 @@ export async function processPayment(
       console.log(`[PAYMENT_ORCHESTRATOR_INFO] KipochiTX: ${kipochiTransactionId} - Response from ${method} adapter: Success: ${result.success}, RailTXID: ${result.transactionId || 'N/A'}`);
       // Note: Confirmation and reversal flows are typically handled by the gateway and asynchronous webhooks,
       // or subsequent API calls to the rail adapter for status checks/actions.
-      return result;
+      return { ...result, suspiciousActivityLog };
     } catch (error: any) {
       console.error(`[PAYMENT_ORCHESTRATOR_ERROR] KipochiTX: ${kipochiTransactionId} - Error calling ${method} adapter:`, error);
       return {
         success: false,
         error: `Error processing payment with ${method}: ${error.message}`,
         message: `An unexpected error occurred while trying to pay with ${method}.`,
+        suspiciousActivityLog,
       };
     }
   } else if (method.toLowerCase() === 'card' || method.toLowerCase() === 'paypal') {
@@ -116,13 +128,15 @@ export async function processPayment(
         paymentGatewayReference: `REF_GENERIC_${Date.now()}`,
         message: `Payment of ${currency} ${amount} via ${method} for "${campaignName}" processed successfully.`,
         fees: fees,
+        suspiciousActivityLog,
       };
     } else {
       console.warn(`[PAYMENT_ORCHESTRATOR_FAILURE] KipochiTX: ${kipochiTransactionId} - Simulated ${method} transaction failure.`);
       return {
         success: false,
         error: `Simulated ${method} transaction failure (e.g., declined, fraud check).`,
-        message: `Your ${method} payment of ${currency} ${amount} for "${campaignName}" was declined. Please try a different card or payment method.`
+        message: `Your ${method} payment of ${currency} ${amount} for "${campaignName}" was declined. Please try a different card or payment method.`,
+        suspiciousActivityLog,
       };
     }
   } else {
@@ -131,6 +145,7 @@ export async function processPayment(
       success: false,
       error: `Unsupported payment method: ${method}.`,
       message: `The payment method "${method}" is not supported at this time.`,
+      suspiciousActivityLog,
     };
   }
 }
@@ -147,4 +162,3 @@ export const FX_BUFFER_PERCENTAGE = 0.05; // 5% buffer (configurable per campaig
 // The `processPayment` function would then primarily route relevant payment methods
 // to this `aggregatorAdapter`, which would handle the specific calls to the aggregator's API.
 // The aggregator itself then handles the individual payment rails.
-```

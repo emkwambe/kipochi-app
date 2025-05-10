@@ -126,13 +126,13 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const paymentResult: PaymentResult = await processPayment(
+    const paymentResult = await processPayment(
       input.paymentMethod,
       input.amount,
       input.currency,
       input.donorName,
       targetCampaign.name,
-      undefined, 
+      undefined, // Assuming phoneNumber might be part of donor KYC/profile if needed, or direct input for some methods
       !!input.recurringDetails
     );
 
@@ -182,6 +182,7 @@ export async function POST(request: NextRequest) {
       recurringDetails: input.recurringDetails,
       reconciliationStatus: donationStatus === 'succeeded' ? 'unreconciled' : undefined,
       campaignId: input.campaignId, // Pass campaignId to service
+      suspiciousActivityLog: (paymentResult as any).suspiciousActivityLog, // Capture AML log
     };
 
     const savedDonation = await addDonationToCampaignService(input.campaignId, donationDataForService);
@@ -207,6 +208,7 @@ export async function POST(request: NextRequest) {
         paymentMethod: savedDonation.paymentMethod,
         transactionId: savedDonation.transactionId,
         status: savedDonation.status,
+        suspiciousActivityLog: savedDonation.suspiciousActivityLog, // Include in event
         paymentResult, // Include original payment gateway result for more context
       }
     };
@@ -223,7 +225,7 @@ export async function POST(request: NextRequest) {
     
     // Handle WhatsApp notifications if applicable (copied from makeDonationAction - should be refactored to be event-driven if using message queue fully)
     // For now, direct call remains for immediate user feedback
-    if (donationStatus === 'succeeded') {
+    if (donationStatus === 'succeeded' && !savedDonation.suspiciousActivityLog) { // Only send if not suspicious
       if (targetCampaign.isGroupOnly && targetCampaign.whatsAppGroupId && targetCampaign.sendDonationUpdatesToGroup) {
         const updateMessage = `🎉 New donation for "${targetCampaign.name}"!\nAmount: ${input.amount} ${input.currency}\nFrom: ${input.donorName}\nThank you for your support! 🙏`;
         try {
@@ -244,6 +246,8 @@ export async function POST(request: NextRequest) {
           }
         }
       }
+    } else if (savedDonation.suspiciousActivityLog) {
+        console.info(`[API_INITIATE_PAYMENT_INFO] WhatsApp updates skipped for donation ${savedDonation.id} due to AML flag.`);
     }
      // Handle recurring donation creation notification (simplified)
     if (savedDonation.recurringDetails && savedDonation.recurringDetails.status === 'active') {
@@ -252,7 +256,7 @@ export async function POST(request: NextRequest) {
     }
 
 
-    logAuditApi(user?.id || null, role, 'INITIATE_PAYMENT', 'SUCCESS', 'donation', savedDonation.transactionId, { campaignId: input.campaignId, amount: input.amount, finalStatus: donationStatus });
+    logAuditApi(user?.id || null, role, 'INITIATE_PAYMENT', 'SUCCESS', 'donation', savedDonation.transactionId, { campaignId: input.campaignId, amount: input.amount, finalStatus: donationStatus, amlFlag: !!savedDonation.suspiciousActivityLog });
     return NextResponse.json({ success: true, donation: savedDonation, paymentResult }, { status: 201 });
 
   } catch (error: any) {

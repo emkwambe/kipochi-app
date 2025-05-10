@@ -26,7 +26,7 @@ export type ReconciliationStatus = 'unreconciled' | 'pending_gateway' | 'pending
 export interface Donation {
   id: string;
   donorId?: string; // Link to User ID if donor is registered
-  donorName: string; // Name provided at donation time (could be different from registered user)
+  donorName: string; // Name provided at donation time (could be different from registered user) - Potentially Sensitive PII depending on context
   campaignId: string;
   amount: number; // Gross amount donated by the user
   fees?: number; // Transaction fees charged by the payment gateway
@@ -41,6 +41,7 @@ export interface Donation {
   status?: 'succeeded' | 'pending' | 'failed' | 'refunded' | 'disputed'; // Status of the donation
   reconciliationStatus?: ReconciliationStatus; // Status of reconciliation with payment gateway
   gatewayTimestamp?: string; // Timestamp from the gateway, if different
+  suspiciousActivityLog?: string; // Log entry if flagged by AML/fraud checks
 }
 
 export type CampaignStatus = 'active' | 'upcoming' | 'ended' | 'draft' | 'paused';
@@ -90,7 +91,7 @@ export interface GatewayTransaction {
   timestamp: string; // ISO date string from the gateway
   status: 'completed' | 'failed' | 'refunded' | 'pending_settlement';
   paymentMethod: string;
-  donorIdentifier?: string; // e.g., phone number, email, if provided by gateway
+  donorIdentifier?: string; // e.g., phone number, email, if provided by gateway - Potentially PII
   fees?: number;
   netAmount?: number;
   description?: string; // Gateway's description for the transaction

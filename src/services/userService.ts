@@ -16,11 +16,11 @@ const initializeMockAdmin = async () => {
   const adminPasswordHash = await hashPassword('AdminPassword123!'); // Simulate hashing
   const adminUser: User = {
     id: 'admin-user-001',
-    email: 'admin@kipochi.app',
-    passwordHash: adminPasswordHash,
+    email: 'admin@kipochi.app', // Sensitive PII
+    passwordHash: adminPasswordHash, // Never send to client
     name: 'Kipochi Admin',
     role: 'admin',
-    phoneNumber: '+254000000000', // Ensure mock admin has a phone number
+    phoneNumber: '+254000000000', // Sensitive PII, Ensure mock admin has a phone number
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -31,11 +31,11 @@ const initializeMockAdmin = async () => {
     const donorPasswordHash = await hashPassword('DonorPassword123!');
     const donorUser: User = {
       id: 'donor-user-002',
-      email: 'donor@kipochi.app',
-      passwordHash: donorPasswordHash,
+      email: 'donor@kipochi.app', // Sensitive PII
+      passwordHash: donorPasswordHash, // Never send to client
       name: 'Test Donor',
       role: 'donor',
-      phoneNumber: '+254712345678', // Example phone number
+      phoneNumber: '+254712345678', // Sensitive PII, Example phone number
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -85,7 +85,7 @@ export async function createUser(data: Omit<User, 'id' | 'createdAt' | 'updatedA
 
   const newUser: User = {
     id: pseudoUuidV4(),
-    ...data,
+    ...data, // email and phoneNumber are PII here
     role: data.role || 'donor', // Default role
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -104,7 +104,7 @@ export async function updateUser(id: string, data: Partial<Omit<UserProfile, 'id
   }
   usersStore[userIndex] = {
     ...usersStore[userIndex],
-    ...data,
+    ...data, // name, phoneNumber, avatarUrl are PII here
     updatedAt: new Date().toISOString(),
   };
   console.log(`[USER_SERVICE_INFO] User updated: ${usersStore[userIndex].email}`);
