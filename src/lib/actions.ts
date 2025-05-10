@@ -22,16 +22,17 @@ import {
   updateUserRole as updateUserRoleService, 
   requestPasswordReset as requestPasswordResetService,
   resetPassword as resetPasswordService,
-  PlainTextPassword,
+  type PlainTextPassword,
   findUserById as findUserByIdService,
   getAllUsers as getAllUsersService // Added for admin panel
 } from "@/services/userService";
 import { hashPassword, verifyPassword, generateToken } from "@/services/authService";
 import { setMockSession, clearMockSession, getCurrentUserWithRole, getCurrentUser } from "@/lib/auth";
-import { sendDonationReceiptNotification, sendNewCampaignNotification, sendCampaignUpdateNotification, sendReminderNotification, RecipientContactDetails } from "@/services/notificationService"; 
+import { sendDonationReceiptNotification, sendNewCampaignNotification, sendCampaignUpdateNotification, sendReminderNotification, type RecipientContactDetails } from "@/services/notificationService"; 
 
-import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus, CampaignStatus, Role, User, UserProfile } from "./types";
-import { parseISO, isFuture, isPast } from 'date-fns';
+import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus, CampaignStatus, Role, User, UserProfile, FxSettings, FxRate } from "./types";
+import { parseISO, isFuture, isPast, format } from 'date-fns';
+import { FX_BUFFER_PERCENTAGE } from "@/services/paymentService"; // Import existing global buffer
 
 // --- Utility for Logging ---
 const logAudit = (
@@ -139,7 +140,7 @@ const NotifyWhatsAppGroupActionInputSchema = z.object({
   mediaDataUri: z.string().startsWith("data:", "Media must be a valid data URI.").optional(),
   customMessage: z.string().optional(), 
 });
-type NotifyWhatsAppGroupActionInput = z.infer<typeof NotifyWhatsAppGroupActionSchema>;
+type NotifyWhatsAppGroupActionInput = z.infer<typeof NotifyWhatsAppGroupActionInputSchema>;
 
 const ReconciliationActionInputSchema = z.object({
   campaignId: z.string().min(1, "Campaign ID is required."),
@@ -154,6 +155,26 @@ const ResetPasswordInputSchema = z.object({
     token: z.string().min(1, "Reset token is required."),
     newPassword: z.string().min(8, "New password must be at least 8 characters."),
 });
+
+const FxRateSchema = z.object({
+  pair: z.string(),
+  rate: z.number(),
+  lastUpdated: z.string(),
+});
+
+const FxSettingsInputSchema = z.object({
+  globalBufferPercentage: z.number().min(0).max(100),
+  specificBuffers: z.record(z.string(), z.number().min(0).max(100)).optional(),
+  // rates are typically not updated by user, but fetched from a provider
+});
+export type FxSettingsInput = z.infer<typeof FxSettingsInputSchema>;
+
+const FxSettingsOutputSchema = z.object({
+  globalBufferPercentage: z.number(),
+  specificBuffers: z.record(z.string(), z.number()).optional(),
+  rates: z.array(FxRateSchema),
+});
+export type FxSettingsOutput = z.infer<typeof FxSettingsOutputSchema>;
 
 
 // --- Auth Actions ---
@@ -678,7 +699,7 @@ export async function runReconciliationAction(
 
   } catch (error: any) {
     logAudit(user.id, role, 'RUN_RECONCILIATION', 'FAILURE', 'reconciliation', input.campaignId, { reason: 'Server error', error: error.message, stack: error.stack });
-    // In a production system, this error would trigger an alert.
+    // In a production system, this error might trigger an alert.
     throw new Error(`Server error: Reconciliation failed. ${error.message}`);
   }
 }
@@ -733,7 +754,7 @@ export async function triggerReminderAction(
         return { success: true };
     } catch (error: any) {
         logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'FAILURE', reminderType, relatedCampaignId, { recipientUserId: targetUserId, error: error.message, stack: error.stack });
-        // In a production system, this error would trigger an alert.
+        // In a production system, this error might trigger an alert.
         return { success: false, error: error.message };
     }
 }
@@ -754,7 +775,67 @@ export async function getAllUsersAction(): Promise<UserProfile[]> {
     return users;
   } catch (error: any) {
     logAudit(user.id, role, 'GET_ALL_USERS', 'FAILURE', 'user_management', undefined, { reason: 'Server error', error: error.message, stack: error.stack });
-    // In a production system, this error would trigger an alert.
+    // In a production system, this error might trigger an alert.
     throw new Error("Failed to fetch users.");
   }
+}
+
+// --- FX Management Actions ---
+// Store FX settings in memory for simulation
+let MOCK_FX_SETTINGS: FxSettings = {
+  globalBufferPercentage: FX_BUFFER_PERCENTAGE * 100, // Store as percentage
+  specificBuffers: {
+    "USD/KES": 3.0, // 3% buffer specifically for USD to KES
+  },
+  rates: [ // These would be fetched from an external API in a real app
+    { pair: "USD/KES", rate: 130.50, lastUpdated: new Date().toISOString() },
+    { pair: "EUR/KES", rate: 140.20, lastUpdated: new Date().toISOString() },
+    { pair: "GBP/KES", rate: 155.75, lastUpdated: new Date().toISOString() },
+  ],
+};
+
+
+export async function getFxSettingsAction(): Promise<FxSettingsOutput> {
+  const { user, role } = await getCurrentUserWithRole();
+  logAudit(user?.id || null, role, 'GET_FX_SETTINGS_ATTEMPT', 'INITIATED', 'fx_settings');
+
+  if (!user || role !== 'admin') {
+    logAudit(user?.id || null, role, 'GET_FX_SETTINGS', 'FAILURE', 'fx_settings', undefined, { reason: 'Unauthorized' });
+    throw new Error("Unauthorized: Only admins can view FX settings.");
+  }
+  // Simulate fetching FX rates - in a real app, this would call an FX API
+  MOCK_FX_SETTINGS.rates = MOCK_FX_SETTINGS.rates.map(r => ({...r, rate: r.rate * (1 + (Math.random() -0.5) * 0.02 ), lastUpdated: new Date().toISOString() })); // Simulate slight fluctuations
+
+  logAudit(user.id, role, 'GET_FX_SETTINGS', 'SUCCESS', 'fx_settings', undefined, { settings: MOCK_FX_SETTINGS });
+  return MOCK_FX_SETTINGS;
+}
+
+export async function updateFxSettingsAction(
+  rawInput: FxSettingsInput
+): Promise<FxSettingsOutput> {
+  const { user, role } = await getCurrentUserWithRole();
+  logAudit(user?.id || null, role, 'UPDATE_FX_SETTINGS_ATTEMPT', 'INITIATED', 'fx_settings', undefined, { input: rawInput });
+
+  if (!user || role !== 'admin') {
+    logAudit(user?.id || null, role, 'UPDATE_FX_SETTINGS', 'FAILURE', 'fx_settings', undefined, { reason: 'Unauthorized' });
+    throw new Error("Unauthorized: Only admins can update FX settings.");
+  }
+
+  const validationResult = FxSettingsInputSchema.safeParse(rawInput);
+  if (!validationResult.success) {
+    const errorDetails = validationResult.error.flatten().fieldErrors;
+    logAudit(user.id, role, 'UPDATE_FX_SETTINGS', 'FAILURE', 'fx_settings', undefined, { reason: 'Validation failed', errors: errorDetails });
+    throw new Error(`Invalid FX settings data. Errors: ${JSON.stringify(errorDetails)}`);
+  }
+  const data = validationResult.data;
+
+  // Update mock settings
+  MOCK_FX_SETTINGS.globalBufferPercentage = data.globalBufferPercentage;
+  if (data.specificBuffers) {
+    MOCK_FX_SETTINGS.specificBuffers = { ...MOCK_FX_SETTINGS.specificBuffers, ...data.specificBuffers };
+  }
+  // Note: Rates are not updated by this action, only buffers.
+
+  logAudit(user.id, role, 'UPDATE_FX_SETTINGS', 'SUCCESS', 'fx_settings', undefined, { updatedSettings: MOCK_FX_SETTINGS });
+  return MOCK_FX_SETTINGS;
 }

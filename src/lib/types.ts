@@ -130,3 +130,16 @@ export interface AuthSession {
   token: string; // Simulated JWT
   expiresAt: string; // ISO Date string
 }
+
+// FX Management Types
+export interface FxRate {
+  pair: string; // e.g., "USD/KES"
+  rate: number;
+  lastUpdated: string; // ISO Date string
+}
+
+export interface FxSettings {
+  globalBufferPercentage: number;
+  specificBuffers?: Record<string, number>; // e.g., {"USD/KES": 0.03}
+  rates: FxRate[]; // Mocked rates for display
+}

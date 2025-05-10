@@ -35,7 +35,8 @@ import {
     LogOut,
     DollarSign,
     BellRing,
-    Percent
+    Percent,
+    TrendingUp as TrendingUpIcon, // FX Icon
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -48,15 +49,16 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useCampaignsContext } from '@/contexts/CampaignsContext';
-import type { Campaign as ContextCampaign, Donation as ContextDonation, ReconciliationReport, ReconciliationStatus, CampaignStatus, UserProfile, Role as UserRole } from '@/lib/types';
+import type { Campaign as ContextCampaign, Donation as ContextDonation, ReconciliationReport, ReconciliationStatus, CampaignStatus, UserProfile, Role as UserRole, FxSettings, FxRate } from '@/lib/types';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import Link from 'next/link';
 import { CampaignAnalyticsDashboard } from '@/components/analytics/CampaignAnalyticsDashboard';
-import { runReconciliationAction, createCampaignAction, loginUserAction, logoutUserAction, registerUserAction, updateUserRoleAction } from '@/lib/actions'; // Import new actions
-import { format, subMonths, startOfDay, endOfDay, isPast, isFuture, parseISO } from 'date-fns';
+import { runReconciliationAction, createCampaignAction, loginUserAction, logoutUserAction, registerUserAction, updateUserRoleAction, getFxSettingsAction, updateFxSettingsAction } from '@/lib/actions'; // Import new actions
+import { format, subMonths, startOfDay, endOfDay, isPast, isFuture, parseISO, formatDistanceToNow } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 
 // Mock user data is now primarily managed by auth state, but we keep a placeholder if needed
@@ -503,8 +505,13 @@ export default function FundraisingAppPage() {
     const [defaultCurrency, setDefaultCurrency] = useState('KES');
     const [domesticFeeRate, setDomesticFeeRate] = useState(1.5); // Percentage
     const [internationalFeeRate, setInternationalFeeRate] = useState(3.0); // Percentage
-    const [fxBuffer, setFxBuffer] = useState(5.0); // Percentage
+    // const [fxBuffer, setFxBuffer] = useState(5.0); // Percentage // Replaced by fxSettings
     const [adminEmailForNotifications, setAdminEmailForNotifications] = useState('admin-alerts@kipochi.app');
+
+    // FX Management State (for admin)
+    const [fxSettings, setFxSettings] = useState<FxSettings | null>(null);
+    const [fxLoading, setFxLoading] = useState<boolean>(false);
+    const [updatedGlobalBuffer, setUpdatedGlobalBuffer] = useState<number>(0);
 
 
     interface NewCampaignFormState {
@@ -554,8 +561,17 @@ export default function FundraisingAppPage() {
             // Simulate fetching all users for admin
             // In a real app, this would be an API call
             import('@/services/userService').then(service => service.getAllUsers()).then(setAllUsers);
+            
+            // Fetch FX Settings for admin
+            setFxLoading(true);
+            getFxSettingsAction().then(settings => {
+                setFxSettings(settings);
+                setUpdatedGlobalBuffer(settings.globalBufferPercentage);
+            }).catch(err => {
+                toast({ title: "Error fetching FX settings", description: err.message, variant: "destructive" });
+            }).finally(() => setFxLoading(false));
         }
-    }, [currentUser]);
+    }, [currentUser, toast]);
 
 
     const handleLogin = async () => {
@@ -696,7 +712,7 @@ export default function FundraisingAppPage() {
             paymentMethod: paymentMethod, 
             date: new Date().toISOString(), 
             donorId: currentUser?.id, // Add donorId if user is logged in
-        }); 
+        } as Donation);  // Cast to Donation to satisfy type, assuming contextAddDonation generates ID etc.
         
         if (newDonation) {
             logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'CONFIRM_DONATION', 'SUCCESS', 'donation', campaignId, { donationId: newDonation.id, amount, paymentMethod });
@@ -774,6 +790,33 @@ export default function FundraisingAppPage() {
         setAuthLoading(false);
     };
 
+    const handleUpdateFxSettings = async () => {
+        if (!currentUser || currentUser.role !== 'admin' || !fxSettings) {
+            toast({title: "Unauthorized or No FX Settings Loaded", description: "Action requires admin privileges and loaded FX settings.", variant: "destructive"});
+            return;
+        }
+        setFxLoading(true);
+        logAuditFrontend(currentUser.id, currentUser.role, 'UPDATE_FX_SETTINGS_ATTEMPT', 'ATTEMPTED', 'fx_settings', undefined, { globalBuffer: updatedGlobalBuffer });
+        
+        const inputData = {
+            globalBufferPercentage: updatedGlobalBuffer,
+            // specificBuffers: fxSettings.specificBuffers, // If implementing specific buffer updates
+        };
+
+        try {
+            const updatedSettings = await updateFxSettingsAction(inputData);
+            setFxSettings(updatedSettings);
+            setUpdatedGlobalBuffer(updatedSettings.globalBufferPercentage); // Re-sync with potentially modified value from backend
+            toast({ title: "FX Settings Updated", description: `Global buffer set to ${updatedSettings.globalBufferPercentage}%.` });
+            logAuditFrontend(currentUser.id, currentUser.role, 'UPDATE_FX_SETTINGS', 'SUCCESS', 'fx_settings', undefined, { newGlobalBuffer: updatedSettings.globalBufferPercentage });
+        } catch (error: any) {
+            toast({ title: "FX Settings Update Failed", description: error.message || "Could not update FX settings.", variant: "destructive" });
+            logAuditFrontend(currentUser.id, currentUser.role, 'UPDATE_FX_SETTINGS', 'FAILURE', 'fx_settings', undefined, { error: error.message });
+        } finally {
+            setFxLoading(false);
+        }
+    };
+
 
     if (isLoadingCampaigns && !currentUser) { // Adjust loading state logic if needed
         return (
@@ -843,7 +886,7 @@ export default function FundraisingAppPage() {
                     logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'SWITCH_MCHANGA_TAB', 'VIEWED', 'tab', tabValue);
                 }}
             >
-                <TabsList className="mb-4 grid w-full grid-cols-2 sm:grid-cols-5">
+                <TabsList className="mb-4 grid w-full grid-cols-2 sm:grid-cols-6"> {/* Updated grid-cols */}
                     <TabsTrigger value="campaigns" className="flex items-center gap-2">
                         <ListChecks className='h-4 w-4' />
                         Campaigns
@@ -861,6 +904,10 @@ export default function FundraisingAppPage() {
                          <TabsTrigger value="reconciliation" className="flex items-center gap-2">
                             <Shuffle className='h-4 w-4' />
                             Reconciliation
+                        </TabsTrigger>
+                        <TabsTrigger value="fxManagement" className="flex items-center gap-2">
+                            <TrendingUpIcon className='h-4 w-4' />
+                            FX Management
                         </TabsTrigger>
                         </>
                     )}
@@ -1128,10 +1175,7 @@ export default function FundraisingAppPage() {
                                                     </SelectContent>
                                                 </Select>
                                             </div>
-                                            <div>
-                                                <Label htmlFor="fx-buffer">FX Buffer (%)</Label>
-                                                <Input id="fx-buffer" type="number" value={fxBuffer} onChange={e => setFxBuffer(parseFloat(e.target.value))} placeholder="e.g., 5" />
-                                            </div>
+                                            {/* FX Buffer input is now part of FX Management Tab */}
                                         </div>
                                         <div>
                                             <Label htmlFor="domestic-fee">Domestic Transaction Fee (%)</Label>
@@ -1175,8 +1219,91 @@ export default function FundraisingAppPage() {
                                 </Card>
 
                                 <Button onClick={() => logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'ADMIN_ATTEMPT_SAVE_SETTINGS', 'ATTEMPTED', 'setting_all', undefined, { 
-                                    defaultCurrency, domesticFeeRate, internationalFeeRate, fxBuffer, adminEmailForNotifications 
+                                    defaultCurrency, domesticFeeRate, internationalFeeRate, adminEmailForNotifications 
                                 })} className="mt-6">Save Settings (Simulated)</Button>
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
+                     <TabsContent value="fxManagement">
+                        <Card className="shadow-lg">
+                            <CardHeader>
+                                <CardTitle className="text-primary flex items-center gap-2">
+                                    <TrendingUpIcon className="h-5 w-5" /> FX Management
+                                </CardTitle>
+                                <CardDescription>View simulated exchange rates and configure FX buffers (Admin only).</CardDescription>
+                            </CardHeader>
+                            <CardContent className="space-y-6">
+                                {fxLoading && (
+                                    <div className="flex items-center justify-center p-6">
+                                        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                                        <p className="ml-2 text-muted-foreground">Loading FX Settings...</p>
+                                    </div>
+                                )}
+                                {!fxLoading && fxSettings && (
+                                    <>
+                                        <div>
+                                            <h3 className="text-lg font-semibold mb-2 text-foreground">Simulated Exchange Rates</h3>
+                                            <Table>
+                                                <TableHeader>
+                                                    <TableRow>
+                                                        <TableHead>Currency Pair</TableHead>
+                                                        <TableHead className="text-right">Rate</TableHead>
+                                                        <TableHead>Last Updated</TableHead>
+                                                    </TableRow>
+                                                </TableHeader>
+                                                <TableBody>
+                                                    {fxSettings.rates.map(rate => (
+                                                        <TableRow key={rate.pair}>
+                                                            <TableCell>{rate.pair}</TableCell>
+                                                            <TableCell className="text-right">{rate.rate.toFixed(4)}</TableCell>
+                                                            <TableCell>{formatDistanceToNow(parseISO(rate.lastUpdated), { addSuffix: true })}</TableCell>
+                                                        </TableRow>
+                                                    ))}
+                                                </TableBody>
+                                            </Table>
+                                            <p className="text-xs text-muted-foreground mt-1">Note: These rates are for simulation and demonstration purposes only. Real applications integrate with live FX APIs.</p>
+                                        </div>
+                                        
+                                        <div>
+                                            <h3 className="text-lg font-semibold mb-2 text-foreground mt-4">FX Buffer Configuration</h3>
+                                             <div className="space-y-4 p-4 border rounded-md bg-muted/30">
+                                                <div>
+                                                    <Label htmlFor="global-fx-buffer">Global FX Buffer (%)</Label>
+                                                    <Input 
+                                                        id="global-fx-buffer" 
+                                                        type="number" 
+                                                        value={updatedGlobalBuffer} 
+                                                        onChange={e => setUpdatedGlobalBuffer(parseFloat(e.target.value))} 
+                                                        placeholder="e.g., 5" 
+                                                        step="0.1"
+                                                    />
+                                                    <p className="text-xs text-muted-foreground mt-1">A percentage added to the exchange rate to cover volatility for international transactions. E.g., 5 for 5%.</p>
+                                                </div>
+                                                {/* Placeholder for specific pair buffers if needed later */}
+                                                {/* 
+                                                <div>
+                                                    <Label>Specific Pair Buffers (Optional)</Label>
+                                                     {fxSettings.specificBuffers && Object.entries(fxSettings.specificBuffers).map(([pair, buffer]) => (
+                                                        <div key={pair} className="flex items-center gap-2 mt-1">
+                                                            <span>{pair}:</span>
+                                                            <Input type="number" defaultValue={buffer} className="w-20" placeholder="e.g. 3" 
+                                                                // onChange={(e) => handleSpecificBufferChange(pair, parseFloat(e.target.value))}
+                                                            /> %
+                                                        </div>
+                                                    ))}
+                                                </div> 
+                                                */}
+                                                <Button onClick={handleUpdateFxSettings} disabled={fxLoading} className="mt-2">
+                                                    {fxLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                    Save FX Buffer Settings (Simulated)
+                                                </Button>
+                                             </div>
+                                        </div>
+                                    </>
+                                )}
+                                {!fxLoading && !fxSettings && (
+                                    <p className="text-muted-foreground text-center py-6">Could not load FX settings.</p>
+                                )}
                             </CardContent>
                         </Card>
                     </TabsContent>
@@ -1262,6 +1389,7 @@ export default function FundraisingAppPage() {
         </div>
     );
 };
+
 
 
 
