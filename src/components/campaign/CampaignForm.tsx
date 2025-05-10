@@ -16,7 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { createCampaignAction } from "@/lib/actions";
+import { createCampaignAction, notifyGroupCampaignCreatedAction } from "@/lib/actions";
 import { useCampaignsContext } from "@/contexts/CampaignsContext";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
@@ -43,15 +43,13 @@ const campaignFormSchema = z.object({
   isGroupOnly: z.boolean().default(false).optional(),
   whatsAppGroupId: z.string().optional().or(z.literal('')),
 }).refine(data => {
-  if (data.isGroupOnly && !data.whatsAppGroupId) {
-    // This validation could be enabled if WhatsApp Group ID is mandatory when isGroupOnly is true
-    // For now, we'll allow it to be optional as per previous thoughts.
-    // return false; 
-  }
+  // if (data.isGroupOnly && !data.whatsAppGroupId) { // Validation if ID is strictly required
+  //   return false; 
+  // } // Currently allowing Group ID to be optional even if isGroupOnly is true
   return true;
 }, {
   // message: "WhatsApp Group ID is required if this is a group-only campaign.",
-  // path: ["whatsAppGroupId"], // an error message will be displayed on the whatsAppGroupId field
+  // path: ["whatsAppGroupId"],
 });
 
 type CampaignFormValues = z.infer<typeof campaignFormSchema>;
@@ -123,7 +121,31 @@ export function CampaignForm() {
         description: `Your campaign "${newCampaign.name}" has been successfully created.`,
         variant: "default",
       });
+      
+      // Notify WhatsApp group if applicable
+      if (newCampaign.isGroupOnly && newCampaign.whatsAppGroupId) {
+        toast({
+          title: "Notifying Group",
+          description: `Attempting to notify WhatsApp group ${newCampaign.whatsAppGroupId}...`,
+          variant: "default",
+        });
+        notifyGroupCampaignCreatedAction({
+          groupId: newCampaign.whatsAppGroupId,
+          campaignName: newCampaign.name,
+        }).then(response => {
+          if (response.success) {
+            toast({ title: "WhatsApp Group Notified", description: "The group has been informed about the new campaign.", variant: "default" });
+          } else {
+            toast({ title: "WhatsApp Notification Failed", description: response.error || "Could not notify the group.", variant: "destructive" });
+          }
+        }).catch(err => {
+          console.error("Error calling notifyGroupCampaignCreatedAction:", err);
+          toast({ title: "WhatsApp Notification Error", description: "An unexpected error occurred while trying to notify the group.", variant: "destructive"})
+        });
+      }
+
       router.push(`/campaigns/${newCampaign.id}`);
+
     } catch (error) {
       console.error("Failed to create campaign:", error);
       toast({
@@ -314,7 +336,7 @@ export function CampaignForm() {
                       <Input placeholder="Enter WhatsApp Group ID" {...field} value={field.value ?? ""} />
                     </FormControl>
                     <FormDescription>
-                      If this campaign is tied to a specific WhatsApp group, enter its ID here.
+                      If this campaign is tied to a specific WhatsApp group, enter its ID here. This ID will be used for simulated notifications.
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
@@ -338,3 +360,4 @@ export function CampaignForm() {
     </Card>
   );
 }
+

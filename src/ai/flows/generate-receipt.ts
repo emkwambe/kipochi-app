@@ -26,7 +26,7 @@ const GenerateAutomatedReceiptOutputSchema = z.object({
   receiptImage: z
     .string()
     .describe(
-      'A data URI of the generated receipt image, must include a MIME type and use Base64 encoding. Expected format: \'data:<mimetype>;base64,<encoded_data>\'.'
+      "A data URI of the generated receipt image, must include a MIME type and use Base64 encoding. Expected format: 'data:<mimetype>;base64,<encoded_data>'."
     ),
 });
 export type GenerateAutomatedReceiptOutput = z.infer<
@@ -57,11 +57,6 @@ The receipt should have a deep green (#1A5248) background with warm gold (#FFC10
 Ensure the image is suitable for sharing on WhatsApp.
 
 Output the image as a data URI.
-
-Here is an example of how to define a media in the prompt, in case it is needed:
-{{media url='data:<mime_type>;base64,<b64_encoded_image>'}}
-
-Note that the model you are using is experimental and may not be very good at generating images. Try to generate it anyway. You must provide both TEXT and IMAGE in the config.
 `,
   config: {
     safetySettings: [
@@ -110,3 +105,4 @@ const generateAutomatedReceiptFlow = ai.defineFlow(
     return {receiptImage: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='}; // 1x1 transparent PNG
   }
 );
+

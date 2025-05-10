@@ -155,3 +155,29 @@ export async function notifyWhatsAppGroupAboutStoryAction(
     };
   }
 }
+
+interface NotifyGroupCampaignCreatedInput {
+  groupId: string;
+  campaignName: string;
+}
+
+export async function notifyGroupCampaignCreatedAction(
+  input: NotifyGroupCampaignCreatedInput
+): Promise<SendWhatsAppMessageOutput> {
+  console.log("Server Action: Notifying WhatsApp group about new campaign creation", input);
+  const message = `Salaam! A new Kipochi fundraising campaign "${input.campaignName}" has been set up for this group. Let's make it a success! 🎉`;
+
+  try {
+    const result = await sendWhatsAppMessage({
+      phoneNumber: input.groupId, // Assuming groupId can be used as a phoneNumber for the simulation
+      message: message,
+    });
+    return result;
+  } catch (error) {
+    console.error("Error sending WhatsApp notification for new campaign:", error);
+    return {
+      success: false,
+      error: "Failed to send WhatsApp notification for new campaign due to an internal error.",
+    };
+  }
+}
