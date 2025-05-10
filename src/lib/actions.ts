@@ -1,9 +1,11 @@
+// src/lib/actions.ts
 "use server";
 
+import { z } from "zod";
 import { generateAutomatedReceipt } from "@/ai/flows/generate-receipt";
 import { generateImpactStorySummary } from "@/ai/flows/generate-impact-summary";
 import { sendWhatsAppMessage, type SendWhatsAppMessageOutput } from "@/ai/flows/send-whatsapp-message";
-import { processPayment, type PaymentResult } from "@/services/paymentService"; // Import payment service
+import { processPayment, type PaymentResult } from "@/services/paymentService";
 import type { Campaign, Donation, ImpactStory } from "./types";
 
 const pseudoUuidV4 = () => {
@@ -17,10 +19,66 @@ const pseudoUuidV4 = () => {
   });
 };
 
+// --- Zod Schemas for Action Inputs ---
+
+const CreateCampaignActionInputSchema = z.object({
+  name: z.string().min(3, "Campaign name must be at least 3 characters."),
+  description: z.string().min(10, "Description must be at least 10 characters."),
+  goalAmount: z.number().positive("Goal amount must be positive."),
+  creatorName: z.string().min(2, "Creator name must be at least 2 characters."),
+  currency: z.string().length(3, "Currency code must be 3 characters.").optional().default("KES"),
+  category: z.string().min(3, "Category is required.").optional().default("General"),
+  endDate: z.string().optional().refine(val => !val || !isNaN(Date.parse(val)), {
+    message: "End date must be a valid date string."
+  }).refine(val => !val || new Date(val) > new Date(), {
+    message: "End date must be in the future."
+  }),
+  coverImage: z.string().url("Cover image must be a valid URL.").optional().or(z.literal('')),
+  isGroupOnly: z.boolean().optional().default(false),
+  whatsAppGroupId: z.string().optional().or(z.literal('')),
+});
+type CreateCampaignActionInput = z.infer<typeof CreateCampaignActionInputSchema>;
+
+
+const MakeDonationActionInputSchema = z.object({
+  campaignId: z.string().min(1, "Campaign ID is required."),
+  campaignName: z.string().min(1, "Campaign name is required."),
+  donorName: z.string().min(2, "Donor name must be at least 2 characters."),
+  amount: z.number().positive("Amount must be positive."),
+  currency: z.string().length(3, "Currency code must be 3 characters."),
+  paymentMethod: z.string().min(3, "Payment method is required."),
+});
+type MakeDonationActionInput = z.infer<typeof MakeDonationActionInputSchema>;
+
+
+const GenerateStorySummaryActionInputSchema = z.object({
+  campaignId: z.string().min(1, "Campaign ID is required."),
+  title: z.string().min(3, "Story title must be at least 3 characters."),
+  mediaDataUri: z.string().startsWith("data:", "Media must be a valid data URI."),
+});
+type GenerateStorySummaryActionInput = z.infer<typeof GenerateStorySummaryActionInputSchema>;
+
+
+const NotifyWhatsAppGroupActionInputSchema = z.object({
+  groupId: z.string().min(5, "WhatsApp Group ID must be valid."), // Basic validation
+  campaignName: z.string().min(1, "Campaign name is required."),
+  storyTitle: z.string().optional(), // Optional for general campaign creation notification
+  storySummary: z.string().optional(),
+});
+type NotifyWhatsAppGroupActionInput = z.infer<typeof NotifyWhatsAppGroupActionInputSchema>;
+
+
+// --- Server Actions ---
 
 export async function createCampaignAction(
-  data: Omit<Campaign, "id" | "currentAmount" | "donations" | "impactStories" | "startDate">
+  rawData: CreateCampaignActionInput
 ): Promise<Campaign> {
+  const validationResult = CreateCampaignActionInputSchema.safeParse(rawData);
+  if (!validationResult.success) {
+    console.error("Server Action: Create campaign validation failed", validationResult.error.flatten());
+    throw new Error(`Invalid campaign data: ${validationResult.error.flatten().fieldErrors}`);
+  }
+  const data = validationResult.data;
   console.log("Server Action: Creating campaign", data);
 
   const newCampaign: Campaign = {
@@ -30,9 +88,9 @@ export async function createCampaignAction(
     donations: [],
     impactStories: [],
     startDate: new Date().toISOString(),
-    currency: data.currency || 'KES',
-    isGroupOnly: data.isGroupOnly || false,
-    whatsAppGroupId: data.whatsAppGroupId || undefined,
+    // currency is already handled by schema default
+    // isGroupOnly is already handled by schema default
+    // whatsAppGroupId is already handled by schema
   };
   
   await new Promise(resolve => setTimeout(resolve, 500)); 
@@ -40,35 +98,28 @@ export async function createCampaignAction(
   return newCampaign;
 }
 
-interface MakeDonationInput {
-  campaignId: string;
-  campaignName: string;
-  donorName: string;
-  amount: number;
-  currency: string;
-  paymentMethod: string; // Added paymentMethod
-  // phoneNumber?: string; // Could be added if needed for specific payment methods
-}
-
-// Output now includes more fields from the Donation type
 interface MakeDonationOutput extends Omit<Donation, 'id' | 'date'> {
-  date: string; // Ensure date is part of the output
+  date: string;
   receiptImage: string;
 }
 
 export async function makeDonationAction(
-  input: MakeDonationInput
+  rawInput: MakeDonationActionInput
 ): Promise<MakeDonationOutput> {
+  const validationResult = MakeDonationActionInputSchema.safeParse(rawInput);
+  if (!validationResult.success) {
+    console.error("Server Action: Make donation validation failed", validationResult.error.flatten());
+    throw new Error(`Invalid donation data: ${validationResult.error.flatten().fieldErrors}`);
+  }
+  const input = validationResult.data;
   console.log("Server Action: Making donation", input);
   
-  // 1. Process Payment (Simulated)
   const paymentResult: PaymentResult = await processPayment(
     input.paymentMethod,
     input.amount,
     input.currency,
     input.donorName,
     input.campaignName
-    // input.phoneNumber // Pass if available and needed
   );
 
   if (!paymentResult.success || !paymentResult.transactionId) {
@@ -78,7 +129,6 @@ export async function makeDonationAction(
 
   console.log("Payment successful:", paymentResult);
 
-  // 2. Generate Receipt (if payment was successful)
   const donationDate = new Date();
   let receiptImage = "https://picsum.photos/seed/defaultreceipt/300/450"; 
   try {
@@ -86,7 +136,7 @@ export async function makeDonationAction(
       donorName: input.donorName,
       amount: input.amount,
       campaignName: input.campaignName,
-      transactionId: paymentResult.transactionId, // Use transactionId from payment result
+      transactionId: paymentResult.transactionId,
       date: donationDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
     });
     if (receiptOutput.receiptImage) {
@@ -96,38 +146,34 @@ export async function makeDonationAction(
     }
   } catch (error) {
     console.error("Error generating AI receipt:", error);
-    // Continue even if receipt generation fails, payment was successful
   }
   
-  // **DATABASE INTERACTION POINT (Simulated)**
-  // - Record donation with paymentResult.transactionId, paymentMethod, etc.
-  // - Update campaign's currentAmount.
-  await new Promise(resolve => setTimeout(resolve, 300)); // Simulate DB write
+  await new Promise(resolve => setTimeout(resolve, 300)); 
 
   return {
     donorName: input.donorName,
     amount: input.amount,
     transactionId: paymentResult.transactionId,
-    paymentMethod: input.paymentMethod, // Include paymentMethod
+    paymentMethod: input.paymentMethod,
     date: donationDate.toISOString(),
     receiptImage: receiptImage,
     currency: input.currency,
-    paymentGatewayReference: paymentResult.paymentGatewayReference, // Include gateway reference
+    paymentGatewayReference: paymentResult.paymentGatewayReference,
   };
-}
-
-interface GenerateStorySummaryInput {
-  campaignId: string;
-  title: string;
-  mediaDataUri: string; 
 }
 
 interface GenerateStorySummaryOutput extends Omit<ImpactStory, 'id' | 'date' | 'campaignId' > {}
 
 
 export async function generateStorySummaryAction(
-  input: GenerateStorySummaryInput
+  rawInput: GenerateStorySummaryActionInput
 ): Promise<GenerateStorySummaryOutput> {
+  const validationResult = GenerateStorySummaryActionInputSchema.safeParse(rawInput);
+  if (!validationResult.success) {
+    console.error("Server Action: Generate story summary validation failed", validationResult.error.flatten());
+    throw new Error(`Invalid story data: ${validationResult.error.flatten().fieldErrors}`);
+  }
+  const input = validationResult.data;
   console.log("Server Action: Generating story summary for campaign", input.campaignId);
   
   let summary = "Impact story summary generated by AI."; 
@@ -153,16 +199,17 @@ export async function generateStorySummaryAction(
   };
 }
 
-interface NotifyWhatsAppGroupInput {
-  groupId: string;
-  campaignName: string;
-  storyTitle: string;
-  storySummary?: string;
-}
 
 export async function notifyWhatsAppGroupAboutStoryAction(
-  input: NotifyWhatsAppGroupInput
+  rawInput: NotifyWhatsAppGroupActionInput
 ): Promise<SendWhatsAppMessageOutput> {
+  const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput);
+  if (!validationResult.success) {
+    console.error("Server Action: Notify WhatsApp group (story) validation failed", validationResult.error.flatten());
+    throw new Error(`Invalid notification data: ${validationResult.error.flatten().fieldErrors}`);
+  }
+  const input = validationResult.data;
+
   console.log("Server Action: Notifying WhatsApp group about new story", input);
   const message = `📣 New Impact Story for "${input.campaignName}"!\n\nTitle: ${input.storyTitle}\n${input.storySummary ? `Summary: ${input.storySummary}\n` : ''}\nCheck out the campaign page for more details.`;
 
@@ -181,14 +228,17 @@ export async function notifyWhatsAppGroupAboutStoryAction(
   }
 }
 
-interface NotifyGroupCampaignCreatedInput {
-  groupId: string;
-  campaignName: string;
-}
 
 export async function notifyGroupCampaignCreatedAction(
-  input: NotifyGroupCampaignCreatedInput
+  rawInput: NotifyWhatsAppGroupActionInput // Reusing the schema, as it fits
 ): Promise<SendWhatsAppMessageOutput> {
+  const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput);
+   if (!validationResult.success) {
+    console.error("Server Action: Notify WhatsApp group (campaign creation) validation failed", validationResult.error.flatten());
+    throw new Error(`Invalid notification data: ${validationResult.error.flatten().fieldErrors}`);
+  }
+  const input = validationResult.data;
+
   console.log("Server Action: Notifying WhatsApp group about new campaign creation", input);
   const message = `Salaam! A new Kipochi fundraising campaign "${input.campaignName}" has been set up for this group. Let's make it a success! 🎉`;
 
