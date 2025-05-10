@@ -9,7 +9,13 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "echo \"Error: no test specified, please configure your test runner\" && exit 1",
+    "test:unit": "echo \"Error: no unit test runner configured\" && exit 1",
+    "test:integration": "echo \"Error: no integration test runner configured\" && exit 1",
+    "test:e2e": "echo \"Error: no e2e test runner configured\" && exit 1",
+    "test:performance": "echo \"Error: no performance test runner configured\" && exit 1",
+    "test:security": "echo \"Error: no security test scanner configured\" && exit 1"
   },
   "dependencies": {
     "@genkit-ai/googleai": "^1.8.0",
@@ -74,4 +80,3 @@
     "typescript": "^5"
   }
 }
-
