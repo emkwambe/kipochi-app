@@ -59,9 +59,7 @@ Ensure the image is suitable for sharing on WhatsApp.
 Output the image as a data URI.
 
 Here is an example of how to define a media in the prompt, in case it is needed:
-```ts
 {{media url='data:<mime_type>;base64,<b64_encoded_image>'}}
-```
 
 Note that the model you are using is experimental and may not be very good at generating images. Try to generate it anyway. You must provide both TEXT and IMAGE in the config.
 `,
@@ -96,11 +94,19 @@ const generateAutomatedReceiptFlow = ai.defineFlow(
   async input => {
     const {media} = await ai.generate({
       model: 'googleai/gemini-2.0-flash-exp',
-      prompt: prompt(input).prompt,
+      prompt: prompt(input).prompt, // Use the prompt text directly
       config: {
         responseModalities: ['TEXT', 'IMAGE'],
       },
     });
-    return {receiptImage: media.url!};
+    // Ensure media and media.url exist before trying to access url
+    if (media && media.url) {
+      return {receiptImage: media.url};
+    }
+    // Fallback or error handling if media or media.url is undefined
+    // For example, return a placeholder or throw an error
+    console.error("Failed to generate receipt image, media object or URL is undefined.");
+    // Returning a placeholder, adjust as needed for your application's error handling
+    return {receiptImage: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='}; // 1x1 transparent PNG
   }
 );

@@ -17,5 +17,167 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { makeDonationAction } from "@/lib/actions";
 import { useCampaignsContext } from "@/contexts/CampaignsContext";
 import { useToast } from "@/hooks/use-toast";
-import type { Campaign, Donation } from "@/lib/types";
-import { useState }
+import type { Campaign } from "@/lib/types";
+import { useState } from "react";
+import { Loader2, Send } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+const donationFormSchema = z.object({
+  donorName: z.string().min(2, "Name must be at least 2 characters long."),
+  amount: z.coerce.number().positive("Amount must be a positive number."),
+  paymentMethod: z.string().min(3, "Payment method is required.").default("MobileMoney"), // Example, can be extended
+});
+
+type DonationFormValues = z.infer<typeof donationFormSchema>;
+
+interface DonationFormProps {
+  campaign: Campaign;
+  onDonationSuccess?: () => void;
+}
+
+const paymentMethods = [
+    { value: 'M-Pesa', label: 'M-Pesa' },
+    { value: 'Airtel Money', label: 'Airtel Money' },
+    { value: 'WorldRemit', label: 'WorldRemit' },
+    { value: 'NALA', label: 'NALA' },
+    { value: 'Sendwave', label: 'Sendwave' },
+    { value: 'Card', label: 'Credit/Debit Card' },
+    { value: 'PayPal', label: 'PayPal' },
+];
+
+
+export function DonationForm({ campaign, onDonationSuccess }: DonationFormProps) {
+  const { addDonation: addDonationToContext } = useCampaignsContext();
+  const { toast } = useToast();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const form = useForm<DonationFormValues>({
+    resolver: zodResolver(donationFormSchema),
+    defaultValues: {
+      donorName: "",
+      amount: 100, // Default donation amount
+      paymentMethod: "M-Pesa",
+    },
+  });
+
+  async function onSubmit(values: DonationFormValues) {
+    setIsSubmitting(true);
+    try {
+      const donationInput = {
+        campaignId: campaign.id,
+        campaignName: campaign.name,
+        donorName: values.donorName,
+        amount: values.amount,
+        currency: campaign.currency || "KES", // Use campaign currency or default
+      };
+      
+      const newDonationData = await makeDonationAction(donationInput);
+
+      // Add to context. Note: makeDonationAction returns data for one donation.
+      // The context's addDonation function might expect slightly different params or structure.
+      // We are aligning with what addDonation in context expects: campaignId, donation details, receipt image.
+      addDonationToContext(campaign.id, {
+        donorName: newDonationData.donorName,
+        amount: newDonationData.amount,
+        currency: newDonationData.currency,
+        // The `receiptImage` is part of newDonationData
+      }, newDonationData.receiptImage);
+
+
+      toast({
+        title: "Donation Successful!",
+        description: `Thank you, ${values.donorName}, for your generous donation of ${values.amount} ${campaign.currency || "KES"}.`,
+        variant: "default",
+      });
+      form.reset();
+      if (onDonationSuccess) {
+        onDonationSuccess();
+      }
+    } catch (error) {
+      console.error("Failed to make donation:", error);
+      toast({
+        title: "Error",
+        description: "Failed to process donation. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <Card className="w-full shadow-lg">
+      <CardHeader>
+        <CardTitle className="text-xl text-primary">Make a Donation to {campaign.name}</CardTitle>
+        <CardDescription>Your support makes a difference. Current goal: {new Intl.NumberFormat('en-US', { style: 'currency', currency: campaign.currency || "KES" }).format(campaign.goalAmount)}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+            <FormField
+              control={form.control}
+              name="donorName"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Your Name</FormLabel>
+                  <FormControl>
+                    <Input placeholder="e.g., John Doe" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="amount"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Amount ({campaign.currency || "KES"})</FormLabel>
+                  <FormControl>
+                    <Input type="number" placeholder="e.g., 1000" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+             <FormField
+              control={form.control}
+              name="paymentMethod"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Payment Method</FormLabel>
+                  <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select payment method" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {paymentMethods.map(method => (
+                        <SelectItem key={method.value} value={method.value}>{method.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <Button type="submit" className="w-full bg-accent hover:bg-accent/90 text-accent-foreground" disabled={isSubmitting}>
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Processing...
+                </>
+              ) : (
+                <>
+                  <Send className="mr-2 h-4 w-4" />
+                  Donate Now
+                </>
+              )}
+            </Button>
+          </form>
+        </Form>
+      </CardContent>
+    </Card>
+  );
+}

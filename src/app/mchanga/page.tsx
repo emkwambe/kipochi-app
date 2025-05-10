@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
-    MessageSquare, // Replaced Whatsapp
+    MessageSquare, // Replaced Whatsapp, as 'Whatsapp' icon might not exist or has issues
     Coins,
     Users,
     Loader2,
@@ -91,27 +91,22 @@ const CampaignCard = ({ campaign, onDonate }: { campaign: ContextCampaign; onDon
             <Card className="mb-4 hover:shadow-lg transition-shadow">
                 <CardHeader>
                     <CardTitle className="flex items-center gap-2">
-                        <Coins className="w-5 h-5 text-yellow-500" />
+                        <Coins className="w-5 h-5 text-primary" />
                         {campaign.name}
                     </CardTitle>
-                    <CardDescription>{campaign.description}</CardDescription>
+                    <CardDescription className="line-clamp-3">{campaign.description}</CardDescription>
                 </CardHeader>
                 <CardContent>
                     <div className="mb-4">
-                        <div className="font-semibold">Progress: {formatCurrency(campaign.currentAmount, campaign.currency)} / {formatCurrency(campaign.goalAmount, campaign.currency)}</div>
-                        <div className="w-full bg-gray-200 rounded-full h-2.5 dark:bg-gray-700">
-                            <div
-                                className="bg-green-500 h-2.5 rounded-full"
-                                style={{ width: `${progress}%` }}
-                            ></div>
-                        </div>
+                        <div className="font-semibold text-sm">Raised: {formatCurrency(campaign.currentAmount, campaign.currency)} / {formatCurrency(campaign.goalAmount, campaign.currency)}</div>
+                        <Progress value={progress} className="h-2.5 [&>div]:bg-secondary" />
                         {daysLeft !== null ? (
-                             <p className="text-sm text-gray-500 mt-1">{daysLeft > 0 ? `${daysLeft} days left` : 'Ended'}</p>
+                             <p className="text-xs text-muted-foreground mt-1">{daysLeft > 0 ? `${daysLeft} days left` : 'Ended'}</p>
                         ) : (
-                            <p className="text-sm text-gray-500 mt-1">Ongoing</p>
+                            <p className="text-xs text-muted-foreground mt-1">Ongoing</p>
                         )}
                     </div>
-                    <Button onClick={() => onDonate(campaign.id)} className="w-full">
+                    <Button onClick={() => onDonate(campaign.id)} className="w-full bg-accent hover:bg-accent/90 text-accent-foreground">
                         <Coins className="mr-2 h-4 w-4" /> Donate
                     </Button>
                 </CardContent>
@@ -122,7 +117,7 @@ const CampaignCard = ({ campaign, onDonate }: { campaign: ContextCampaign; onDon
 
 // Contribution Form Component (Adapted for ContextCampaign)
 const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: ContextCampaign, onContribute: (campaignId: string, amount: number, paymentMethod: string) => void, onCancel: () => void }) => {
-    const [amount, setAmount] = useState<number>(0);
+    const [amount, setAmount] = useState<number>(100); // Default amount
     const [paymentMethod, setPaymentMethod] = useState<string>('M-Pesa');
     const [loading, setLoading] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
@@ -136,8 +131,8 @@ const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: Cont
         setError(null);
         try {
             await new Promise((resolve) => setTimeout(resolve, 1000)); // Simulate payment processing
-            onContribute(campaign.id, amount, paymentMethod); // paymentMethod is collected but might not be used by context
-            setAmount(0); 
+            onContribute(campaign.id, amount, paymentMethod); 
+            setAmount(100); 
         } catch (err: any) {
             setError(err.message || 'Failed to process payment. Please try again.');
         } finally {
@@ -152,13 +147,13 @@ const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: Cont
             exit={{ opacity: 0, y: 20 }}
             transition={{ duration: 0.3 }}
         >
-            <Card className="mb-4">
+            <Card className="mb-4 shadow-xl">
                 <CardHeader>
-                    <CardTitle>Contribute to {campaign.name}</CardTitle>
+                    <CardTitle className="text-primary">Contribute to {campaign.name}</CardTitle>
                     <CardDescription>Enter the amount you&apos;d like to contribute.</CardDescription>
                 </CardHeader>
                 <CardContent>
-                    <div className="mb-4">
+                    <div className="mb-4 space-y-3">
                         <Input
                             type="number"
                             placeholder="Amount"
@@ -185,7 +180,7 @@ const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: Cont
                         <Button variant="outline" onClick={onCancel} disabled={loading}>
                             Cancel
                         </Button>
-                        <Button onClick={handleContribute} disabled={loading} className="flex items-center">
+                        <Button onClick={handleContribute} disabled={loading} className="flex items-center bg-accent hover:bg-accent/90 text-accent-foreground">
                             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                             Contribute
                         </Button>
@@ -204,60 +199,62 @@ const CampaignDetails = ({ campaign }: { campaign: ContextCampaign }) => {
         : null;
 
     return (
-        <Card className="mb-4">
+        <Card className="mb-4 shadow-lg">
             <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                    <Coins className="w-6 h-6 text-yellow-500" />
+                <CardTitle className="flex items-center gap-2 text-primary">
+                    <Coins className="w-6 h-6 text-secondary" />
                     {campaign.name}
                 </CardTitle>
                 <CardDescription>{campaign.description}</CardDescription>
             </CardHeader>
-            <CardContent>
-                <div className="mb-6">
-                    <div className="font-semibold">Organizer:</div>
-                    <p>{campaign.creatorName}</p>
-                </div>
-                <div className="mb-6">
-                    <div className="font-semibold">Goal Amount:</div>
-                    <p>{formatCurrency(campaign.goalAmount, campaign.currency)}</p>
-                </div>
-                <div className="mb-6">
-                    <div className="font-semibold">Start Date:</div>
-                    <p>{new Date(campaign.startDate).toLocaleDateString()}</p>
-                </div>
-                {campaign.endDate && (
-                    <div className="mb-6">
-                        <div className="font-semibold">End Date:</div>
-                        <p>{new Date(campaign.endDate).toLocaleDateString()}</p>
+            <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                    <div>
+                        <div className="font-semibold text-muted-foreground">Organizer:</div>
+                        <p className="text-foreground">{campaign.creatorName}</p>
                     </div>
-                )}
-
-                <div className="mb-4">
-                    <div className="font-semibold">Progress: {formatCurrency(campaign.currentAmount, campaign.currency)} / {formatCurrency(campaign.goalAmount, campaign.currency)}</div>
-                    <div className="w-full bg-gray-200 rounded-full h-2.5 dark:bg-gray-700">
-                        <div
-                            className="bg-green-500 h-2.5 rounded-full"
-                            style={{ width: `${progress}%` }}
-                        ></div>
+                    <div>
+                        <div className="font-semibold text-muted-foreground">Category:</div>
+                        <p className="text-foreground">{campaign.category || "N/A"}</p>
                     </div>
-                     {daysLeft !== null ? (
-                         <p className="text-sm text-gray-500 mt-1">{daysLeft > 0 ? `${daysLeft} days left` : 'Ended'}</p>
-                    ) : (
-                        <p className="text-sm text-gray-500 mt-1">Ongoing</p>
+                    <div>
+                        <div className="font-semibold text-muted-foreground">Goal Amount:</div>
+                        <p className="text-foreground">{formatCurrency(campaign.goalAmount, campaign.currency)}</p>
+                    </div>
+                     <div>
+                        <div className="font-semibold text-muted-foreground">Start Date:</div>
+                        <p className="text-foreground">{new Date(campaign.startDate).toLocaleDateString()}</p>
+                    </div>
+                    {campaign.endDate && (
+                        <div>
+                            <div className="font-semibold text-muted-foreground">End Date:</div>
+                            <p className="text-foreground">{new Date(campaign.endDate).toLocaleDateString()}</p>
+                        </div>
                     )}
                 </div>
+                
+
                 <div className="mb-4">
-                    <div className="font-semibold">Donations:</div>
+                    <div className="font-semibold text-sm">Progress: {formatCurrency(campaign.currentAmount, campaign.currency)} / {formatCurrency(campaign.goalAmount, campaign.currency)}</div>
+                     <Progress value={progress} className="h-3 [&>div]:bg-secondary" />
+                     {daysLeft !== null ? (
+                         <p className="text-xs text-muted-foreground mt-1">{daysLeft > 0 ? `${daysLeft} days left` : 'Ended'}</p>
+                    ) : (
+                        <p className="text-xs text-muted-foreground mt-1">Ongoing</p>
+                    )}
+                </div>
+                <div>
+                    <div className="font-semibold text-muted-foreground">Recent Donations ({campaign.donations.length}):</div>
                     {campaign.donations && campaign.donations.length > 0 ? (
-                        <ul className="list-disc list-inside">
-                            {campaign.donations.map((donation: ContextDonation) => (
+                        <ul className="list-disc list-inside text-sm text-foreground max-h-40 overflow-y-auto">
+                            {campaign.donations.slice(0, 5).map((donation: ContextDonation) => ( // Show only first 5
                                 <li key={donation.id}>
-                                    {formatCurrency(donation.amount, donation.currency)} by {donation.donorName} - {new Date(donation.date).toLocaleString()}
+                                    {formatCurrency(donation.amount, donation.currency)} by {donation.donorName} - {new Date(donation.date).toLocaleDateString()}
                                 </li>
                             ))}
                         </ul>
                     ) : (
-                        <p>No donations yet.</p>
+                        <p className="text-muted-foreground text-sm">No donations yet.</p>
                     )}
                 </div>
             </CardContent>
@@ -273,13 +270,11 @@ export default function FundraisingAppPage() {
     const [loading, setLoading] = useState<boolean>(false);
     const [showCreateCampaign, setShowCreateCampaign] = useState(false);
     
-    // Type for newCampaign form state
     interface NewCampaignFormState {
         name: string;
         description: string;
         goalAmount: number;
-        endDate?: Date; // Make endDate optional to align with form logic
-        // beneficiary: string; // Beneficiary is part of description in ContextCampaign
+        endDate?: Date; 
         currency: string;
         category: string;
     }
@@ -288,41 +283,44 @@ export default function FundraisingAppPage() {
         description: '',
         goalAmount: 10000,
         endDate: undefined, 
-        // beneficiary: '', // Removed as per ContextCampaign structure
         currency: 'KES',
         category: 'General'
     };
     const [newCampaign, setNewCampaign] = useState<NewCampaignFormState>(initialNewCampaignState);
 
-    // --- Campaign Management ---
+    const campaignCategories = [
+        "Education", "Health", "Community", "Emergency", "Arts", "Sports", 
+        "Wedding", "Funeral", "Graduation", "Get Together", "Birthday", "Family Reunion", "Other"
+    ];
+    const currencies = ["KES", "USD", "UGX", "TZS", "RWF", "EUR", "GBP"];
+
+
     const handleCreateCampaign = async () => {
         if (
             !newCampaign.name ||
             !newCampaign.description ||
-            !newCampaign.goalAmount 
-            // !newCampaign.beneficiary // Removed validation for beneficiary
+            newCampaign.goalAmount <= 0 ||
+            !newCampaign.category ||
+            !newCampaign.currency
         ) {
-            alert('Please fill in all required campaign details (Title, Description, Goal).');
+            alert('Please fill in all required campaign details (Title, Description, Goal, Category, Currency).');
             return;
         }
         setLoading(true);
         
-        // Aligning with Omit<ContextCampaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'startDate'>
         const campaignDataForContext: Omit<ContextCampaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'startDate'> = {
             name: newCampaign.name,
-            description: newCampaign.description, // Beneficiary info can be part of description
+            description: newCampaign.description,
             goalAmount: newCampaign.goalAmount,
             creatorName: user.name, 
             endDate: newCampaign.endDate ? newCampaign.endDate.toISOString() : undefined,
             currency: newCampaign.currency,
             category: newCampaign.category,
-            // coverImage: will be handled by context if needed
         };
         
         try {
-          // Simulate backend call
           await new Promise(resolve => setTimeout(resolve, 500));
-          contextAddCampaign(campaignDataForContext); // Using contextAddCampaign
+          contextAddCampaign(campaignDataForContext);
           setNewCampaign(initialNewCampaignState);
           setShowCreateCampaign(false);
         } catch (error) {
@@ -355,34 +353,32 @@ export default function FundraisingAppPage() {
             currency: targetCampaign.currency || 'KES' 
         }, placeholderReceipt);
         
-        setSelectedCampaignId(null); // Close form
+        setSelectedCampaignId(null); 
     };
 
     const handleCancelContribute = () => {
         setSelectedCampaignId(null);
     };
+    
+    const handleViewDetails = (campaignId: string) => {
+      setSelectedCampaignId(campaignId);
+    }
 
-    const selectedCampaign = selectedCampaignId ? getCampaignById(selectedCampaignId) : null;
-
-    // Define categories for the select dropdown in the create campaign form
-    const campaignCategories = [
-        "Education", "Health", "Community", "Emergency", "Arts", "Sports", 
-        "Wedding", "Funeral", "Graduation", "Get Together", "Birthday", "Family Reunion", "Other"
-    ];
+    const selectedCampaignObject = selectedCampaignId ? getCampaignById(selectedCampaignId) : null;
 
 
     return (
-        <div className="container mx-auto p-4">
+        <div className="container mx-auto p-4 md:p-6">
             <header className="mb-6 flex items-center justify-between">
-                <h1 className="text-3xl font-bold flex items-center gap-3 text-primary">
-                    <Banknote className='h-8 w-8' />
+                <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-3 text-primary">
+                    <Banknote className='h-7 w-7 md:h-8 md:w-8' />
                     Kipochi Fundraiser
                 </h1>
-                 <MessageSquare className="h-8 w-8 text-gray-400 hover:text-accent transition-colors cursor-pointer" title="WhatsApp Integration (Conceptual)" />
+                 <MessageSquare className="h-7 w-7 md:h-8 md:w-8 text-muted-foreground hover:text-accent transition-colors cursor-pointer" title="WhatsApp Integration (Conceptual)" />
             </header>
 
             <Tabs defaultValue="campaigns" className="w-full">
-                <TabsList className="mb-4 grid w-full grid-cols-2 md:grid-cols-4">
+                <TabsList className="mb-4 grid w-full grid-cols-2 sm:grid-cols-4">
                     <TabsTrigger value="campaigns" className="flex items-center gap-2">
                         <ListChecks className='h-4 w-4' />
                         Campaigns
@@ -396,7 +392,7 @@ export default function FundraisingAppPage() {
                      {user.role === 'admin' && (
                         <TabsTrigger value="settings" className="flex items-center gap-2">
                             <Settings className='h-4 w-4' />
-                            Platform Settings
+                            Settings
                         </TabsTrigger>
                     )}
                     <TabsTrigger value="reports" className="flex items-center gap-2">
@@ -406,21 +402,22 @@ export default function FundraisingAppPage() {
                 </TabsList>
                 <TabsContent value="campaigns">
                     <div className="mb-6 flex justify-end">
-                        <Button onClick={() => setShowCreateCampaign(!showCreateCampaign)} className="flex items-center">
+                        <Button onClick={() => { setShowCreateCampaign(!showCreateCampaign); setSelectedCampaignId(null); }} className="flex items-center bg-primary hover:bg-primary/90 text-primary-foreground">
                             <PlusCircle className='mr-2 h-4 w-4' />
-                            {showCreateCampaign ? 'Cancel Creation' : 'Create Campaign'}
+                            {showCreateCampaign ? 'Cancel' : 'New Campaign'}
                         </Button>
                     </div>
 
-                    <AnimatePresence>
-                        {showCreateCampaign && (
+                    <AnimatePresence mode="wait">
+                        {showCreateCampaign && !selectedCampaignObject && (
                             <motion.div
+                                key="create-form"
                                 initial={{ opacity: 0, y: -20 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 exit={{ opacity: 0, y: 20 }}
                                 transition={{ duration: 0.3 }}
                             >
-                                <Card className="mb-6 shadow-lg">
+                                <Card className="mb-6 shadow-xl">
                                     <CardHeader>
                                         <CardTitle className="text-primary">Create New Campaign</CardTitle>
                                         <CardDescription>Fill in the details below to start a new fundraising campaign.</CardDescription>
@@ -437,21 +434,19 @@ export default function FundraisingAppPage() {
                                             onChange={(e) => setNewCampaign({ ...newCampaign, description: e.target.value })}
                                             rows={4}
                                         />
-                                        {/* Beneficiary input removed to align with ContextCampaign structure */}
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                             <Input
                                                 type="number"
                                                 placeholder="Goal Amount"
-                                                value={newCampaign.goalAmount || ''} // Ensure value is not undefined for input
+                                                value={newCampaign.goalAmount || ''} 
                                                 onChange={(e) => setNewCampaign({ ...newCampaign, goalAmount: Number(e.target.value)})}
                                             />
                                             <Select value={newCampaign.currency} onValueChange={(value) => setNewCampaign({ ...newCampaign, currency: value })}>
                                                 <SelectTrigger><SelectValue placeholder="Currency" /></SelectTrigger>
                                                 <SelectContent>
-                                                    <SelectItem value="KES">KES</SelectItem>
-                                                    <SelectItem value="USD">USD</SelectItem>
-                                                    <SelectItem value="UGX">UGX</SelectItem>
-                                                    <SelectItem value="TZS">TZS</SelectItem>
+                                                    {currencies.map(curr => (
+                                                        <SelectItem key={curr} value={curr}>{curr}</SelectItem>
+                                                    ))}
                                                 </SelectContent>
                                             </Select>
                                         </div>
@@ -461,7 +456,7 @@ export default function FundraisingAppPage() {
                                                 placeholder="End Date (Optional)"
                                                 value={newCampaign.endDate ? newCampaign.endDate.toISOString().split('T')[0] : ''}
                                                 onChange={(e) => setNewCampaign({ ...newCampaign, endDate: e.target.value ? new Date(e.target.value) : undefined })}
-                                                min={new Date().toISOString().split('T')[0]}
+                                                min={new Date(Date.now() + 86400000).toISOString().split('T')[0]} // Tomorrow
                                             />
                                             <Select value={newCampaign.category} onValueChange={(value) => setNewCampaign({ ...newCampaign, category: value })}>
                                                 <SelectTrigger><SelectValue placeholder="Category" /></SelectTrigger>
@@ -476,7 +471,7 @@ export default function FundraisingAppPage() {
                                             <Button variant="outline" onClick={() => setShowCreateCampaign(false)} disabled={loading}>
                                                 Cancel
                                             </Button>
-                                            <Button onClick={handleCreateCampaign} disabled={loading}>
+                                            <Button onClick={handleCreateCampaign} disabled={loading} className="bg-primary hover:bg-primary/90 text-primary-foreground">
                                                 {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                                 Create Campaign
                                             </Button>
@@ -485,50 +480,59 @@ export default function FundraisingAppPage() {
                                 </Card>
                             </motion.div>
                         )}
-                    </AnimatePresence>
 
-                    {selectedCampaign ? (
-                        <AnimatePresence mode="wait">
-                            <motion.div key={selectedCampaign.id} variants={cardVariants} initial="hidden" animate="visible" exit="exit">
-                                <CampaignDetails campaign={selectedCampaign} />
-                                <ContributionForm
-                                    campaign={selectedCampaign}
-                                    onContribute={handleContribute}
-                                    onCancel={handleCancelContribute}
-                                />
+                        {selectedCampaignObject && (
+                             <motion.div 
+                                key={selectedCampaignObject.id} 
+                                variants={cardVariants} 
+                                initial="hidden" 
+                                animate="visible" 
+                                exit="exit"
+                            >
+                                <Button variant="outline" onClick={() => setSelectedCampaignId(null)} className="mb-4">
+                                    &larr; Back to Campaigns
+                                </Button>
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                  <CampaignDetails campaign={selectedCampaignObject} />
+                                  <ContributionForm
+                                      campaign={selectedCampaignObject}
+                                      onContribute={handleContribute}
+                                      onCancel={handleCancelContribute} // This might be same as setSelectedCampaignId(null)
+                                  />
+                                </div>
                             </motion.div>
-                        </AnimatePresence>
-                    ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                            <AnimatePresence>
+                        )}
+
+                        {!showCreateCampaign && !selectedCampaignObject && (
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                                 {campaigns.length > 0 ? campaigns.map((campaign) => (
-                                    <CampaignCard key={campaign.id} campaign={campaign} onDonate={handleDonate} />
-                                )) : <p className="col-span-full text-center text-muted-foreground">No active campaigns. Create one to get started!</p>}
-                            </AnimatePresence>
-                        </div>
-                    )}
+                                    <CampaignCard key={campaign.id} campaign={campaign} onDonate={handleViewDetails} />
+                                )) : <p className="col-span-full text-center text-muted-foreground py-8">No active campaigns. Create one to get started!</p>}
+                            </div>
+                        )}
+                    </AnimatePresence>
                 </TabsContent>
                 <TabsContent value="users">
-                    <Card>
+                    <Card className="shadow-lg">
                         <CardHeader>
-                            <CardTitle>User Management</CardTitle>
+                            <CardTitle className="text-primary">User Management</CardTitle>
                             <CardDescription>List of users in the Kipochi platform.</CardDescription>
                         </CardHeader>
                         <CardContent>
                             {mockUsers.map((u) => (
-                                <div key={u.id} className="mb-4 p-4 border rounded-lg shadow-sm hover:shadow-md transition-shadow">
-                                    <div className="font-semibold text-primary">{u.name}</div>
+                                <div key={u.id} className="mb-4 p-4 border rounded-lg shadow-sm hover:shadow-md transition-shadow bg-card">
+                                    <div className="font-semibold text-foreground">{u.name}</div>
                                     <div className="text-sm text-muted-foreground">Phone: {u.phoneNumber}</div>
-                                    <div className="text-sm text-muted-foreground">Role: <span className="capitalize font-medium">{u.role}</span></div>
+                                    <div className="text-sm text-muted-foreground">Role: <span className="capitalize font-medium text-accent">{u.role}</span></div>
                                 </div>
                             ))}
                         </CardContent>
                     </Card>
                 </TabsContent>
                 <TabsContent value="settings">
-                    <Card>
+                    <Card className="shadow-lg">
                         <CardHeader>
-                            <CardTitle>Platform Settings</CardTitle>
+                            <CardTitle className="text-primary">Platform Settings</CardTitle>
                             <CardDescription>Configure application settings (Admin only).</CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
@@ -545,9 +549,9 @@ export default function FundraisingAppPage() {
                     </Card>
                 </TabsContent>
                 <TabsContent value="reports">
-                    <Card>
+                    <Card className="shadow-lg">
                         <CardHeader>
-                            <CardTitle>Campaign Reports</CardTitle>
+                            <CardTitle className="text-primary">Campaign Reports</CardTitle>
                             <CardDescription>Generate and view reports on fundraising activities.</CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
@@ -559,7 +563,9 @@ export default function FundraisingAppPage() {
                                 <li>Payout summaries</li>
                                 <li>Campaign engagement metrics</li>
                             </ul>
-                            <Button disabled><BarChart4 className="mr-2 h-4 w-4" /> Generate Sample Report (Coming Soon)</Button>
+                            <Button disabled className="bg-accent text-accent-foreground hover:bg-accent/90">
+                                <BarChart4 className="mr-2 h-4 w-4" /> Generate Sample Report (Coming Soon)
+                            </Button>
                         </CardContent>
                     </Card>
                 </TabsContent>
@@ -567,3 +573,5 @@ export default function FundraisingAppPage() {
         </div>
     );
 };
+
+```
