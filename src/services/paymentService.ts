@@ -1,3 +1,4 @@
+
 'use server';
 
 /**
@@ -38,11 +39,13 @@ export async function processPayment(
   isRecurring: boolean = false
 ): Promise<PaymentResult> {
   console.log(
-    `[PAYMENT_SERVICE_INFO] Simulating payment process for: ${method}, Amount: ${amount} ${currency}, Donor: ${donorName}, Campaign: ${campaignName}${phoneNumber ? `, Phone: ${phoneNumber}` : ''}${isRecurring ? ', Type: Recurring (Initial)' : ''}`
+    `[PAYMENT_SERVICE_INFO] Starting payment simulation. Method: ${method}, Amount: ${amount} ${currency}, Donor: ${donorName}, Campaign: ${campaignName}${phoneNumber ? `, Phone: ${phoneNumber}` : ''}${isRecurring ? ', Type: Recurring (Initial)' : ''}`
   );
 
   // Simulate network delay
-  await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 1000));
+  const delay = 1000 + Math.random() * 1000;
+  console.log(`[PAYMENT_SERVICE_DEBUG] Simulating network delay: ${delay.toFixed(0)}ms`);
+  await new Promise(resolve => setTimeout(resolve, delay));
 
   let paymentGatewayResult: PaymentResult;
   let successMessageSuffix = isRecurring ? ' This is the first payment of a recurring series.' : '';
@@ -52,35 +55,43 @@ export async function processPayment(
   switch (method.toLowerCase()) {
     case 'm-pesa':
     case 'airtel money':
-      if (Math.random() > 0.1) { 
+      const mobileMoneySuccessRate = 0.9; // 90% success rate
+      if (Math.random() < mobileMoneySuccessRate) { 
         paymentGatewayResult = {
           success: true,
           transactionId: `SIM_MP_${Date.now()}${Math.random().toString(36).substring(2, 8)}`,
           paymentGatewayReference: `REF_MOB_${Date.now()}`,
           message: `Payment of ${currency} ${amount} via ${method} for "${campaignName}" initiated successfully. Waiting for confirmation.${successMessageSuffix}`,
         };
+        console.log(`[PAYMENT_SERVICE_SUCCESS] Simulated ${method} direct API success. TxID: ${paymentGatewayResult.transactionId}`);
       } else { 
-        console.log(`[PAYMENT_SERVICE_INFO] Direct API for ${method} failed. Simulating USSD push fallback to user ${donorName} (phone: ${phoneNumber || 'N/A'}) for amount ${amount} ${currency}.`);
+        console.log(`[PAYMENT_SERVICE_INFO] Simulated ${method} direct API failure. Simulating USSD push fallback to user ${donorName} (phone: ${phoneNumber || 'N/A'}) for amount ${amount} ${currency}.`);
         paymentGatewayResult = {
-          success: false, 
+          success: false, // Keep success as false for USSD to indicate it's not instantly confirmed by this service
           error: `Simulated ${method} API failure. A USSD prompt would be sent to your phone to complete the payment of ${amount} ${currency}. Please check your phone.`,
+           message: `Failed to initiate ${method} payment directly. A USSD prompt has been sent to your phone number for ${currency} ${amount}. Please complete the payment on your phone.`
         };
+         console.warn(`[PAYMENT_SERVICE_WARN] Simulated ${method} USSD fallback. User interaction required.`);
       }
       break;
     case 'card':
     case 'paypal':
-       if (Math.random() > 0.2) { 
+       const cardSuccessRate = 0.8; // 80% success rate
+       if (Math.random() < cardSuccessRate) { 
         paymentGatewayResult = {
           success: true,
           transactionId: `SIM_CARD_${Date.now()}${Math.random().toString(36).substring(2, 8)}`,
           paymentGatewayReference: `REF_EXT_${Date.now()}`,
           message: `Payment of ${currency} ${amount} via ${method} for "${campaignName}" processed successfully.${successMessageSuffix}`,
         };
+        console.log(`[PAYMENT_SERVICE_SUCCESS] Simulated ${method} success. TxID: ${paymentGatewayResult.transactionId}`);
       } else {
         paymentGatewayResult = {
           success: false,
           error: 'Simulated card/PayPal transaction failure (e.g., declined, fraud check).',
+          message: `Your ${method} payment of ${currency} ${amount} for "${campaignName}" was declined. Please try a different card or payment method.`
         };
+         console.warn(`[PAYMENT_SERVICE_WARN] Simulated ${method} transaction failure.`);
       }
       break;
     case 'worldremit':
@@ -91,28 +102,32 @@ export async function processPayment(
        console.log(`[PAYMENT_SERVICE_INFO] International payment via ${method}. Original amount: ${originalAmount} ${currency}. FX Buffer: ${FX_BUFFER_PERCENTAGE*100}%. Buffered amount for processing: ${bufferedAmount.toFixed(2)} ${currency}.`);
        
        paymentGatewayResult = {
-          success: true,
+          success: true, // Acknowledged, not necessarily instantly successful
           transactionId: `SIM_INTL_${Date.now()}${Math.random().toString(36).substring(2, 8)}`,
           paymentGatewayReference: `REF_INTL_${Date.now()}`,
-          message: `International payment via ${method} for "${campaignName}" of ${currency} ${originalAmount} acknowledged. An FX buffer was applied for processing.${successMessageSuffix}`,
+          message: `International payment via ${method} for "${campaignName}" of ${currency} ${originalAmount} acknowledged. This may take some time to reflect due to FX processing.${successMessageSuffix}`,
         };
+        console.log(`[PAYMENT_SERVICE_SUCCESS] Simulated ${method} acknowledgement. TxID: ${paymentGatewayResult.transactionId}`);
         break;
     default:
+      console.error(`[PAYMENT_SERVICE_ERROR] Unsupported payment method: ${method}`);
       paymentGatewayResult = {
         success: false,
         error: `Unsupported payment method: ${method}.`,
+        message: `The payment method "${method}" is not supported at this time.`,
       };
       break;
   }
 
-  if (paymentGatewayResult.success) {
+  if (paymentGatewayResult.success && paymentGatewayResult.transactionId) {
     if (amount > 100000 && currency === "KES") { 
-      console.warn(`[AML_FLAG] Large transaction detected: ${amount} ${currency} from ${donorName} for campaign "${campaignName}". Transaction ID: ${paymentGatewayResult.transactionId}. Further review may be needed in a production system.`);
+      console.warn(`[AML_FLAG_TRIGGERED] Large transaction detected: ${amount} ${currency} from ${donorName} for campaign "${campaignName}". Transaction ID: ${paymentGatewayResult.transactionId}. Further review may be needed in a production system.`);
     }
-    console.log(`[PAYMENT_SERVICE_INFO] Transaction ${paymentGatewayResult.transactionId} recorded (simulated).`);
+    console.log(`[PAYMENT_SERVICE_INFO] Transaction ${paymentGatewayResult.transactionId} processed with status: ${paymentGatewayResult.success ? 'Success/Acknowledged' : 'Failed'}. Message: ${paymentGatewayResult.message}`);
+  } else if (!paymentGatewayResult.success) {
+     console.warn(`[PAYMENT_SERVICE_INFO] Payment attempt failed or requires external action. Method: ${method}, Error: ${paymentGatewayResult.error}`);
   }
 
 
   return paymentGatewayResult;
 }
-
