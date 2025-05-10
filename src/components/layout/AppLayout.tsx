@@ -31,7 +31,7 @@ export function AppLayout({ children }: AppLayoutProps) {
         </SidebarContent>
         <Separator className="my-0 bg-sidebar-border" />
         <SidebarFooter className="p-4 group-data-[collapsible=icon]:p-2 group-data-[collapsible=icon]:justify-center">
-           <div className="flex items-center gap-3">
+           <div className="flex items-center gap-3 pointer-events-none">
             <Avatar className="h-9 w-9 group-data-[collapsible=icon]:h-8 group-data-[collapsible=icon]:w-8">
               <AvatarImage src="https://picsum.photos/seed/useravatar/100/100" alt="User Avatar" data-ai-hint="user avatar" />
               <AvatarFallback>U</AvatarFallback>
