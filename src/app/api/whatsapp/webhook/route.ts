@@ -6,6 +6,28 @@ import { processIncomingWhatsAppMessage } from '@/services/whatsappBotService';
 
 const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN;
 
+const logAuditApi = (
+  action: string,
+  status: 'SUCCESS' | 'FAILURE' | 'RECEIVED',
+  details?: object,
+  clientIp?: string,
+  webhookEventId?: string, // Optional ID for the specific webhook event if available from headers
+) => {
+  const logEntry = {
+    timestamp: new Date().toISOString(),
+    actorType: 'webhook_caller', // External system calling the webhook
+    actorId: clientIp || 'N/A', // Use IP as identifier for webhook caller
+    action,
+    status,
+    entityType: 'whatsapp_event',
+    entityId: webhookEventId || 'N/A', // Could be message ID if available
+    details,
+    clientIp,
+  };
+  console.info(`[AUDIT_TRAIL_API] ${JSON.stringify(logEntry)}`);
+};
+
+
 /**
  * Handles GET requests for WhatsApp webhook verification.
  * @see https://developers.facebook.com/docs/graph-api/webhooks/getting-started#verification-requests
@@ -17,13 +39,14 @@ export async function GET(request: NextRequest) {
   const challenge = searchParams.get('hub.challenge');
   const clientIp = request.ip || request.headers.get('x-forwarded-for') || 'N/A';
 
-  console.info(`[WHATSAPP_WEBHOOK_GET_INFO] Received GET request for verification from IP: ${clientIp}. Mode: ${mode}, Token Provided: ${token ? 'Yes' : 'No'}, Challenge Provided: ${challenge ? 'Yes' : 'No'}`);
+  const auditDetails = { mode, tokenProvided: !!token, challengeProvided: !!challenge };
+  logAuditApi('WHATSAPP_WEBHOOK_VERIFY_ATTEMPT', 'RECEIVED', auditDetails, clientIp);
 
   if (mode === 'subscribe' && token === VERIFY_TOKEN) {
-    console.info('[WHATSAPP_WEBHOOK_GET_SUCCESS] Webhook verified successfully. Responding with challenge.');
+    logAuditApi('WHATSAPP_WEBHOOK_VERIFY', 'SUCCESS', { challenge }, clientIp);
     return new NextResponse(challenge, { status: 200 });
   } else {
-    console.warn('[WHATSAPP_WEBHOOK_GET_FORBIDDEN_WARN] Webhook verification failed. Mode:', mode, 'Token:', token, 'Expected Token:', VERIFY_TOKEN);
+    logAuditApi('WHATSAPP_WEBHOOK_VERIFY', 'FAILURE', { reason: 'Token or mode mismatch', mode, tokenProvided: !!token }, clientIp);
     return new NextResponse('Forbidden', { status: 403 });
   }
 }
@@ -34,44 +57,52 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   const clientIp = request.ip || request.headers.get('x-forwarded-for') || 'N/A';
-  let requestBodyText = ''; // To store raw body for error logging
-  try {
-    requestBodyText = await request.text(); // Read body once as text
-    const body = JSON.parse(requestBodyText); // Then parse
-    
-    console.info(`[WHATSAPP_WEBHOOK_POST_INFO] Received POST request from IP: ${clientIp}. Object Type: ${body.object}. Entries: ${body.entry?.length || 0}. Payload (truncated): ${JSON.stringify(body).substring(0, 300)}...`);
+  let requestBodyText = ''; 
+  let webhookEventId = 'N/A'; // Attempt to get a unique event identifier
 
-    // TODO: Implement X-Hub-Signature-256 verification in production for security.
-    // const signature = request.headers.get('x-hub-signature-256');
-    // if (!verifySignature(body, signature)) { // verifySignature would be a custom function
-    //   console.warn('[WHATSAPP_WEBHOOK_POST_AUTH_FAIL_WARN] Invalid signature for incoming payload.');
-    //   return new NextResponse('Invalid signature', { status: 401 });
-    // }
+  try {
+    requestBodyText = await request.text(); 
+    const body = JSON.parse(requestBodyText);
+    
+    // Attempt to find a message ID or change ID for better audit logging
+    webhookEventId = body.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.id || body.entry?.[0]?.id || 'N/A_POST';
+    
+    const auditDetailsBase = {
+      objectType: body.object,
+      entryCount: body.entry?.length || 0,
+      payloadTruncated: requestBodyText.substring(0, 300) + (requestBodyText.length > 300 ? "..." : ""),
+    };
+    logAuditApi('WHATSAPP_WEBHOOK_EVENT_RECEIVED', 'RECEIVED', auditDetailsBase, clientIp, webhookEventId);
     
     if (body.object === 'whatsapp_business_account') {
       let messagesProcessed = 0;
       for (const entry of body.entry) {
         for (const change of entry.changes) {
           if (change.field === 'messages' && change.value.messages) {
-            console.info(`[WHATSAPP_WEBHOOK_POST_PROCESSING_INFO] Processing ${change.value.messages.length} message(s) in change.value. Field: ${change.field}.`);
             for (const message of change.value.messages) {
-              // Pass the full message object and metadata to the bot service
-              await processIncomingWhatsAppMessage(message, change.value.metadata, change.value.contacts);
-              messagesProcessed++;
+              // Log individual message processing attempt
+              const messageId = message.id || 'N/A_MSG';
+              logAuditApi('WHATSAPP_MESSAGE_PROCESSING_START', 'INITIATED', { messageId, from: message.from, type: message.type }, clientIp, messageId);
+              try {
+                await processIncomingWhatsAppMessage(message, change.value.metadata, change.value.contacts);
+                messagesProcessed++;
+                logAuditApi('WHATSAPP_MESSAGE_PROCESSING_END', 'SUCCESS', { messageId, from: message.from, type: message.type }, clientIp, messageId);
+              } catch (processingError: any) {
+                 logAuditApi('WHATSAPP_MESSAGE_PROCESSING_END', 'FAILURE', { messageId, from: message.from, type: message.type, error: processingError.message }, clientIp, messageId);
+                 // Decide if one failed message should stop all. For now, continue.
+              }
             }
-          } else {
-            console.info(`[WHATSAPP_WEBHOOK_POST_SKIP_CHANGE_INFO] Skipping change in entry, field is not 'messages' or no messages present. Field: ${change.field}`);
           }
         }
       }
-      console.info(`[WHATSAPP_WEBHOOK_POST_SUCCESS] Successfully processed ${messagesProcessed} message(s). Responding EVENT_RECEIVED.`);
+      logAuditApi('WHATSAPP_WEBHOOK_POST_HANDLED', 'SUCCESS', { messagesProcessedTotal: messagesProcessed }, clientIp, webhookEventId);
       return new NextResponse('EVENT_RECEIVED', { status: 200 });
     } else {
-      console.warn('[WHATSAPP_WEBHOOK_POST_INVALID_OBJECT_WARN] Received non-WhatsApp payload or malformed data. Object:', body.object);
+      logAuditApi('WHATSAPP_WEBHOOK_POST_INVALID_OBJECT', 'FAILURE', { objectType: body.object }, clientIp, webhookEventId);
       return new NextResponse('Not a WhatsApp event', { status: 404 });
     }
   } catch (error: any) {
-    console.error('[WHATSAPP_WEBHOOK_POST_ERROR] Error processing incoming message:', { errorMessage: error.message, errorStack: error.stack, requestBody: requestBodyText.substring(0, 500) + (requestBodyText.length > 500 ? "..." : "") });
+    logAuditApi('WHATSAPP_WEBHOOK_POST_ERROR', 'FAILURE', { error: error.message, requestBody: requestBodyText.substring(0, 500) + (requestBodyText.length > 500 ? "..." : "") }, clientIp, webhookEventId);
     return new NextResponse('Internal Server Error', { status: 500 });
   }
 }

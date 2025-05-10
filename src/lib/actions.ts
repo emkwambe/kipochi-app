@@ -9,15 +9,16 @@ import { processPayment, type PaymentResult } from "@/services/paymentService";
 import { reconcileTransactions } from "@/services/reconciliationService";
 import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus } from "./types";
 
-// TODO: Implement proper user session management to get the current user's role.
+// TODO: Implement proper user session management to get the current user's role and ID.
 // For now, this is a placeholder. In a real app, this would come from auth.
-const getCurrentUserRole = async (): Promise<'admin' | 'organizer' | 'donor' | 'anonymous'> => {
+const getCurrentUser = async (): Promise<{ role: 'admin' | 'organizer' | 'donor' | 'anonymous', id: string }> => {
   // Simulate fetching user role. Default to 'donor' for unauthenticated actions for now.
   // In a real app, this would check session cookies, JWT tokens, etc.
   // console.warn("[SECURITY_NOTE] getCurrentUserRole is a placeholder. Implement real authentication and session management.");
-  return 'organizer'; // Placeholder: Assume 'organizer' for campaign creation for now.
+  const roles: Array<'admin' | 'organizer' | 'donor' | 'anonymous'> = ['admin', 'organizer', 'donor'];
+  const role = roles[Math.floor(Math.random() * roles.length)]; // Random role for simulation
+  return { role, id: `user-${pseudoUuidV4().slice(0,8)}` }; // Placeholder: Assume 'organizer' for campaign creation for now.
 };
-
 
 const pseudoUuidV4 = () => {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -29,6 +30,29 @@ const pseudoUuidV4 = () => {
     return v.toString(16);
   });
 };
+
+const logAudit = (
+  actorId: string,
+  actorRole: string,
+  action: string,
+  status: 'SUCCESS' | 'FAILURE' | 'INITIATED',
+  entityType?: string,
+  entityId?: string,
+  details?: object
+) => {
+  const logEntry = {
+    timestamp: new Date().toISOString(),
+    actorId,
+    actorRole,
+    action,
+    status,
+    entityType,
+    entityId,
+    details,
+  };
+  console.info(`[AUDIT_TRAIL] ${JSON.stringify(logEntry)}`);
+};
+
 
 // --- Zod Schemas for Action Inputs ---
 
@@ -105,57 +129,42 @@ type ReconciliationActionInput = z.infer<typeof ReconciliationActionInputSchema>
 export async function createCampaignAction(
   rawData: CreateCampaignActionInput
 ): Promise<Campaign> {
-  console.info(`[CREATE_CAMPAIGN_ACTION_START] Initiated with rawData (name: ${rawData.name}, goal: ${rawData.goalAmount}).`);
+  const user = await getCurrentUser();
+  logAudit(user.id, user.role, 'CREATE_CAMPAIGN_ATTEMPT', 'INITIATED', 'campaign', undefined, { name: rawData.name, goal: rawData.goalAmount });
 
-  // RBAC Check (Conceptual - requires real auth)
-  const userRole = await getCurrentUserRole();
-  if (userRole !== 'admin' && userRole !== 'organizer') {
-    console.warn(`[CREATE_CAMPAIGN_ACTION_RBAC_FAIL_WARN] Unauthorized attempt to create campaign by user with role: ${userRole}.`);
+  if (user.role !== 'admin' && user.role !== 'organizer') {
+    logAudit(user.id, user.role, 'CREATE_CAMPAIGN', 'FAILURE', 'campaign', undefined, { reason: 'Unauthorized' });
     throw new Error("Unauthorized: You do not have permission to create campaigns.");
   }
-  console.info(`[CREATE_CAMPAIGN_ACTION_RBAC_PASS_INFO] User role "${userRole}" authorized to create campaign.`);
-
 
   const validationResult = CreateCampaignActionInputSchema.safeParse(rawData);
   if (!validationResult.success) {
-    const errorMessage = `Invalid campaign data. Errors: ${JSON.stringify(validationResult.error.flatten().fieldErrors)}`;
-    console.error("[CREATE_CAMPAIGN_ACTION_ERROR] Validation Failed:", errorMessage, { validationErrors: validationResult.error.format(), rawData });
-    throw new Error(errorMessage);
+    const errorDetails = validationResult.error.flatten().fieldErrors;
+    logAudit(user.id, user.role, 'CREATE_CAMPAIGN', 'FAILURE', 'campaign', undefined, { reason: 'Validation failed', errors: errorDetails });
+    throw new Error(`Invalid campaign data. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const data = validationResult.data;
-  console.info("[CREATE_CAMPAIGN_ACTION_INFO] Validated data. Attempting to create campaign:", { name: data.name, creator: data.creatorName, goal: data.goalAmount, isGroup: data.isGroupOnly });
-
-  console.log("[KYC_NOTE] Campaign creation: For production, KYC for creators would be necessary.");
-  // [COMPLIANCE_NOTE] Ensure creatorName and any other PII are handled according to data protection regulations.
-  // This includes secure storage (encryption at rest for PII fields like creatorName) and lawful basis for processing.
 
   try {
-    // [ENCRYPTION_NOTE] For sensitive fields like `creatorName` or potentially `whatsAppGroupId` if it's private,
-    // encrypt them here before storing in the database.
-    // Example: const encryptedCreatorName = await encryptData(data.creatorName);
-    // Then store `encryptedCreatorName` in the newCampaign object.
-
+    const newCampaignId = data.name.toLowerCase().replace(/\s+/g, '-') + '-' + pseudoUuidV4().slice(0,4);
     const newCampaign: Campaign = {
       ...data,
-      id: data.name.toLowerCase().replace(/\s+/g, '-') + '-' + pseudoUuidV4().slice(0,4),
+      id: newCampaignId,
       currentAmount: 0,
       donations: [],
       impactStories: [],
       startDate: new Date().toISOString(),
       whatsAppGroupInviteLink: data.isGroupOnly ? data.whatsAppGroupInviteLink : undefined,
       allowsRecurringDonations: data.allowsRecurringDonations,
-      // In a real DB, store encryptedCreatorName instead of data.creatorName if PII.
     };
     
-    // Simulate DB write delay
     await new Promise(resolve => setTimeout(resolve, 500)); 
     
-    console.info("[CREATE_CAMPAIGN_ACTION_SUCCESS] Campaign created successfully:", { id: newCampaign.id, name: newCampaign.name });
-    // [COMPLIANCE_NOTE] Log this action for audit trail purposes, especially noting the user performing the action.
+    logAudit(user.id, user.role, 'CREATE_CAMPAIGN', 'SUCCESS', 'campaign', newCampaign.id, { name: newCampaign.name });
     return newCampaign;
 
   } catch (error: any) {
-    console.error("[CREATE_CAMPAIGN_ACTION_ERROR] Failed to create campaign:", { errorMessage: error.message, errorStack: error.stack, inputData: data });
+    logAudit(user.id, user.role, 'CREATE_CAMPAIGN', 'FAILURE', 'campaign', undefined, { reason: 'Server error', error: error.message });
     throw new Error("Server error: Failed to create campaign. Please try again.");
   }
 }
@@ -173,27 +182,18 @@ interface MakeDonationOutput extends Omit<Donation, 'id' | 'date'> {
 export async function makeDonationAction(
   rawInput: MakeDonationActionInput
 ): Promise<MakeDonationOutput> {
-  console.info(`[MAKE_DONATION_ACTION_START] Initiated for campaign: ${rawInput.campaignName}, amount: ${rawInput.amount} ${rawInput.currency}.`);
+  const user = await getCurrentUser(); // Assuming donor might be identifiable
+  logAudit(user.id, user.role, 'MAKE_DONATION_ATTEMPT', 'INITIATED', 'donation', undefined, { campaignId: rawInput.campaignId, amount: rawInput.amount });
+
   const validationResult = MakeDonationActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
-    const errorMessage = `Invalid donation data. Errors: ${JSON.stringify(validationResult.error.flatten().fieldErrors)}`;
-    console.error("[MAKE_DONATION_ACTION_ERROR] Validation Failed:", errorMessage, { validationErrors: validationResult.error.format(), rawInput });
-    throw new Error(errorMessage);
+    const errorDetails = validationResult.error.flatten().fieldErrors;
+    logAudit(user.id, user.role, 'MAKE_DONATION', 'FAILURE', 'donation', undefined, { campaignId: rawInput.campaignId, reason: 'Validation failed', errors: errorDetails });
+    throw new Error(`Invalid donation data. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const input = validationResult.data;
-  console.info("[MAKE_DONATION_ACTION_INFO] Validated data. Attempting to process donation:", { campaignId: input.campaignId, amount: input.amount, donor: input.donorName, recurring: !!input.recurringDetails });
   
-  console.log("[AML_NOTE] Donation processing: For production, more robust AML checks on donors and transaction patterns would be performed.");
-  if (input.amount > 100000) { 
-      console.warn(`[AML_POTENTIAL_FLAG] Donation amount ${input.amount} ${input.currency} by ${input.donorName} for campaign ${input.campaignName} is relatively large. Manual review might be needed in a production system.`);
-  }
-
-  if (input.recurringDetails) {
-    console.info("[RECURRING_DONATION_NOTE] Recurring donation initiated. Details:", input.recurringDetails);
-  }
-
   try {
-    console.info("[MAKE_DONATION_ACTION_INFO] Calling paymentService.processPayment...");
     const paymentResult: PaymentResult = await processPayment(
       input.paymentMethod,
       input.amount,
@@ -203,19 +203,15 @@ export async function makeDonationAction(
       undefined, 
       !!input.recurringDetails
     );
-    console.info("[MAKE_DONATION_ACTION_INFO] paymentService.processPayment returned:", paymentResult);
-
 
     if (!paymentResult.success || !paymentResult.transactionId) {
-      console.error("[MAKE_DONATION_ACTION_ERROR] Payment processing failed via paymentService:", { paymentError: paymentResult.error, inputData: input });
+      logAudit(user.id, user.role, 'MAKE_DONATION', 'FAILURE', 'donation', undefined, { campaignId: input.campaignId, reason: 'Payment processing failed', paymentError: paymentResult.error });
       throw new Error(paymentResult.error || "Payment processing failed.");
     }
-    console.info("[MAKE_DONATION_ACTION_INFO] Payment successful via paymentService:", { transactionId: paymentResult.transactionId, fees: paymentResult.fees });
 
     const donationDate = new Date();
     let receiptImage = "https://picsum.photos/seed/defaultreceipt/300/450"; 
     try {
-      console.info("[MAKE_DONATION_ACTION_INFO] Attempting to generate AI receipt for transaction:", paymentResult.transactionId);
       const receiptInput = {
         donorName: input.donorName,
         amount: input.amount,
@@ -223,32 +219,24 @@ export async function makeDonationAction(
         transactionId: paymentResult.transactionId,
         date: donationDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
       };
-      console.info("[MAKE_DONATION_ACTION_INFO] Calling generateAutomatedReceipt with input:", receiptInput);
       const receiptOutput = await generateAutomatedReceipt(receiptInput);
-      console.info("[MAKE_DONATION_ACTION_INFO] generateAutomatedReceipt returned:", { hasImage: !!receiptOutput.receiptImage });
-
       if (receiptOutput.receiptImage) {
         receiptImage = receiptOutput.receiptImage;
-        console.info("[MAKE_DONATION_ACTION_INFO] AI receipt generated successfully for transaction:", paymentResult.transactionId);
-      } else {
-        console.warn("[MAKE_DONATION_ACTION_WARN] AI receipt generation did not return an image. Using placeholder for transaction:", paymentResult.transactionId);
       }
     } catch (receiptError:any) {
-      console.error("[MAKE_DONATION_ACTION_ERROR] Error generating AI receipt:", { errorMessage: receiptError.message, errorStack: receiptError.stack, transactionId: paymentResult.transactionId });
+      console.error("[MAKE_DONATION_ACTION_ERROR] Error generating AI receipt:", { errorMessage: receiptError.message, transactionId: paymentResult.transactionId });
+      // Non-fatal, proceed with placeholder receipt
     }
     
-    const fees = paymentResult.fees || 0;
+    const fees = paymentResult.fees !== undefined && paymentResult.fees !== null ? paymentResult.fees : Math.round(input.amount * 0.025); // Default 2.5% fee if not provided
     const netAmount = input.amount - fees;
-
-    // Simulate further processing delay
-    await new Promise(resolve => setTimeout(resolve, 300)); 
 
     const donationOutput: MakeDonationOutput = {
       donorName: input.donorName, 
       amount: input.amount,
       fees: fees,
       netAmount: netAmount,
-      status: 'succeeded', // Default status for new donations
+      status: 'succeeded', 
       transactionId: paymentResult.transactionId,
       paymentMethod: input.paymentMethod,
       date: donationDate.toISOString(),
@@ -256,21 +244,13 @@ export async function makeDonationAction(
       currency: input.currency,
       paymentGatewayReference: paymentResult.paymentGatewayReference,
       recurringDetails: input.recurringDetails,
-      reconciliationStatus: 'unreconciled', // New donations start as unreconciled
+      reconciliationStatus: 'unreconciled', 
     };
-    console.info("[MAKE_DONATION_ACTION_SUCCESS] Donation processed and receipt prepared:", { 
-      transactionId: donationOutput.transactionId, 
-      amount: donationOutput.amount,
-      fees: donationOutput.fees,
-      netAmount: donationOutput.netAmount,
-      status: donationOutput.status,
-      recurring: !!donationOutput.recurringDetails, 
-      receiptImageProvided: !!donationOutput.receiptImage 
-    });
+    logAudit(user.id, user.role, 'MAKE_DONATION', 'SUCCESS', 'donation', paymentResult.transactionId, { campaignId: input.campaignId, amount: input.amount });
     return donationOutput;
 
   } catch (error: any) {
-    console.error("[MAKE_DONATION_ACTION_ERROR] General failure in makeDonationAction:", { errorMessage: error.message, errorStack: error.stack, inputData: input });
+    logAudit(user.id, user.role, 'MAKE_DONATION', 'FAILURE', 'donation', undefined, { campaignId: input.campaignId, reason: 'Server error', error: error.message });
     throw new Error(`Server error: Failed to process donation. ${error.message}`);
   }
 }
@@ -281,31 +261,27 @@ interface GenerateStorySummaryOutput extends Omit<ImpactStory, 'id' | 'date' | '
 export async function generateStorySummaryAction(
   rawInput: GenerateStorySummaryActionInput
 ): Promise<GenerateStorySummaryOutput> {
-  console.info(`[GENERATE_STORY_SUMMARY_ACTION_START] Initiated for campaign: ${rawInput.campaignId}, title: ${rawInput.title}, mediaProvided: ${!!rawInput.mediaDataUri}.`);
+  const user = await getCurrentUser();
+  logAudit(user.id, user.role, 'GENERATE_STORY_SUMMARY_ATTEMPT', 'INITIATED', 'impact_story', undefined, { campaignId: rawInput.campaignId, title: rawInput.title });
+
   const validationResult = GenerateStorySummaryActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
-    const errorMessage = `Invalid story data. Errors: ${JSON.stringify(validationResult.error.flatten().fieldErrors)}`;
-    console.error("[GENERATE_STORY_SUMMARY_ACTION_ERROR] Validation Failed:", errorMessage, { validationErrors: validationResult.error.format(), rawInput });
-    throw new Error(errorMessage);
+    const errorDetails = validationResult.error.flatten().fieldErrors;
+    logAudit(user.id, user.role, 'GENERATE_STORY_SUMMARY', 'FAILURE', 'impact_story', undefined, { campaignId: rawInput.campaignId, reason: 'Validation failed', errors: errorDetails });
+    throw new Error(`Invalid story data. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const input = validationResult.data;
-  console.info("[GENERATE_STORY_SUMMARY_ACTION_INFO] Validated data. Attempting to generate story summary for campaign:", input.campaignId);
   
   let summary = "Impact story summary generated by AI."; 
   try {
     const flowInput = { mediaDataUri: input.mediaDataUri };
-    console.info("[GENERATE_STORY_SUMMARY_ACTION_INFO] Calling generateImpactStorySummary flow with mediaDataUri:", flowInput.mediaDataUri ? 'provided' : 'not provided');
     const summaryOutput = await generateImpactStorySummary(flowInput);
-    console.info("[GENERATE_STORY_SUMMARY_ACTION_INFO] generateImpactStorySummary flow returned:", { summary: summaryOutput.summary ? summaryOutput.summary.substring(0,50) + "..." : "N/A" });
-
     if (summaryOutput.summary) {
       summary = summaryOutput.summary;
-      console.info("[GENERATE_STORY_SUMMARY_ACTION_INFO] AI story summary generated successfully for campaign:", input.campaignId);
-    } else {
-       console.warn("[GENERATE_STORY_SUMMARY_ACTION_WARN] AI story summary generation did not return text. Using placeholder for campaign:", input.campaignId);
     }
   } catch (aiError: any) {
-    console.error("[GENERATE_STORY_SUMMARY_ACTION_ERROR] Error generating AI story summary:", { errorMessage: aiError.message, errorStack: aiError.stack, campaignId: input.campaignId });
+    console.error("[GENERATE_STORY_SUMMARY_ACTION_ERROR] Error generating AI story summary:", { errorMessage: aiError.message, campaignId: input.campaignId });
+    // Non-fatal, use default summary
   }
 
   await new Promise(resolve => setTimeout(resolve, 1500));
@@ -315,7 +291,7 @@ export async function generateStorySummaryAction(
     summary: summary,
     mediaDataUri: input.mediaDataUri, 
   };
-  console.info("[GENERATE_STORY_SUMMARY_ACTION_SUCCESS] Story summary action completed for campaign:", input.campaignId, {title: result.title, summaryLength: result.summary?.length, mediaProvided: !!result.mediaDataUri});
+  logAudit(user.id, user.role, 'GENERATE_STORY_SUMMARY', 'SUCCESS', 'impact_story', undefined, { campaignId: input.campaignId, title: result.title, summaryGenerated: !!summary });
   return result;
 }
 
@@ -323,23 +299,21 @@ export async function generateStorySummaryAction(
 export async function notifyWhatsAppGroupAboutStoryAction(
   rawInput: NotifyWhatsAppGroupActionInput
 ): Promise<SendWhatsAppMessageOutput> {
-  console.info(`[NOTIFY_WHATSAPP_STORY_ACTION_START] Initiated for group: ${rawInput.groupId}, campaign: ${rawInput.campaignName}, story: ${rawInput.storyTitle || 'N/A'}.`);
+  const user = await getCurrentUser(); // Could be 'system' if triggered programmatically
+  logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_STORY_ATTEMPT', 'INITIATED', 'notification', rawInput.groupId, { campaignName: rawInput.campaignName });
+
   const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
-    const flatErrors = validationResult.error.flatten();
-    const errorMessage = `Invalid notification data. Errors: ${JSON.stringify(flatErrors.fieldErrors)}`;
-    console.error("[NOTIFY_WHATSAPP_STORY_ACTION_ERROR] Validation Failed:", errorMessage, { validationErrors: validationResult.error.format(), rawInput });
-    throw new Error(errorMessage);
+    const errorDetails = validationResult.error.flatten().fieldErrors;
+    logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_STORY', 'FAILURE', 'notification', rawInput.groupId, { reason: 'Validation failed', errors: errorDetails });
+    throw new Error(`Invalid notification data. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const input = validationResult.data;
-
-  console.info("[NOTIFY_WHATSAPP_STORY_ACTION_INFO] Validated data. Attempting to notify WhatsApp group about new story:", { groupId: input.groupId, campaignName: input.campaignName, storyTitle: input.storyTitle, mediaProvided: !!input.mediaDataUri });
   
   let message = `📣 New Impact Story for "${input.campaignName}"!\n\nTitle: ${input.storyTitle || 'Update'}\n${input.storySummary ? `Summary: ${input.storySummary}\n` : ''}\nCheck out the campaign page for more details.`;
   if (input.mediaDataUri) {
     message += `\n(Includes an image/video update)`;
   }
-
 
   try {
     const flowInput = {
@@ -347,18 +321,15 @@ export async function notifyWhatsAppGroupAboutStoryAction(
       message: message,
       mediaDataUri: input.mediaDataUri,
     };
-    console.info("[NOTIFY_WHATSAPP_STORY_ACTION_INFO] Calling sendWhatsAppMessage flow with input:", {phoneNumber: flowInput.phoneNumber, messageLength: flowInput.message.length, mediaProvided: !!flowInput.mediaDataUri});
     const result = await sendWhatsAppMessage(flowInput);
-    console.info("[NOTIFY_WHATSAPP_STORY_ACTION_INFO] sendWhatsAppMessage flow returned:", result);
-
     if (result.success) {
-      console.info("[NOTIFY_WHATSAPP_STORY_ACTION_SUCCESS] WhatsApp notification sent successfully:", { groupId: input.groupId, messageId: result.messageId });
+      logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_STORY', 'SUCCESS', 'notification', input.groupId, { messageId: result.messageId });
     } else {
-      console.error("[NOTIFY_WHATSAPP_STORY_ACTION_FAILURE] Failed to send WhatsApp notification:", { groupId: input.groupId, error: result.error });
+      logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_STORY', 'FAILURE', 'notification', input.groupId, { error: result.error });
     }
     return result;
   } catch (error: any) {
-    console.error("[NOTIFY_WHATSAPP_STORY_ACTION_ERROR] Unexpected error sending WhatsApp notification:", { errorMessage: error.message, errorStack: error.stack, inputData: input });
+    logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_STORY', 'FAILURE', 'notification', input.groupId, { reason: 'Server error', error: error.message });
     return {
       success: false,
       error: "Server error: Failed to send WhatsApp notification due to an internal error.",
@@ -370,17 +341,17 @@ export async function notifyWhatsAppGroupAboutStoryAction(
 export async function notifyGroupCampaignCreatedAction(
   rawInput: NotifyWhatsAppGroupActionInput 
 ): Promise<SendWhatsAppMessageOutput> {
-  console.info(`[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_START] Initiated for group: ${rawInput.groupId}, campaign: ${rawInput.campaignName}.`);
+  const user = await getCurrentUser(); // 'system' if triggered by campaign creation logic
+  logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED_ATTEMPT', 'INITIATED', 'notification', rawInput.groupId, { campaignName: rawInput.campaignName });
+
    const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput); 
    if (!validationResult.success) {
-    const flatErrors = validationResult.error.flatten();
-    const errorMessage = `Invalid notification data. Errors: ${JSON.stringify(flatErrors.fieldErrors)}`;
-    console.error("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_ERROR] Validation Failed:", errorMessage, { validationErrors: validationResult.error.format(), rawInput });
-    throw new Error(errorMessage);
+    const errorDetails = validationResult.error.flatten().fieldErrors;
+    logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED', 'FAILURE', 'notification', rawInput.groupId, { reason: 'Validation failed', errors: errorDetails });
+    throw new Error(`Invalid notification data. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const input = validationResult.data;
 
-  console.info("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_INFO] Validated data. Attempting to notify WhatsApp group about new campaign:", { groupId: input.groupId, campaignName: input.campaignName });
   const message = `Salaam! A new Kipochi fundraising campaign "${input.campaignName}" has been set up for this group. Let's make it a success! 🎉`;
 
   try {
@@ -388,18 +359,15 @@ export async function notifyGroupCampaignCreatedAction(
       phoneNumber: input.groupId, 
       message: message,
     };
-    console.info("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_INFO] Calling sendWhatsAppMessage flow with input:", {phoneNumber: flowInput.phoneNumber, messageLength: flowInput.message.length});
     const result = await sendWhatsAppMessage(flowInput);
-    console.info("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_INFO] sendWhatsAppMessage flow returned:", result);
-
      if (result.success) {
-      console.info("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_SUCCESS] WhatsApp notification for new campaign sent successfully:", { groupId: input.groupId, messageId: result.messageId });
+      logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED', 'SUCCESS', 'notification', input.groupId, { messageId: result.messageId });
     } else {
-      console.error("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_FAILURE] Failed to send WhatsApp notification for new campaign:", { groupId: input.groupId, error: result.error });
+      logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED', 'FAILURE', 'notification', input.groupId, { error: result.error });
     }
     return result;
   } catch (error: any) {
-    console.error("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_ERROR] Unexpected error sending WhatsApp notification for new campaign:", { errorMessage: error.message, errorStack: error.stack, inputData: input });
+    logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED', 'FAILURE', 'notification', input.groupId, { reason: 'Server error', error: error.message });
     return {
       success: false,
       error: "Server error: Failed to send WhatsApp notification for new campaign due to an internal error.",
@@ -411,41 +379,35 @@ export async function notifyGroupCampaignCreatedAction(
 export async function runReconciliationAction(
   rawInput: ReconciliationActionInput
 ): Promise<{report: ReconciliationReport, updatedDonationStatuses: Array<{donationId: string, newStatus: ReconciliationStatus, gatewayTimestamp?: string}>}> {
-  console.info(`[RECON_ACTION_START] Initiated for campaign: ${rawInput.campaignId}, gateway: ${rawInput.gatewayName}, period: ${rawInput.startDate} to ${rawInput.endDate}.`);
-  // RBAC Check (Conceptual) - Only admins should run this
-  const userRole = await getCurrentUserRole();
-  if (userRole !== 'admin') {
-    console.warn(`[RECON_ACTION_RBAC_FAIL_WARN] Unauthorized attempt to run reconciliation by user with role: ${userRole}.`);
+  const user = await getCurrentUser();
+  logAudit(user.id, user.role, 'RUN_RECONCILIATION_ATTEMPT', 'INITIATED', 'reconciliation', rawInput.campaignId, { gateway: rawInput.gatewayName, period: `${rawInput.startDate}-${rawInput.endDate}` });
+
+  if (user.role !== 'admin') {
+    logAudit(user.id, user.role, 'RUN_RECONCILIATION', 'FAILURE', 'reconciliation', rawInput.campaignId, { reason: 'Unauthorized' });
     throw new Error("Unauthorized: You do not have permission to run reconciliation.");
   }
 
   const validationResult = ReconciliationActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
-    const errorMessage = `Invalid reconciliation input. Errors: ${JSON.stringify(validationResult.error.flatten().fieldErrors)}`;
-    console.error("[RECON_ACTION_ERROR] Validation Failed:", errorMessage, { validationErrors: validationResult.error.format(), rawInput });
-    throw new Error(errorMessage);
+    const errorDetails = validationResult.error.flatten().fieldErrors;
+    logAudit(user.id, user.role, 'RUN_RECONCILIATION', 'FAILURE', 'reconciliation', rawInput.campaignId, { reason: 'Validation failed', errors: errorDetails });
+    throw new Error(`Invalid reconciliation input. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const input = validationResult.data;
-  console.info("[RECON_ACTION_INFO] Validated data. Calling reconciliation service.");
 
-  // In a real app, `allCampaignsForSim` would be fetched from the database by the service.
-  // Here, it's passed for simulation if reconciliationService needs it to find the target campaign's donations.
-  // Ideally, reconciliationService would just take campaignId and fetch its donations.
   if (!input.allCampaignsForSim) {
-      console.error("[RECON_ACTION_ERROR] Missing allCampaignsForSim data needed for this simulation.");
+      logAudit(user.id, user.role, 'RUN_RECONCILIATION', 'FAILURE', 'reconciliation', rawInput.campaignId, { reason: 'Missing campaign data for simulation' });
       throw new Error("Simulation error: Missing campaign data for reconciliation service.");
   }
 
   try {
     const report = await reconcileTransactions(
       input.campaignId,
-      input.allCampaignsForSim as Campaign[], // Cast as Campaign[] for the service
+      input.allCampaignsForSim as Campaign[], 
       input.gatewayName,
       { start: new Date(input.startDate), end: new Date(input.endDate) }
     );
     
-    // This is where you would persist reconciliation status changes to the database.
-    // For this simulation, we'll just collect the changes to be returned.
     const updatedDonationStatuses: Array<{donationId: string, newStatus: ReconciliationStatus, gatewayTimestamp?: string}> = [];
 
     report.matchedTransactions.forEach(d => {
@@ -458,15 +420,22 @@ export async function runReconciliationAction(
         updatedDonationStatuses.push({ donationId: item.internalDonation.id, newStatus: item.internalDonation.reconciliationStatus, gatewayTimestamp: item.internalDonation.gatewayTimestamp });
       }
     });
-    // Potentially mark unmatched internal donations based on rules (e.g., 'pending_gateway' if within a certain timeframe)
-    // For now, they remain as 'unreconciled' or their original status if not updated by reconcileTransactions.
-
-
-    console.info(`[RECON_ACTION_SUCCESS] Reconciliation process completed for campaign ${input.campaignId}. Report generated. ${updatedDonationStatuses.length} donations had their status updated based on report.`);
+    
+    const auditDetails = {
+        gateway: input.gatewayName,
+        period: `${input.startDate}-${input.endDate}`,
+        matched: report.matchedTransactions.length,
+        unmatchedGateway: report.unmatchedGatewayTransactions.length,
+        unmatchedInternal: report.unmatchedInternalDonations.length,
+        discrepancies: report.discrepancies.length,
+        statusesUpdated: updatedDonationStatuses.length
+    };
+    logAudit(user.id, user.role, 'RUN_RECONCILIATION', 'SUCCESS', 'reconciliation', input.campaignId, auditDetails);
     return {report, updatedDonationStatuses};
 
   } catch (error: any) {
-    console.error("[RECON_ACTION_ERROR] Failed during reconciliation process:", { errorMessage: error.message, errorStack: error.stack, inputData: input });
+    logAudit(user.id, user.role, 'RUN_RECONCILIATION', 'FAILURE', 'reconciliation', input.campaignId, { reason: 'Server error', error: error.message });
     throw new Error(`Server error: Reconciliation failed. ${error.message}`);
   }
 }
+

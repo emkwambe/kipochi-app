@@ -83,6 +83,29 @@ const paymentMethods = [
     { value: 'PayPal', label: 'PayPal' },
 ];
 
+const logAuditFrontend = (
+    actorId: string,
+    actorRole: string,
+    action: string,
+    status: 'SUCCESS' | 'FAILURE' | 'VIEWED' | 'ATTEMPTED',
+    entityType?: string,
+    entityId?: string,
+    details?: object
+  ) => {
+    const logEntry = {
+      timestamp: new Date().toISOString(),
+      actorId,
+      actorRole,
+      action,
+      status,
+      entityType,
+      entityId,
+      details,
+      clientComponent: 'MchangaPage',
+    };
+    console.info(`[AUDIT_TRAIL_FRONTEND] ${JSON.stringify(logEntry)}`);
+};
+
 
 const cardVariants = {
     hidden: { opacity: 0, y: 20 },
@@ -140,7 +163,10 @@ const MchangaCampaignCardComponent = ({ campaign, onDonate }: { campaign: Contex
                             <p className="text-xs text-muted-foreground mt-1">Ongoing</p>
                         )}
                     </div>
-                    <Button onClick={() => onDonate(campaign.id)} className="w-full bg-accent hover:bg-accent/90 text-accent-foreground">
+                    <Button onClick={() => {
+                        logAuditFrontend(mockUser.id, mockUser.role, 'CLICK_DONATE_BUTTON_CAMPAIGN_CARD', 'ATTEMPTED', 'campaign', campaign.id);
+                        onDonate(campaign.id);
+                    }} className="w-full bg-accent hover:bg-accent/90 text-accent-foreground">
                         <Coins className="mr-2 h-4 w-4" /> Donate
                     </Button>
                 </CardContent>
@@ -159,8 +185,10 @@ const MchangaContributionFormComponent = ({ campaign, onContribute, onCancel }: 
     const { toast } = useToast();
 
     const handleContributeInternal = useCallback(async () => {
+        logAuditFrontend(mockUser.id, mockUser.role, 'SUBMIT_CONTRIBUTION_FORM', 'ATTEMPTED', 'donation', campaign.id, { amount, paymentMethod: paymentMethodState });
         if (amount <= 0) {
             setError('Please enter a valid amount.');
+            logAuditFrontend(mockUser.id, mockUser.role, 'SUBMIT_CONTRIBUTION_FORM', 'FAILURE', 'donation', campaign.id, { reason: 'Invalid amount' });
             return;
         }
         setIsSubmitting(true);
@@ -180,6 +208,7 @@ const MchangaContributionFormComponent = ({ campaign, onContribute, onCancel }: 
                 description: `Thank you for donating ${formatCurrency(amount, campaign.currency || 'KES')} via ${paymentMethodState}.`,
                 variant: 'default'
             });
+            logAuditFrontend(mockUser.id, mockUser.role, 'SUBMIT_CONTRIBUTION_FORM', 'SUCCESS', 'donation', campaign.id, { amount, paymentMethod: paymentMethodState });
 
         } catch (err: any) {
             console.error("Contribution error:", err);
@@ -189,6 +218,7 @@ const MchangaContributionFormComponent = ({ campaign, onContribute, onCancel }: 
                 description: err.message || 'Failed to process payment. Please try again.',
                 variant: "destructive"
             });
+            logAuditFrontend(mockUser.id, mockUser.role, 'SUBMIT_CONTRIBUTION_FORM', 'FAILURE', 'donation', campaign.id, { reason: 'Processing error', error: err.message });
         } finally {
             setIsSubmitting(false);
         }
@@ -276,6 +306,11 @@ const MchangaCampaignDetailsComponent = ({ campaign }: { campaign: ContextCampai
     const daysLeft = campaign.endDate 
         ? Math.ceil((new Date(campaign.endDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
         : null;
+    
+    useEffect(() => {
+        logAuditFrontend(mockUser.id, mockUser.role, 'VIEW_CAMPAIGN_DETAILS', 'VIEWED', 'campaign', campaign.id);
+    }, [campaign.id]);
+
 
     return (
         <Card className="mb-4 shadow-lg">
@@ -433,8 +468,13 @@ export default function FundraisingAppPage() {
     ];
     const currencies = ["KES", "USD", "UGX", "TZS", "RWF", "EUR", "GBP"];
 
+    useEffect(() => {
+        logAuditFrontend(user.id, user.role, 'VIEW_MCHANGA_PAGE', 'VIEWED');
+    }, [user.id, user.role]);
+
 
     const handleCreateCampaign = useCallback(async () => {
+        logAuditFrontend(user.id, user.role, 'ATTEMPT_CREATE_CAMPAIGN_FORM_SUBMIT', 'ATTEMPTED', 'campaign_form', undefined, { campaignName: newCampaign.name });
         if (
             !newCampaign.name ||
             !newCampaign.description ||
@@ -443,10 +483,12 @@ export default function FundraisingAppPage() {
             !newCampaign.currency
         ) {
             toast({title: "Missing Fields", description:'Please fill in all required campaign details (Title, Description, Goal, Category, Currency).', variant: "destructive"});
+            logAuditFrontend(user.id, user.role, 'CREATE_CAMPAIGN_FORM_SUBMIT', 'FAILURE', 'campaign_form', undefined, { reason: 'Missing fields' });
             return;
         }
         if (newCampaign.isGroupOnly && newCampaign.whatsAppGroupInviteLink && !/^https:\/\/chat\.whatsapp\.com\//.test(newCampaign.whatsAppGroupInviteLink)) {
             toast({title: "Invalid Link", description: "Please provide a valid WhatsApp group invite link (e.g., https://chat.whatsapp.com/...).", variant: "destructive"});
+            logAuditFrontend(user.id, user.role, 'CREATE_CAMPAIGN_FORM_SUBMIT', 'FAILURE', 'campaign_form', undefined, { reason: 'Invalid WhatsApp link' });
             return;
         }
         setIsCreatingCampaign(true);
@@ -469,6 +511,7 @@ export default function FundraisingAppPage() {
         try {
           await new Promise(resolve => setTimeout(resolve, 500)); 
           const createdCampaign = contextAddCampaign(campaignDataForContext); 
+          logAuditFrontend(user.id, user.role, 'CREATE_CAMPAIGN_FORM_SUBMIT', 'SUCCESS', 'campaign', createdCampaign.id, { campaignName: createdCampaign.name });
 
           toast({title: "Campaign Created", description: `"${createdCampaign.name}" is now live!`, variant: "default"});
           setNewCampaign(initialNewCampaignState);
@@ -476,52 +519,64 @@ export default function FundraisingAppPage() {
         } catch (error: any) {
           console.error("Failed to create campaign:", error);
           toast({title: "Creation Failed", description: error.message || "Could not create campaign. Please try again.", variant: "destructive"});
+          logAuditFrontend(user.id, user.role, 'CREATE_CAMPAIGN_FORM_SUBMIT', 'FAILURE', 'campaign_form', undefined, { reason: 'Server/Context error', error: error.message });
         } finally {
           setIsCreatingCampaign(false);
         }
-    }, [newCampaign, user.name, contextAddCampaign, toast, initialNewCampaignState]);
+    }, [newCampaign, user.id, user.name, user.role, contextAddCampaign, toast, initialNewCampaignState]);
 
     const handleDonate = useCallback((campaignId: string) => {
+        logAuditFrontend(user.id, user.role, 'SELECT_CAMPAIGN_FOR_DONATION', 'VIEWED', 'campaign', campaignId);
         setSelectedCampaignId(campaignId);
         setShowCreateCampaign(false); 
-    }, []);
+    }, [user.id, user.role]);
 
     const handleContribute = useCallback((campaignId: string, amount: number, paymentMethod: string) => {
+        logAuditFrontend(user.id, user.role, 'CONFIRM_DONATION', 'ATTEMPTED', 'donation', campaignId, { amount, paymentMethod });
         const targetCampaign = contextCampaigns.find(c=>c.id === campaignId);
         if (!targetCampaign) {
             toast({title: "Error", description: "Campaign not found for donation.", variant: "destructive"});
+            logAuditFrontend(user.id, user.role, 'CONFIRM_DONATION', 'FAILURE', 'donation', campaignId, { reason: 'Campaign not found' });
             return;
         }
 
         const simulatedFees = Math.round(amount * 0.025); // Example 2.5% fee
         const simulatedNetAmount = amount - simulatedFees;
 
-        contextAddDonation(campaignId, { 
+        const newDonation = contextAddDonation(campaignId, { 
             donorName: user.name, 
             amount, 
             fees: simulatedFees,
             netAmount: simulatedNetAmount,
-            status: 'succeeded', // Default to succeeded
-            reconciliationStatus: 'unreconciled', // New donations are unreconciled
+            status: 'succeeded', 
+            reconciliationStatus: 'unreconciled', 
             currency: targetCampaign.currency || 'KES',
-            transactionId: `SIM_TX_${Date.now()}`, // Placeholder, real one from payment action
+            transactionId: `SIM_TX_${Date.now()}`, 
             paymentMethod: paymentMethod, 
             date: new Date().toISOString(), 
         }, `https://picsum.photos/seed/receipt${Date.now()}/300/450`); 
         
+        if (newDonation) {
+            logAuditFrontend(user.id, user.role, 'CONFIRM_DONATION', 'SUCCESS', 'donation', campaignId, { donationId: newDonation.id, amount, paymentMethod });
+        } else {
+            logAuditFrontend(user.id, user.role, 'CONFIRM_DONATION', 'FAILURE', 'donation', campaignId, { reason: 'Context addDonation failed' });
+        }
         setSelectedCampaignId(null); 
-    }, [contextCampaigns, contextAddDonation, user.name, toast]);
+    }, [contextCampaigns, contextAddDonation, user.id, user.name, user.role, toast]);
     
 
     const handleCancelContribute = useCallback(() => {
+        logAuditFrontend(user.id, user.role, 'CANCEL_CONTRIBUTION_FORM', 'ATTEMPTED', 'donation_form', selectedCampaignId || undefined);
         setSelectedCampaignId(null);
-    }, []);
+    }, [user.id, user.role, selectedCampaignId]);
     
     const selectedCampaignObject = selectedCampaignId ? getCampaignById(selectedCampaignId) : null;
 
     const handleRunReconciliation = async () => {
+        logAuditFrontend(user.id, user.role, 'RUN_RECONCILIATION_CLICK', 'ATTEMPTED', 'reconciliation', reconCampaignId, { gateway: reconGateway, startDate: reconStartDate, endDate: reconEndDate });
         if (!reconCampaignId || !reconGateway || !reconStartDate || !reconEndDate) {
             toast({ title: "Missing Info", description: "Please select a campaign, gateway, and date range for reconciliation.", variant: "destructive" });
+            logAuditFrontend(user.id, user.role, 'RUN_RECONCILIATION_CLICK', 'FAILURE', 'reconciliation', reconCampaignId, { reason: 'Missing input' });
             return;
         }
         setReconciliationLoading(true);
@@ -532,19 +587,20 @@ export default function FundraisingAppPage() {
                 gatewayName: reconGateway,
                 startDate: startOfDay(new Date(reconStartDate)).toISOString(),
                 endDate: endOfDay(new Date(reconEndDate)).toISOString(),
-                allCampaignsForSim: contextCampaigns // Pass all campaigns for the simulation service
+                allCampaignsForSim: contextCampaigns 
             });
             setLastReconReport(result.report);
 
-            // Update context with new reconciliation statuses
             result.updatedDonationStatuses.forEach(update => {
                 updateDonationReconciliationStatus(reconCampaignId, update.donationId, update.newStatus, update.gatewayTimestamp);
             });
 
             toast({ title: "Reconciliation Complete", description: `Report generated for ${reconGateway}. Matched: ${result.report.matchedTransactions.length}, Discrepancies: ${result.report.discrepancies.length}.`, duration: 7000 });
+            logAuditFrontend(user.id, user.role, 'RUN_RECONCILIATION_ACTION', 'SUCCESS', 'reconciliation', reconCampaignId, { gateway: reconGateway, reportSummary: result.report.summary });
         } catch (error: any) {
             console.error("Reconciliation Error:", error);
             toast({ title: "Reconciliation Failed", description: error.message || "An error occurred during reconciliation.", variant: "destructive" });
+            logAuditFrontend(user.id, user.role, 'RUN_RECONCILIATION_ACTION', 'FAILURE', 'reconciliation', reconCampaignId, { reason: 'Action error', error: error.message });
         } finally {
             setReconciliationLoading(false);
         }
@@ -570,7 +626,11 @@ export default function FundraisingAppPage() {
                  <MessageSquare className="h-7 w-7 md:h-8 md:w-8 text-muted-foreground hover:text-accent transition-colors cursor-pointer" title="WhatsApp Integration (Conceptual)" />
             </header>
 
-            <Tabs defaultValue="campaigns" className="w-full">
+            <Tabs defaultValue="campaigns" className="w-full" 
+                onValueChange={(tabValue) => {
+                    logAuditFrontend(user.id, user.role, 'SWITCH_MCHANGA_TAB', 'VIEWED', 'tab', tabValue);
+                }}
+            >
                 <TabsList className="mb-4 grid w-full grid-cols-2 sm:grid-cols-5">
                     <TabsTrigger value="campaigns" className="flex items-center gap-2">
                         <ListChecks className='h-4 w-4' />
@@ -600,7 +660,11 @@ export default function FundraisingAppPage() {
                 <TabsContent value="campaigns">
                     <div className="mb-6 flex justify-end">
                          { (user.role === 'admin' || user.role === 'organizer') && (
-                            <Button onClick={() => { setShowCreateCampaign(!showCreateCampaign); setSelectedCampaignId(null); }} className="flex items-center bg-primary hover:bg-primary/90 text-primary-foreground">
+                            <Button onClick={() => { 
+                                logAuditFrontend(user.id, user.role, 'TOGGLE_CREATE_CAMPAIGN_FORM', 'ATTEMPTED', 'campaign_form', undefined, { newVisibility: !showCreateCampaign });
+                                setShowCreateCampaign(!showCreateCampaign); 
+                                setSelectedCampaignId(null); 
+                            }} className="flex items-center bg-primary hover:bg-primary/90 text-primary-foreground">
                                 <PlusCircle className='mr-2 h-4 w-4' />
                                 {showCreateCampaign ? 'Cancel Creation' : 'New Campaign'}
                             </Button>
@@ -730,7 +794,10 @@ export default function FundraisingAppPage() {
                                         </Alert>
 
                                         <div className="flex justify-end gap-2 pt-4">
-                                            <Button variant="outline" onClick={() => setShowCreateCampaign(false)} disabled={isCreatingCampaign}>
+                                            <Button variant="outline" onClick={() => {
+                                                logAuditFrontend(user.id, user.role, 'CANCEL_CREATE_CAMPAIGN_FORM', 'ATTEMPTED', 'campaign_form');
+                                                setShowCreateCampaign(false);
+                                            }} disabled={isCreatingCampaign}>
                                                 Cancel
                                             </Button>
                                             <Button onClick={handleCreateCampaign} disabled={isCreatingCampaign} className="bg-primary hover:bg-primary/90 text-primary-foreground">
@@ -751,7 +818,10 @@ export default function FundraisingAppPage() {
                                 animate="visible" 
                                 exit="exit"
                             >
-                                <Button variant="outline" onClick={() => setSelectedCampaignId(null)} className="mb-4">
+                                <Button variant="outline" onClick={() => {
+                                     logAuditFrontend(user.id, user.role, 'CLICK_BACK_TO_CAMPAIGNS', 'ATTEMPTED', 'campaign', selectedCampaignObject.id);
+                                     setSelectedCampaignId(null);
+                                }} className="mb-4">
                                     &larr; Back to Campaigns
                                 </Button>
                                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -788,6 +858,8 @@ export default function FundraisingAppPage() {
                                         <div className="font-semibold text-foreground">{u.name} (ID: {u.id})</div>
                                         <div className="text-sm text-muted-foreground">Phone: {u.phoneNumber}</div>
                                         <div className="text-sm text-muted-foreground">Role: <span className="capitalize font-medium text-accent">{u.role}</span></div>
+                                        {/* Conceptual: Button to change role */}
+                                        <Button size="sm" variant="outline" className="mt-2" onClick={() => logAuditFrontend(user.id, user.role, 'ADMIN_ATTEMPT_VIEW_USER_DETAILS', 'ATTEMPTED', 'user', u.id)}>View/Edit (Simulated)</Button>
                                     </div>
                                 ))}
                             </CardContent>
@@ -816,10 +888,11 @@ export default function FundraisingAppPage() {
                                         <CardDescription>Placeholders for managing group features.</CardDescription>
                                     </CardHeader>
                                     <CardContent className="space-y-2">
-                                        <Button variant="outline" disabled>Generate New Invite Link (Simulated)</Button>
+                                        <Button variant="outline" disabled onClick={() => logAuditFrontend(user.id, user.role, 'ADMIN_ATTEMPT_WHATSAPP_SETTING_CHANGE', 'ATTEMPTED', 'setting', 'whatsapp_generate_invite_link')}>Generate New Invite Link (Simulated)</Button>
                                         <p className="text-xs text-muted-foreground">Actual WhatsApp group administration (invites, member management) is handled directly within the WhatsApp application by group admins.</p>
                                     </CardContent>
                                 </Card>
+                                <Button onClick={() => logAuditFrontend(user.id, user.role, 'ADMIN_ATTEMPT_SAVE_SETTINGS', 'ATTEMPTED', 'setting_all', undefined, { conceptualData: 'platform_configs' })} className="mt-4">Save Settings (Simulated)</Button>
                             </CardContent>
                         </Card>
                     </TabsContent>
@@ -905,4 +978,5 @@ export default function FundraisingAppPage() {
         </div>
     );
 };
+
 

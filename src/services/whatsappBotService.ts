@@ -55,29 +55,47 @@ const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | u
   return foundCampaign;
 };
 
+const logWhatsAppBotAudit = (
+  senderId: string,
+  action: string,
+  status: 'SUCCESS' | 'FAILURE' | 'PROCESSING' | 'RECEIVED',
+  details?: object
+) => {
+  const logEntry = {
+    timestamp: new Date().toISOString(),
+    actorType: 'whatsapp_user',
+    actorId: senderId,
+    action: `WHATSAPP_BOT_${action}`,
+    status,
+    entityType: 'whatsapp_command',
+    details,
+  };
+  console.info(`[AUDIT_TRAIL_WHATSAPP_BOT] ${JSON.stringify(logEntry)}`);
+};
+
 
 async function handleStartCommand(senderId: string, contactName?: string) {
-  console.info(`[WHATSAPP_BOT_CMD_START_INFO] Handling START command for sender: ${senderId}, Name: ${contactName || 'N/A'}`);
+  logWhatsAppBotAudit(senderId, 'COMMAND_START', 'PROCESSING', { contactName });
   const welcomeName = contactName || 'Friend';
   const message = `Karibu ${welcomeName} to Kipochi! 🐘 Your WhatsApp fundraising companion.\n\nHere's how you can contribute:\n➡️ To donate, type: *GIVE <amount> <campaign_keyword_or_id>*\n   (e.g., GIVE 500 school, or GIVE 1000 maji-moto-clinic)\n➡️ To donate to our general fund, type: *GIVE <amount>*\n\nTo start your own fundraising campaign, please visit our website (link coming soon!). For now, focus is on donations via WhatsApp.\n\nNeed help? Type HELP.`;
   const result = await sendWhatsAppMessage({ phoneNumber: senderId, message });
-  console.info(`[WHATSAPP_BOT_CMD_START_RESULT] START command response sent to ${senderId}. Success: ${result.success}, MsgID: ${result.messageId}`);
+  logWhatsAppBotAudit(senderId, 'COMMAND_START_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
 }
 
 async function handleHelpCommand(senderId: string, contactName?: string) {
-  console.info(`[WHATSAPP_BOT_CMD_HELP_INFO] Handling HELP command for sender: ${senderId}`);
+  logWhatsAppBotAudit(senderId, 'COMMAND_HELP', 'PROCESSING', { contactName });
   const helpMessage = `👋 ${contactName || 'There'}, need some help with Kipochi?\n\nHere are the main commands:\n1️⃣ *Donate to a specific campaign:*\n   Type: GIVE <amount> <campaign_id_or_keyword>\n   Example: GIVE 500 school-fees\n\n2️⃣ *Donate to the general fund:*\n   Type: GIVE <amount>\n   Example: GIVE 200\n\n3️⃣ *Get this help message again:*\n   Type: HELP\n\nRemember to replace <amount> and <campaign_id_or_keyword> with actual values. Happy giving!`;
   const result = await sendWhatsAppMessage({ phoneNumber: senderId, message: helpMessage });
-  console.info(`[WHATSAPP_BOT_CMD_HELP_RESULT] Help response sent to ${senderId}. Success: ${result.success}, MsgID: ${result.messageId}`);
+  logWhatsAppBotAudit(senderId, 'COMMAND_HELP_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
 }
 
 
 async function handleGiveCommand(senderId: string, commandArgs: string, contactName?: string) {
-  console.info(`[WHATSAPP_BOT_CMD_GIVE_INFO] Handling GIVE command for sender: ${senderId}, Name: ${contactName || 'N/A'}, Args: "${commandArgs}"`);
+  logWhatsAppBotAudit(senderId, 'COMMAND_GIVE', 'PROCESSING', { commandArgs, contactName });
   const parts = commandArgs.trim().split(/\s+/); 
   
   if (parts.length < 1 || parts[0] === "") {
-    console.warn(`[WHATSAPP_BOT_CMD_GIVE_VALIDATION_FAIL_WARN] No amount provided by sender ${senderId}.`);
+    logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_VALIDATION', 'FAILURE', { reason: 'No amount provided' });
     await sendWhatsAppMessage({ phoneNumber: senderId, message: "Please specify an amount to donate. Example: GIVE 500 school-fees. Type HELP for more info." });
     return;
   }
@@ -86,19 +104,16 @@ async function handleGiveCommand(senderId: string, commandArgs: string, contactN
   const amount = parseInt(amountStr, 10);
 
   if (isNaN(amount) || amount <= 0) {
-    console.warn(`[WHATSAPP_BOT_CMD_GIVE_VALIDATION_FAIL_WARN] Invalid amount "${amountStr}" from sender ${senderId}.`);
+    logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_VALIDATION', 'FAILURE', { reason: 'Invalid amount', amountStr });
     await sendWhatsAppMessage({ phoneNumber: senderId, message: `"${amountStr}" is not a valid amount. Please enter a positive number (e.g., 500, 1000). Example: GIVE 500 school-fees. Type HELP for more info.` });
     return;
   }
-  console.info(`[WHATSAPP_BOT_CMD_GIVE_VALIDATION_PASS_INFO] Amount validated: ${amount} for sender ${senderId}.`);
   
   const campaignIdentifier = parts.length > 1 ? parts.slice(1).join(' ') : "default";
-  console.info(`[WHATSAPP_BOT_CMD_GIVE_INFO] Attempting to find campaign with identifier: "${campaignIdentifier}"`);
-
   let targetCampaign: Campaign | undefined = await getCampaignByIdentifier(campaignIdentifier);
 
   if (!targetCampaign) {
-      console.warn(`[WHATSAPP_BOT_CMD_GIVE_CAMPAIGN_NOT_FOUND_WARN] Campaign not found for identifier "${campaignIdentifier}". Sender: ${senderId}.`);
+      logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_CAMPAIGN_LOOKUP', 'FAILURE', { campaignIdentifier, reason: 'Campaign not found' });
       const defaultCampaign = await getCampaignByIdentifier("default");
       let suggestion = "Please check the campaign keyword or ID and try again.";
       if (defaultCampaign) {
@@ -107,7 +122,7 @@ async function handleGiveCommand(senderId: string, commandArgs: string, contactN
       await sendWhatsAppMessage({ phoneNumber: senderId, message: `Sorry, I couldn't find a campaign matching "${campaignIdentifier}". ${suggestion} Type HELP for command examples.` });
       return;
   }
-  console.info(`[WHATSAPP_BOT_CMD_GIVE_CAMPAIGN_FOUND_INFO] Target campaign: "${targetCampaign.name}" (ID: ${targetCampaign.id}) for donation of ${amount} ${targetCampaign.currency || 'KES'}.`);
+  logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_CAMPAIGN_LOOKUP', 'SUCCESS', { campaignId: targetCampaign.id, campaignName: targetCampaign.name });
   
   await sendWhatsAppMessage({ phoneNumber: senderId, message: `Great! Processing your donation of ${amount} ${targetCampaign.currency || 'KES'} to the "${targetCampaign.name}" campaign... ⏳` });
 
@@ -119,17 +134,8 @@ async function handleGiveCommand(senderId: string, commandArgs: string, contactN
       amount: amount,
       currency: targetCampaign.currency || 'KES',
       paymentMethod: 'WhatsApp/M-Pesa (Simulated)', 
-      // recurringDetails: undefined, // Add if WhatsApp bot supports initiating recurring donations
     };
-    console.info("[WHATSAPP_BOT_CMD_GIVE_INFO] Calling makeDonationAction with input:", donationInput);
     const donationResult = await makeDonationAction(donationInput);
-    console.info("[WHATSAPP_BOT_CMD_GIVE_INFO] makeDonationAction returned:", {
-      transactionId: donationResult.transactionId, 
-      amount: donationResult.amount, 
-      currency: donationResult.currency,
-      receiptProvided: !!donationResult.receiptImage,
-    });
-
 
     let replyMessage = ` Asante Sana, ${donationResult.donorName}! 🙏\nYour generous donation of ${donationResult.amount} ${donationResult.currency} to "${targetCampaign.name}" has been successfully processed!`;
     replyMessage += `\nTransaction ID: ${donationResult.transactionId}`;
@@ -139,22 +145,21 @@ async function handleGiveCommand(senderId: string, commandArgs: string, contactN
     replyMessage += `\n\nYour support is making a real difference. Thank you! ✨`;
 
     await sendWhatsAppMessage({ phoneNumber: senderId, message: replyMessage });
-    console.info(`[WHATSAPP_BOT_CMD_GIVE_CONFIRMATION_SENT_INFO] Sent confirmation to ${senderId}. TxID: ${donationResult.transactionId}`);
-
+    
     if (donationResult.receiptImage) {
-      console.info(`[WHATSAPP_BOT_CMD_GIVE_RECEIPT_SENDING_INFO] Sending receipt image to ${senderId} for TxID: ${donationResult.transactionId}`);
       const receiptSentResult = await sendWhatsAppMessage({
         phoneNumber: senderId,
         message: "Here is your donation receipt:",
         mediaDataUri: donationResult.receiptImage,
       });
-      console.info(`[WHATSAPP_BOT_CMD_GIVE_RECEIPT_SENT_INFO] Receipt send status: Success: ${receiptSentResult.success}, MsgID: ${receiptSentResult.messageId}`);
+      logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_RECEIPT_SENT', receiptSentResult.success ? 'SUCCESS' : 'FAILURE', { transactionId: donationResult.transactionId, messageId: receiptSentResult.messageId, error: receiptSentResult.error });
     } else {
-      console.warn(`[WHATSAPP_BOT_CMD_GIVE_RECEIPT_NOT_AVAILABLE_WARN] No receipt image available for TxID: ${donationResult.transactionId}. Will send text confirmation only.`);
+      logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_RECEIPT_SENT', 'FAILURE', { transactionId: donationResult.transactionId, reason: 'No receipt image available' });
     }
+    logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_DONATION_ACTION', 'SUCCESS', { transactionId: donationResult.transactionId, campaignId: targetCampaign.id, amount });
 
   } catch (error: any) {
-    console.error('[WHATSAPP_BOT_CMD_GIVE_ERROR] Error processing GIVE command execution:', {errorMessage: error.message, errorStack: error.stack, senderId, commandArgs});
+    logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_DONATION_ACTION', 'FAILURE', { campaignId: targetCampaign.id, amount, error: error.message });
     await sendWhatsAppMessage({ phoneNumber: senderId, message: `Oh no! 😟 There was an error processing your donation: "${error.message}". Please try again in a few moments. If the problem persists, contact our support team. Type HELP for more info.` });
   }
 }
@@ -163,16 +168,17 @@ export async function processIncomingWhatsAppMessage(message: any, metadata: any
   const messageType = message.type;
   const from = message.from; 
   const contactProfileName = contacts?.[0]?.profile?.name;
+  const messageId = message.id || 'N/A_MSG';
 
-  console.info(`[WHATSAPP_BOT_PROCESS_MSG_START_INFO] Processing incoming message. Type: "${messageType}", From: ${from}, Name: ${contactProfileName || 'N/A'}, MsgID: ${message.id}. FullMsg (truncated): ${JSON.stringify(message).substring(0,200)}...`);
+  logWhatsAppBotAudit(from, 'PROCESS_INCOMING_MESSAGE', 'RECEIVED', { messageId, messageType, contactName: contactProfileName, payloadTruncated: JSON.stringify(message).substring(0,200) });
 
   if (messageType === 'text') {
     const textBody = message.text.body.trim();
     const commandParts = textBody.split(/\s+/);
     const command = commandParts[0].toUpperCase();
     const args = commandParts.slice(1).join(' ');
-    console.info(`[WHATSAPP_BOT_TEXT_COMMAND_INFO] Parsed command: "${command}", Args: "${args}" from ${from}`);
-
+    
+    logWhatsAppBotAudit(from, 'TEXT_COMMAND_RECEIVED', 'PROCESSING', { messageId, command, args });
 
     if (command === 'START' || command === 'HI' || command === 'HELLO' || command === 'MENU') {
       await handleStartCommand(from, contactProfileName);
@@ -182,27 +188,23 @@ export async function processIncomingWhatsAppMessage(message: any, metadata: any
        await handleHelpCommand(from, contactProfileName);
     }
     else {
-      console.warn(`[WHATSAPP_BOT_UNKNOWN_COMMAND_WARN] Received unknown text command: "${command}" with args: "${args}" from ${from}.`);
+      logWhatsAppBotAudit(from, 'UNKNOWN_TEXT_COMMAND', 'RECEIVED', { messageId, command, args });
       const helpMessage = `Hi ${contactProfileName || 'there'}! I'm the Kipochi Bot 🐘.\nI'm not sure I understand "${textBody.substring(0,20)}${textBody.length > 20 ? '...' : ''}".\n\nTry one of these:\n- *GIVE <amount> [campaign_keyword]* (to donate)\n- *HELP* (for more commands)\n\nExample: GIVE 500 school`;
       const result = await sendWhatsAppMessage({ phoneNumber: from, message: helpMessage });
-      console.info(`[WHATSAPP_BOT_UNKNOWN_COMMAND_RESPONSE_INFO] Help message sent to ${from}. Success: ${result.success}, MsgID: ${result.messageId}`);
+      logWhatsAppBotAudit(from, 'UNKNOWN_COMMAND_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
     }
   } else if (messageType === 'interactive') {
     const interactiveType = message.interactive.type;
-    console.info(`[WHATSAPP_BOT_INTERACTIVE_MSG_INFO] Received interactive message. Type: "${interactiveType}" from ${from}. InteractiveData: ${JSON.stringify(message.interactive)}`);
-    
-    // Placeholder for future interactive message handling
-    // e.g., if (interactiveType === 'button_reply') { const buttonId = message.interactive.button_reply.id; ... }
-    // e.g., if (interactiveType === 'list_reply') { const listId = message.interactive.list_reply.id; const listItemTitle = message.interactive.list_reply.title; ... }
+    logWhatsAppBotAudit(from, 'INTERACTIVE_MESSAGE_RECEIVED', 'RECEIVED', { messageId, interactiveType, interactiveData: message.interactive });
     
     const result = await sendWhatsAppMessage({ phoneNumber: from, message: "Thanks for your interaction! We're still building out full support for buttons and lists. For now, please use text commands like 'GIVE 100 campaign_name' or 'HELP'." });
-    console.info(`[WHATSAPP_BOT_INTERACTIVE_MSG_RESPONSE_INFO] Interactive response sent to ${from}. Success: ${result.success}, MsgID: ${result.messageId}`);
+    logWhatsAppBotAudit(from, 'INTERACTIVE_MESSAGE_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
 
   } else {
-    console.warn(`[WHATSAPP_BOT_UNHANDLED_MSG_TYPE_WARN] Received unhandled message type: "${messageType}" from ${from}. FullMsg: ${JSON.stringify(message)}`);
+    logWhatsAppBotAudit(from, 'UNHANDLED_MESSAGE_TYPE', 'RECEIVED', { messageId, messageType });
     const result = await sendWhatsAppMessage({ phoneNumber: from, message: "I can best understand text commands right now (like 'GIVE 100 campaign_name' or 'HELP'). Please try typing your request." });
-    console.info(`[WHATSAPP_BOT_UNHANDLED_MSG_TYPE_RESPONSE_INFO] Fallback message sent to ${from}. Success: ${result.success}, MsgID: ${result.messageId}`);
+     logWhatsAppBotAudit(from, 'UNHANDLED_MESSAGE_TYPE_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
   }
-  console.info(`[WHATSAPP_BOT_PROCESS_MSG_END_INFO] Finished processing message from ${from}, MsgID: ${message.id}.`);
+  logWhatsAppBotAudit(from, 'PROCESS_INCOMING_MESSAGE_END', 'SUCCESS', { messageId });
 }
 
