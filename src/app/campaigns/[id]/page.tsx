@@ -10,12 +10,14 @@ import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DonationForm } from '@/components/campaign/DonationForm';
-import { AlertTriangle, CalendarDays, DollarSign, Gift, Info, Loader2, MessageSquare, User, Users, Shapes } from 'lucide-react';
+import { AlertTriangle, CalendarDays, DollarSign, Gift, Info, Link as LinkIcon, Loader2, MessageSquare, ShieldCheck, User, Users, Shapes } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import React, { useState, useEffect, useCallback } from 'react';
 import { ImpactStoryForm } from '@/components/campaign/ImpactStoryForm';
 import type { Campaign as CampaignType, ImpactStory } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
+import Link from 'next/link';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 export default function CampaignDetailPage() {
   const params = useParams();
@@ -109,11 +111,30 @@ export default function CampaignDetailPage() {
                     )}
                 </div>
                 <CardDescription className="text-base pt-2">{campaign.description}</CardDescription>
-                 {campaign.isGroupOnly && campaign.whatsAppGroupId && (
-                    <p className="text-sm text-muted-foreground pt-1">
-                        Linked WhatsApp Group ID: <span className="font-medium">{campaign.whatsAppGroupId}</span>
-                    </p>
-                )}
+                 {campaign.isGroupOnly && (
+                   <div className="mt-3 space-y-2">
+                    {campaign.whatsAppGroupId && (
+                      <p className="text-sm text-muted-foreground">
+                          Linked WhatsApp Group ID: <span className="font-medium">{campaign.whatsAppGroupId}</span>
+                      </p>
+                    )}
+                    {campaign.whatsAppGroupInviteLink && (
+                       <Button variant="outline" size="sm" asChild>
+                         <Link href={campaign.whatsAppGroupInviteLink} target="_blank" rel="noopener noreferrer">
+                            <LinkIcon className="mr-2 h-4 w-4" />
+                            Join WhatsApp Group
+                         </Link>
+                       </Button>
+                    )}
+                    <Alert variant="default" className="mt-2">
+                        <ShieldCheck className="h-4 w-4" />
+                        <AlertTitle>Group Admin Controls</AlertTitle>
+                        <AlertDescription>
+                          Group administration (adding/removing members, changing settings) is managed directly within WhatsApp by the group admins.
+                        </AlertDescription>
+                    </Alert>
+                   </div>
+                 )}
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>

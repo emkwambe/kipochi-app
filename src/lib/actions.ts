@@ -36,6 +36,7 @@ const CreateCampaignActionInputSchema = z.object({
   coverImage: z.string().url("Cover image must be a valid URL.").optional().or(z.literal('')),
   isGroupOnly: z.boolean().optional().default(false),
   whatsAppGroupId: z.string().optional().or(z.literal('')),
+  whatsAppGroupInviteLink: z.string().url("Must be a valid URL for WhatsApp group invite link").optional().or(z.literal('')),
 });
 type CreateCampaignActionInput = z.infer<typeof CreateCampaignActionInputSchema>;
 
@@ -64,6 +65,7 @@ const NotifyWhatsAppGroupActionInputSchema = z.object({
   campaignName: z.string().min(1, "Campaign name is required."),
   storyTitle: z.string().optional(), 
   storySummary: z.string().optional(),
+  mediaDataUri: z.string().startsWith("data:", "Media must be a valid data URI.").optional(),
 });
 type NotifyWhatsAppGroupActionInput = z.infer<typeof NotifyWhatsAppGroupActionInputSchema>;
 
@@ -90,6 +92,7 @@ export async function createCampaignAction(
       donations: [],
       impactStories: [],
       startDate: new Date().toISOString(),
+      whatsAppGroupInviteLink: data.isGroupOnly ? data.whatsAppGroupInviteLink : undefined,
     };
     
     // Simulate DB operation
@@ -235,13 +238,19 @@ export async function notifyWhatsAppGroupAboutStoryAction(
   }
   const input = validationResult.data;
 
-  console.info("[NOTIFY_WHATSAPP_STORY_ACTION_INFO] Attempting to notify WhatsApp group about new story:", { groupId: input.groupId, campaignName: input.campaignName });
-  const message = `📣 New Impact Story for "${input.campaignName}"!\n\nTitle: ${input.storyTitle}\n${input.storySummary ? `Summary: ${input.storySummary}\n` : ''}\nCheck out the campaign page for more details.`;
+  console.info("[NOTIFY_WHATSAPP_STORY_ACTION_INFO] Attempting to notify WhatsApp group about new story:", { groupId: input.groupId, campaignName: input.campaignName, mediaProvided: !!input.mediaDataUri });
+  
+  let message = `📣 New Impact Story for "${input.campaignName}"!\n\nTitle: ${input.storyTitle}\n${input.storySummary ? `Summary: ${input.storySummary}\n` : ''}\nCheck out the campaign page for more details.`;
+  if (input.mediaDataUri) {
+    message += `\n(Includes an image/video update)`;
+  }
+
 
   try {
     const result = await sendWhatsAppMessage({
       phoneNumber: input.groupId, 
       message: message,
+      mediaDataUri: input.mediaDataUri,
     });
     if (result.success) {
       console.info("[NOTIFY_WHATSAPP_STORY_ACTION_SUCCESS] WhatsApp notification sent successfully:", { groupId: input.groupId, messageId: result.messageId });
@@ -260,9 +269,9 @@ export async function notifyWhatsAppGroupAboutStoryAction(
 
 
 export async function notifyGroupCampaignCreatedAction(
-  rawInput: NotifyWhatsAppGroupActionInput 
+  rawInput: NotifyWhatsAppGroupActionInput // Reusing same input type, mediaDataUri will be ignored here
 ): Promise<SendWhatsAppMessageOutput> {
-  const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput);
+  const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput); // Schema allows mediaDataUri but we won't use it for this action
    if (!validationResult.success) {
     const flatErrors = validationResult.error.flatten();
     const errorMessage = `Invalid notification data. Errors: ${JSON.stringify(flatErrors.fieldErrors)}`;
@@ -278,6 +287,7 @@ export async function notifyGroupCampaignCreatedAction(
     const result = await sendWhatsAppMessage({
       phoneNumber: input.groupId, 
       message: message,
+      // No mediaDataUri for campaign creation notification
     });
      if (result.success) {
       console.info("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_SUCCESS] WhatsApp notification for new campaign sent successfully:", { groupId: input.groupId, messageId: result.messageId });

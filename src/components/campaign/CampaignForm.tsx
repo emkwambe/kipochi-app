@@ -22,7 +22,7 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import type { Campaign } from "@/lib/types";
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Link as LinkIcon } from "lucide-react"; // Added LinkIcon
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 
@@ -42,17 +42,18 @@ const campaignFormSchema = z.object({
   coverImage: z.string().url("Must be a valid URL for cover image").optional().or(z.literal('')),
   isGroupOnly: z.boolean().default(false).optional(),
   whatsAppGroupId: z.string().optional().or(z.literal('')),
+  whatsAppGroupInviteLink: z.string().url("Must be a valid URL for WhatsApp group invite link").optional().or(z.literal('')),
 }).refine(data => {
   if (data.isGroupOnly && (!data.whatsAppGroupId || data.whatsAppGroupId.length < 5)) {
      // If it's a group campaign, a group ID of at least 5 chars is preferred for simulation
-     // This is a soft validation, actual API might have stricter rules.
-     // For now, we allow it to proceed but it might fail simulation if too short.
-     // To make it a hard validation, return false here.
+  }
+  if (data.isGroupOnly && !data.whatsAppGroupInviteLink) {
+    // If group only, an invite link is strongly recommended
   }
   return true;
 }, {
-  // message: "A valid WhatsApp Group ID (min 5 chars) is recommended for group-only campaigns.",
-  // path: ["whatsAppGroupId"], 
+  // message: "A valid WhatsApp Group ID (min 5 chars) and Invite Link are recommended for group-only campaigns.",
+  // path: ["whatsAppGroupId"], // Can target multiple paths if needed
 });
 
 type CampaignFormValues = z.infer<typeof campaignFormSchema>;
@@ -95,6 +96,7 @@ export function CampaignForm() {
       coverImage: "",
       isGroupOnly: false,
       whatsAppGroupId: "",
+      whatsAppGroupInviteLink: "",
     },
   });
 
@@ -114,6 +116,7 @@ export function CampaignForm() {
         coverImage: values.coverImage || `https://picsum.photos/seed/${values.name.replace(/\s+/g, '-')}/600/400`, // default placeholder
         isGroupOnly: values.isGroupOnly,
         whatsAppGroupId: values.isGroupOnly ? values.whatsAppGroupId : undefined,
+        whatsAppGroupInviteLink: values.isGroupOnly ? values.whatsAppGroupInviteLink : undefined,
       };
       
       const newCampaign = await createCampaignAction(campaignData);
@@ -328,22 +331,43 @@ export function CampaignForm() {
             />
 
             {watchIsGroupOnly && (
-              <FormField
-                control={form.control}
-                name="whatsAppGroupId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>WhatsApp Group ID</FormLabel>
-                    <FormControl>
-                      <Input placeholder="Enter WhatsApp Group ID (e.g., A1B2C3D4E5@us.whatsgroups.com)" {...field} value={field.value ?? ""} />
-                    </FormControl>
-                    <FormDescription>
-                      If this campaign is tied to a specific WhatsApp group, enter its ID here. This ID will be used for simulated notifications.
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+              <>
+                <FormField
+                  control={form.control}
+                  name="whatsAppGroupId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>WhatsApp Group ID</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Enter WhatsApp Group ID (e.g., A1B2C3D4E5@us.whatsgroups.com)" {...field} value={field.value ?? ""} />
+                      </FormControl>
+                      <FormDescription>
+                        If this campaign is tied to a specific WhatsApp group, enter its ID here. This ID will be used for simulated notifications.
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="whatsAppGroupInviteLink"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>WhatsApp Group Invite Link</FormLabel>
+                      <FormControl>
+                        <div className="flex items-center gap-2">
+                           <LinkIcon className="h-5 w-5 text-muted-foreground" />
+                           <Input type="url" placeholder="https://chat.whatsapp.com/yourgroupinvite" {...field} value={field.value ?? ""} />
+                        </div>
+                      </FormControl>
+                      <FormDescription>
+                        Provide an invite link for the WhatsApp group associated with this campaign.
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </>
             )}
             
             <Button type="submit" className="w-full" disabled={isSubmitting}>

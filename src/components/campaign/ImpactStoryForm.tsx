@@ -76,6 +76,7 @@ const ImpactStoryFormComponent = ({ campaignId, campaignName, isGroupCampaign, w
                     campaignName: campaignName,
                     storyTitle: addedStory.title,
                     storySummary: addedStory.summary,
+                    mediaDataUri: addedStory.mediaDataUri, // Pass mediaDataUri for richer messages
                 }).then(response => {
                     if (response.success) {
                         toast({ title: "WhatsApp Group Notified", description: `Message sent to group ${whatsAppGroupId}. (Message ID: ${response.messageId})`, variant: "default" });
@@ -107,7 +108,8 @@ const ImpactStoryFormComponent = ({ campaignId, campaignName, isGroupCampaign, w
       console.error("Error creating impact story:", error);
       toast({ title: "Error Creating Story", description: error.message || "Failed to create impact story. Please try again.", variant: "destructive" });
     } finally {
-      setIsSubmitting(false);
+      // This needs to be inside the onloadend or onerror to ensure it runs after async operations
+      // setIsSubmitting(false); // Moved from here
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [title, mediaFile, campaignId, campaignName, isGroupCampaign, whatsAppGroupId, onStoryAdded, toast, addImpactStory]);
@@ -134,7 +136,7 @@ const ImpactStoryFormComponent = ({ campaignId, campaignName, isGroupCampaign, w
             disabled={isSubmitting}
           />
           {mediaFile && <p className="text-sm text-muted-foreground">Selected: {mediaFile.name}</p>}
-          <Button type="submit" disabled={isSubmitting} className="w-full">
+          <Button type="submit" disabled={isSubmitting || !mediaFile} className="w-full">
             {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ImagePlus className="mr-2 h-4 w-4" />}
             Post Story
           </Button>

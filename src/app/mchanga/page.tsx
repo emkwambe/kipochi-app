@@ -17,7 +17,9 @@ import {
     ListChecks,
     Settings,
     BarChart4,
-    Banknote
+    Banknote,
+    Link as LinkIcon, // Added LinkIcon
+    ShieldCheck, // Added ShieldCheck for admin controls note
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -33,6 +35,8 @@ import { useCampaignsContext } from '@/contexts/CampaignsContext';
 import type { Campaign as ContextCampaign, Donation as ContextDonation } from '@/lib/types';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import Link from 'next/link';
 
 
 interface User {
@@ -230,9 +234,27 @@ const MchangaCampaignDetailsComponent = ({ campaign }: { campaign: ContextCampai
                 </CardTitle>
                 <CardDescription>{campaign.description}</CardDescription>
                  {campaign.isGroupOnly && (
-                    <div className="mt-2 text-sm text-muted-foreground">
-                        <span className="font-semibold">This is a WhatsApp Group Campaign.</span>
-                        {campaign.whatsAppGroupId && ` (Group ID: ${campaign.whatsAppGroupId})`}
+                    <div className="mt-3 space-y-2">
+                        {campaign.whatsAppGroupId && (
+                            <p className="text-sm text-muted-foreground">
+                                Linked WhatsApp Group ID: <span className="font-medium">{campaign.whatsAppGroupId}</span>
+                            </p>
+                        )}
+                        {campaign.whatsAppGroupInviteLink && (
+                           <Button variant="outline" size="sm" asChild>
+                             <Link href={campaign.whatsAppGroupInviteLink} target="_blank" rel="noopener noreferrer">
+                                <LinkIcon className="mr-2 h-4 w-4" />
+                                Join WhatsApp Group
+                             </Link>
+                           </Button>
+                        )}
+                         <Alert variant="default" className="mt-2 text-xs">
+                            <ShieldCheck className="h-4 w-4" />
+                            <AlertTitle className="text-xs">Group Admin Note</AlertTitle>
+                            <AlertDescription>
+                              Group admin controls are managed within WhatsApp.
+                            </AlertDescription>
+                        </Alert>
                     </div>
                 )}
             </CardHeader>
@@ -320,6 +342,7 @@ export default function FundraisingAppPage() {
         category: string;
         isGroupOnly: boolean;
         whatsAppGroupId?: string;
+        whatsAppGroupInviteLink?: string; // Added
         coverImage?: string;
     }
     const initialNewCampaignState: NewCampaignFormState = {
@@ -331,6 +354,7 @@ export default function FundraisingAppPage() {
         category: 'General',
         isGroupOnly: false,
         whatsAppGroupId: '',
+        whatsAppGroupInviteLink: '', // Added
         coverImage: '',
     };
     const [newCampaign, setNewCampaign] = useState<NewCampaignFormState>(initialNewCampaignState);
@@ -353,6 +377,10 @@ export default function FundraisingAppPage() {
             toast({title: "Missing Fields", description:'Please fill in all required campaign details (Title, Description, Goal, Category, Currency).', variant: "destructive"});
             return;
         }
+        if (newCampaign.isGroupOnly && newCampaign.whatsAppGroupInviteLink && !/^https:\/\/chat\.whatsapp\.com\//.test(newCampaign.whatsAppGroupInviteLink)) {
+            toast({title: "Invalid Link", description: "Please provide a valid WhatsApp group invite link (e.g., https://chat.whatsapp.com/...).", variant: "destructive"});
+            return;
+        }
         setIsCreatingCampaign(true);
         
         const campaignDataForContext: Omit<ContextCampaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'startDate'> = {
@@ -365,6 +393,7 @@ export default function FundraisingAppPage() {
             category: newCampaign.category,
             isGroupOnly: newCampaign.isGroupOnly,
             whatsAppGroupId: newCampaign.isGroupOnly ? newCampaign.whatsAppGroupId : undefined,
+            whatsAppGroupInviteLink: newCampaign.isGroupOnly ? newCampaign.whatsAppGroupInviteLink : undefined, // Added
             coverImage: newCampaign.coverImage || `https://picsum.photos/seed/${newCampaign.name.replace(/\s+/g, '-')}/600/400`,
         };
         
@@ -401,7 +430,6 @@ export default function FundraisingAppPage() {
             donorName: user.name, 
             amount, 
             currency: targetCampaign.currency || 'KES',
-            // these fields will be filled by makeDonationAction which is called by contextAddDonation
             transactionId: '', 
             paymentMethod: paymentMethod, 
             date: new Date().toISOString(), 
@@ -551,13 +579,25 @@ export default function FundraisingAppPage() {
                                         </div>
 
                                         {newCampaign.isGroupOnly && (
-                                            <Input
-                                                placeholder="WhatsApp Group ID (Optional)"
-                                                value={newCampaign.whatsAppGroupId || ''}
-                                                onChange={(e) => setNewCampaign({ ...newCampaign, whatsAppGroupId: e.target.value })}
-                                                className="mt-2"
-                                                disabled={isCreatingCampaign}
-                                            />
+                                            <>
+                                                <Input
+                                                    placeholder="WhatsApp Group ID (Optional)"
+                                                    value={newCampaign.whatsAppGroupId || ''}
+                                                    onChange={(e) => setNewCampaign({ ...newCampaign, whatsAppGroupId: e.target.value })}
+                                                    className="mt-2"
+                                                    disabled={isCreatingCampaign}
+                                                />
+                                                <div className="flex items-center gap-2 mt-2">
+                                                   <LinkIcon className="h-5 w-5 text-muted-foreground" />
+                                                   <Input
+                                                        type="url"
+                                                        placeholder="WhatsApp Group Invite Link (e.g. https://chat.whatsapp.com/...)"
+                                                        value={newCampaign.whatsAppGroupInviteLink || ''}
+                                                        onChange={(e) => setNewCampaign({ ...newCampaign, whatsAppGroupInviteLink: e.target.value })}
+                                                        disabled={isCreatingCampaign}
+                                                    />
+                                                </div>
+                                            </>
                                         )}
 
 
@@ -641,6 +681,16 @@ export default function FundraisingAppPage() {
                                     <li>Fee structures and commission rates</li>
                                     <li>Security settings (e.g., 2FA requirements)</li>
                                 </ul>
+                                 <Card className="mt-6">
+                                    <CardHeader>
+                                        <CardTitle className="text-lg flex items-center gap-2"><MessageSquare className="h-5 w-5 text-primary" /> WhatsApp Group Admin Controls</CardTitle>
+                                        <CardDescription>Placeholders for managing group features.</CardDescription>
+                                    </CardHeader>
+                                    <CardContent className="space-y-2">
+                                        <Button variant="outline" disabled>Generate New Invite Link (Simulated)</Button>
+                                        <p className="text-xs text-muted-foreground">Actual WhatsApp group administration (invites, member management) is handled directly within the WhatsApp application by group admins.</p>
+                                    </CardContent>
+                                </Card>
                             </CardContent>
                         </Card>
                     </TabsContent>

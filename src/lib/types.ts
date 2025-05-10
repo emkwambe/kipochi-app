@@ -14,6 +14,7 @@ export interface Campaign {
   coverImage?: string; // URL for a cover image
   isGroupOnly?: boolean; // True if the campaign is primarily run within a specific WhatsApp group
   whatsAppGroupId?: string; // Optional ID of the WhatsApp group
+  whatsAppGroupInviteLink?: string; // Optional invite link for the WhatsApp group
 }
 
 export interface Donation {
