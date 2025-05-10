@@ -7,8 +7,8 @@ import * as mpesaAdapter from './paymentRails/mpesaAdapter';
 import * as airtelAdapter from './paymentRails/airtelAdapter';
 import * as mtnAdapter from './paymentRails/mtnAdapter';
 import * as worldremitAdapter from './paymentRails/worldremitAdapter';
-import * as nalaAdapter from './paymentRails/nalaAdapter';
-import * as sendwaveAdapter from './paymentRails/sendwaveAdapter';
+import *as nalaAdapter from './paymentRails/nalaAdapter';
+import *as sendwaveAdapter from './paymentRails/sendwaveAdapter';
 // Import other international payment adapters if they exist
 // import * as westernUnionAdapter from './paymentRails/westernUnionAdapter';
 // import * as remitlyAdapter from './paymentRails/remitlyAdapter';
@@ -150,9 +150,6 @@ export async function processPayment(
   }
 }
 
-// FX Buffer Percentage. This would be applied to the amount before sending to an international rail,
-// ideally after fetching a real-time FX rate from a service like Open Exchange Rates API.
-export const FX_BUFFER_PERCENTAGE = 0.05; // 5% buffer (configurable per campaign or globally)
 
 // MOCK_FEE_PERCENTAGE_MOBILE, MOCK_FEE_PERCENTAGE_CARD, MOCK_FEE_PERCENTAGE_INTL from original are now within individual adapters or simulated above.
 

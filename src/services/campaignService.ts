@@ -297,7 +297,7 @@ export async function addImpactStoryToCampaignService(
   return newStory;
 }
 
-export function clearCampaignsByOrganizer(organizerId: string) {
+export async function clearCampaignsByOrganizer(organizerId: string) {
     const initialLength = campaignsStore.length;
     campaignsStore = campaignsStore.filter(c => c.creatorId !== organizerId);
     const numDeleted = initialLength - campaignsStore.length;
