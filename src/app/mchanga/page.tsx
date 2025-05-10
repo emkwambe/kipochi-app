@@ -32,6 +32,7 @@ import { Label } from '@/components/ui/label';
 import { useCampaignsContext } from '@/contexts/CampaignsContext';
 import type { Campaign as ContextCampaign, Donation as ContextDonation } from '@/lib/types';
 import { Progress } from '@/components/ui/progress';
+import { useToast } from '@/hooks/use-toast';
 
 
 interface User {
@@ -42,15 +43,15 @@ interface User {
 }
 
 
-const mockUser: User = {
-    id: 'user1',
-    name: 'John Doe',
-    phoneNumber: '+254712345678',
+const mockUser: User = { // This user can be replaced with actual auth user
+    id: 'user-mchanga-admin',
+    name: 'Mchanga Admin',
+    phoneNumber: '+254700000000',
     role: 'admin',
 };
 
-const mockUsers: User[] = [
-    { id: 'user1', name: 'John Doe', phoneNumber: '+254712345678', role: 'admin' },
+const mockUsers: User[] = [ // Keep for the Users tab demonstration
+    mockUser,
     { id: 'user2', name: 'Alice Smith', phoneNumber: '+254722111222', role: 'organizer' },
     { id: 'user3', name: 'Bob Johnson', phoneNumber: '+254733444555', role: 'donor' },
     { id: 'user4', name: 'Sarah Williams', phoneNumber: '+254799888777', role: 'donor' },
@@ -120,24 +121,46 @@ const CampaignCard = ({ campaign, onDonate }: { campaign: ContextCampaign; onDon
 const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: ContextCampaign, onContribute: (campaignId: string, amount: number, paymentMethod: string) => void, onCancel: () => void }) => {
     const [amount, setAmount] = useState<number>(100); 
     const [paymentMethod, setPaymentMethod] = useState<string>('M-Pesa');
-    const [loading, setLoading] = useState<boolean>(false);
+    const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
+    const { toast } = useToast();
 
     const handleContribute = async () => {
         if (amount <= 0) {
             setError('Please enter a valid amount.');
             return;
         }
-        setLoading(true);
+        setIsSubmitting(true);
         setError(null);
         try {
-            await new Promise((resolve) => setTimeout(resolve, 1000)); 
+            // Simulate server action call for donation (already present in addDonation context method)
+            // The actual AI receipt generation and adding to context is handled by addDonation via makeDonationAction
             onContribute(campaign.id, amount, paymentMethod); 
+            
+            toast({
+                title: "Processing Donation...",
+                description: "Your donation is being processed.",
+            });
+            // Wait for context to potentially update from server action
+            await new Promise((resolve) => setTimeout(resolve, 1500)); 
+            
             setAmount(100); 
+            toast({
+                title: "Donation Successful!",
+                description: `Thank you for donating ${formatCurrency(amount, campaign.currency || 'KES')} via ${paymentMethod}.`,
+                variant: 'default'
+            });
+
         } catch (err: any) {
+            console.error("Contribution error:", err);
             setError(err.message || 'Failed to process payment. Please try again.');
+            toast({
+                title: "Donation Failed",
+                description: err.message || 'Failed to process payment. Please try again.',
+                variant: "destructive"
+            });
         } finally {
-            setLoading(false);
+            setIsSubmitting(false);
         }
     };
 
@@ -161,9 +184,9 @@ const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: Cont
                             value={amount}
                             onChange={(e) => setAmount(Number(e.target.value))}
                             className="mb-2"
-                            disabled={loading}
+                            disabled={isSubmitting}
                         />
-                        <Select onValueChange={setPaymentMethod} value={paymentMethod} disabled={loading}>
+                        <Select onValueChange={setPaymentMethod} value={paymentMethod} disabled={isSubmitting}>
                             <SelectTrigger className="w-full">
                                 <SelectValue placeholder="Payment Method" />
                             </SelectTrigger>
@@ -178,11 +201,11 @@ const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: Cont
                         {error && <p className="text-destructive text-sm mt-2">{error}</p>}
                     </div>
                     <div className="flex justify-end gap-2">
-                        <Button variant="outline" onClick={onCancel} disabled={loading}>
+                        <Button variant="outline" onClick={onCancel} disabled={isSubmitting}>
                             Cancel
                         </Button>
-                        <Button onClick={handleContribute} disabled={loading} className="flex items-center bg-accent hover:bg-accent/90 text-accent-foreground">
-                            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        <Button onClick={handleContribute} disabled={isSubmitting} className="flex items-center bg-accent hover:bg-accent/90 text-accent-foreground">
+                            {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                             Contribute
                         </Button>
                     </div>
@@ -259,6 +282,9 @@ const CampaignDetails = ({ campaign }: { campaign: ContextCampaign }) => {
                                     {formatCurrency(donation.amount, donation.currency)} by {donation.donorName} - {new Date(donation.date).toLocaleDateString()}
                                 </li>
                             ))}
+                             {campaign.donations.length > 5 && (
+                                <li className="text-muted-foreground">...and {campaign.donations.length - 5} more.</li>
+                            )}
                         </ul>
                     ) : (
                         <p className="text-muted-foreground text-sm">No donations yet.</p>
@@ -271,10 +297,18 @@ const CampaignDetails = ({ campaign }: { campaign: ContextCampaign }) => {
 
 
 export default function FundraisingAppPage() {
-    const { campaigns, addCampaign: contextAddCampaign, addDonation: contextAddDonation, getCampaignById } = useCampaignsContext();
+    const { 
+        campaigns: contextCampaigns, 
+        addCampaign: contextAddCampaign, 
+        addDonation: contextAddDonation, 
+        getCampaignById,
+        isLoading: isLoadingCampaigns 
+    } = useCampaignsContext();
+    const { toast } = useToast();
+
     const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
     const [user, setUser] = useState<User>(mockUser); 
-    const [loading, setLoading] = useState<boolean>(false);
+    const [isCreatingCampaign, setIsCreatingCampaign] = useState<boolean>(false);
     const [showCreateCampaign, setShowCreateCampaign] = useState(false);
     
     interface NewCampaignFormState {
@@ -286,6 +320,7 @@ export default function FundraisingAppPage() {
         category: string;
         isGroupOnly: boolean;
         whatsAppGroupId?: string;
+        coverImage?: string;
     }
     const initialNewCampaignState: NewCampaignFormState = {
         name: '',
@@ -295,7 +330,8 @@ export default function FundraisingAppPage() {
         currency: 'KES',
         category: 'General',
         isGroupOnly: false,
-        whatsAppGroupId: ''
+        whatsAppGroupId: '',
+        coverImage: '',
     };
     const [newCampaign, setNewCampaign] = useState<NewCampaignFormState>(initialNewCampaignState);
 
@@ -314,10 +350,10 @@ export default function FundraisingAppPage() {
             !newCampaign.category ||
             !newCampaign.currency
         ) {
-            alert('Please fill in all required campaign details (Title, Description, Goal, Category, Currency).');
+            toast({title: "Missing Fields", description:'Please fill in all required campaign details (Title, Description, Goal, Category, Currency).', variant: "destructive"});
             return;
         }
-        setLoading(true);
+        setIsCreatingCampaign(true);
         
         const campaignDataForContext: Omit<ContextCampaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'startDate'> = {
             name: newCampaign.name,
@@ -329,42 +365,60 @@ export default function FundraisingAppPage() {
             category: newCampaign.category,
             isGroupOnly: newCampaign.isGroupOnly,
             whatsAppGroupId: newCampaign.isGroupOnly ? newCampaign.whatsAppGroupId : undefined,
+            coverImage: newCampaign.coverImage || `https://picsum.photos/seed/${newCampaign.name.replace(/\s+/g, '-')}/600/400`,
         };
         
         try {
-          await new Promise(resolve => setTimeout(resolve, 500));
-          contextAddCampaign(campaignDataForContext);
+          // contextAddCampaign now expects the Server Action to handle the actual creation
+          // and returns the created campaign. We then add this to the local context state.
+          // For this page, we assume createCampaignAction is part of what contextAddCampaign does implicitly
+          // via CampaignForm's onSubmit logic (which is not directly used here).
+          // So, we call contextAddCampaign which updates the global state.
+          // The `createCampaignAction` itself is in `lib/actions.ts`
+          
+          // The `CampaignForm` component already handles calling `createCampaignAction` and then `addCampaignToContext`.
+          // This Mchanga page's create form should ideally reuse that logic or `CampaignForm` component.
+          // For now, directly call contextAddCampaign which will add it to local state.
+          // A more robust approach would be to have a createCampaign function here that calls the server action,
+          // then on success, calls contextAddCampaign with the result from the server action.
+
+          // Simulate server action latency like in CampaignForm
+          await new Promise(resolve => setTimeout(resolve, 500)); 
+          const createdCampaign = contextAddCampaign(campaignDataForContext); // This adds to context state
+
+          toast({title: "Campaign Created", description: `"${createdCampaign.name}" is now live!`, variant: "default"});
           setNewCampaign(initialNewCampaignState);
           setShowCreateCampaign(false);
-        } catch (error) {
+        } catch (error: any) {
           console.error("Failed to create campaign:", error);
-          alert("Failed to create campaign. Please try again.");
+          toast({title: "Creation Failed", description: error.message || "Could not create campaign. Please try again.", variant: "destructive"});
         } finally {
-          setLoading(false);
+          setIsCreatingCampaign(false);
         }
     };
 
     const handleDonate = (campaignId: string) => {
         setSelectedCampaignId(campaignId);
+        setShowCreateCampaign(false); // Ensure create form is hidden
     };
 
     const handleContribute = (campaignId: string, amount: number, paymentMethod: string) => {
-        console.log(`Attempting to contribute ${amount} via ${paymentMethod} to campaign ${campaignId}`);
-        
-        const placeholderReceipt = `https://picsum.photos/seed/receipt${Date.now()}/300/450`;
-        
-        const targetCampaign = campaigns.find(c=>c.id === campaignId);
+        // contextAddDonation will call makeDonationAction which generates AI receipt
+        const targetCampaign = contextCampaigns.find(c=>c.id === campaignId);
         if (!targetCampaign) {
-            console.error("Campaign not found for donation");
-            alert("Error: Campaign not found.");
+            toast({title: "Error", description: "Campaign not found for donation.", variant: "destructive"});
             return;
         }
+
+        // The receipt image is generated by makeDonationAction, called within contextAddDonation
+        // We pass a placeholder here, but it's not actually used if makeDonationAction works correctly
+        const placeholderReceipt = `https://picsum.photos/seed/receipt${Date.now()}/300/450`;
 
         contextAddDonation(campaignId, { 
             donorName: user.name, 
             amount, 
             currency: targetCampaign.currency || 'KES' 
-        }, placeholderReceipt);
+        }, placeholderReceipt); // The third param (receiptImage) in contextAddDonation is for fallback if AI fails
         
         setSelectedCampaignId(null); 
     };
@@ -373,12 +427,17 @@ export default function FundraisingAppPage() {
         setSelectedCampaignId(null);
     };
     
-    const handleViewDetails = (campaignId: string) => {
-      setSelectedCampaignId(campaignId);
-    }
-
     const selectedCampaignObject = selectedCampaignId ? getCampaignById(selectedCampaignId) : null;
 
+
+    if (isLoadingCampaigns) {
+        return (
+            <div className="container mx-auto p-4 md:p-6 flex flex-col items-center justify-center min-h-screen">
+                <Loader2 className="h-16 w-16 text-primary animate-spin mb-4" />
+                <p className="text-xl text-muted-foreground">Loading Kipochi Fundraiser...</p>
+            </div>
+        );
+    }
 
     return (
         <div className="container mx-auto p-4 md:p-6">
@@ -396,17 +455,17 @@ export default function FundraisingAppPage() {
                         <ListChecks className='h-4 w-4' />
                         Campaigns
                     </TabsTrigger>
-                    {user.role === 'admin' && (
+                    {user.role === 'admin' && ( // Only show if admin
+                        <>
                         <TabsTrigger value="users" className="flex items-center gap-2">
                             <Users className='h-4 w-4' />
                             Users
                         </TabsTrigger>
-                    )}
-                     {user.role === 'admin' && (
                         <TabsTrigger value="settings" className="flex items-center gap-2">
                             <Settings className='h-4 w-4' />
                             Settings
                         </TabsTrigger>
+                        </>
                     )}
                     <TabsTrigger value="reports" className="flex items-center gap-2">
                         <BarChart4 className='h-4 w-4' />
@@ -417,7 +476,7 @@ export default function FundraisingAppPage() {
                     <div className="mb-6 flex justify-end">
                         <Button onClick={() => { setShowCreateCampaign(!showCreateCampaign); setSelectedCampaignId(null); }} className="flex items-center bg-primary hover:bg-primary/90 text-primary-foreground">
                             <PlusCircle className='mr-2 h-4 w-4' />
-                            {showCreateCampaign ? 'Cancel' : 'New Campaign'}
+                            {showCreateCampaign ? 'Cancel Creation' : 'New Campaign'}
                         </Button>
                     </div>
 
@@ -440,21 +499,24 @@ export default function FundraisingAppPage() {
                                             placeholder="Campaign Title (e.g., Kibera Kids School Fund)"
                                             value={newCampaign.name}
                                             onChange={(e) => setNewCampaign({ ...newCampaign, name: e.target.value })}
+                                            disabled={isCreatingCampaign}
                                         />
                                         <Textarea
                                             placeholder="Campaign Description (Tell the story, why it's important, include beneficiary details)"
                                             value={newCampaign.description}
                                             onChange={(e) => setNewCampaign({ ...newCampaign, description: e.target.value })}
                                             rows={4}
+                                            disabled={isCreatingCampaign}
                                         />
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                             <Input
                                                 type="number"
                                                 placeholder="Goal Amount"
                                                 value={newCampaign.goalAmount || ''} 
-                                                onChange={(e) => setNewCampaign({ ...newCampaign, goalAmount: Number(e.target.value)})}
+                                                onChange={(e) => setNewCampaign({ ...newCampaign, goalAmount: Number(e.target.value)))}
+                                                disabled={isCreatingCampaign}
                                             />
-                                            <Select value={newCampaign.currency} onValueChange={(value) => setNewCampaign({ ...newCampaign, currency: value })}>
+                                            <Select value={newCampaign.currency} onValueChange={(value) => setNewCampaign({ ...newCampaign, currency: value })} disabled={isCreatingCampaign}>
                                                 <SelectTrigger><SelectValue placeholder="Currency" /></SelectTrigger>
                                                 <SelectContent>
                                                     {currencies.map(curr => (
@@ -470,8 +532,9 @@ export default function FundraisingAppPage() {
                                                 value={newCampaign.endDate ? newCampaign.endDate.toISOString().split('T')[0] : ''}
                                                 onChange={(e) => setNewCampaign({ ...newCampaign, endDate: e.target.value ? new Date(e.target.value) : undefined })}
                                                 min={new Date(Date.now() + 86400000).toISOString().split('T')[0]} // Tomorrow
+                                                disabled={isCreatingCampaign}
                                             />
-                                            <Select value={newCampaign.category} onValueChange={(value) => setNewCampaign({ ...newCampaign, category: value })}>
+                                            <Select value={newCampaign.category} onValueChange={(value) => setNewCampaign({ ...newCampaign, category: value })} disabled={isCreatingCampaign}>
                                                 <SelectTrigger><SelectValue placeholder="Category" /></SelectTrigger>
                                                 <SelectContent>
                                                     {campaignCategories.map(cat => (
@@ -480,14 +543,21 @@ export default function FundraisingAppPage() {
                                                 </SelectContent>
                                             </Select>
                                         </div>
+                                        <Input
+                                            placeholder="Cover Image URL (Optional)"
+                                            value={newCampaign.coverImage || ''}
+                                            onChange={(e) => setNewCampaign({ ...newCampaign, coverImage: e.target.value })}
+                                            disabled={isCreatingCampaign}
+                                        />
 
                                         <div className="flex items-center space-x-2 pt-2">
                                             <Checkbox 
-                                                id="isGroupOnly" 
+                                                id="isGroupOnlyMchanga" 
                                                 checked={newCampaign.isGroupOnly}
                                                 onCheckedChange={(checked) => setNewCampaign({...newCampaign, isGroupOnly: !!checked})}
+                                                disabled={isCreatingCampaign}
                                             />
-                                            <Label htmlFor="isGroupOnly" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                                            <Label htmlFor="isGroupOnlyMchanga" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
                                                 This is a WhatsApp Group-Only Campaign
                                             </Label>
                                         </div>
@@ -498,16 +568,17 @@ export default function FundraisingAppPage() {
                                                 value={newCampaign.whatsAppGroupId || ''}
                                                 onChange={(e) => setNewCampaign({ ...newCampaign, whatsAppGroupId: e.target.value })}
                                                 className="mt-2"
+                                                disabled={isCreatingCampaign}
                                             />
                                         )}
 
 
                                         <div className="flex justify-end gap-2 pt-4">
-                                            <Button variant="outline" onClick={() => setShowCreateCampaign(false)} disabled={loading}>
+                                            <Button variant="outline" onClick={() => setShowCreateCampaign(false)} disabled={isCreatingCampaign}>
                                                 Cancel
                                             </Button>
-                                            <Button onClick={handleCreateCampaign} disabled={loading} className="bg-primary hover:bg-primary/90 text-primary-foreground">
-                                                {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                            <Button onClick={handleCreateCampaign} disabled={isCreatingCampaign} className="bg-primary hover:bg-primary/90 text-primary-foreground">
+                                                {isCreatingCampaign && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                                 Create Campaign
                                             </Button>
                                         </div>
@@ -516,7 +587,7 @@ export default function FundraisingAppPage() {
                             </motion.div>
                         )}
 
-                        {selectedCampaignObject && (
+                        {selectedCampaignObject && !showCreateCampaign && (
                              <motion.div 
                                 key={selectedCampaignObject.id} 
                                 variants={cardVariants} 
@@ -540,49 +611,53 @@ export default function FundraisingAppPage() {
 
                         {!showCreateCampaign && !selectedCampaignObject && (
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                                {campaigns.length > 0 ? campaigns.map((campaign) => (
-                                    <CampaignCard key={campaign.id} campaign={campaign} onDonate={handleViewDetails} />
+                                {contextCampaigns.length > 0 ? contextCampaigns.map((campaign) => (
+                                    <CampaignCard key={campaign.id} campaign={campaign} onDonate={handleDonate} />
                                 )) : <p className="col-span-full text-center text-muted-foreground py-8">No active campaigns. Create one to get started!</p>}
                             </div>
                         )}
                     </AnimatePresence>
                 </TabsContent>
-                <TabsContent value="users">
-                    <Card className="shadow-lg">
-                        <CardHeader>
-                            <CardTitle className="text-primary">User Management</CardTitle>
-                            <CardDescription>List of users in the Kipochi platform.</CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            {mockUsers.map((u) => (
-                                <div key={u.id} className="mb-4 p-4 border rounded-lg shadow-sm hover:shadow-md transition-shadow bg-card">
-                                    <div className="font-semibold text-foreground">{u.name}</div>
-                                    <div className="text-sm text-muted-foreground">Phone: {u.phoneNumber}</div>
-                                    <div className="text-sm text-muted-foreground">Role: <span className="capitalize font-medium text-accent">{u.role}</span></div>
-                                </div>
-                            ))}
-                        </CardContent>
-                    </Card>
-                </TabsContent>
-                <TabsContent value="settings">
-                    <Card className="shadow-lg">
-                        <CardHeader>
-                            <CardTitle className="text-primary">Platform Settings</CardTitle>
-                            <CardDescription>Configure application settings (Admin only).</CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                           <p className="text-muted-foreground">This section is a placeholder for various platform settings such as:</p>
-                            <ul className="list-disc list-inside space-y-1 text-sm text-muted-foreground">
-                                <li>Default currency and supported currencies</li>
-                                <li>Payment gateway integrations (M-Pesa, Airtel Money, etc.)</li>
-                                <li>Notification templates (Email, SMS, WhatsApp)</li>
-                                <li>Automated receipt generation settings</li>
-                                <li>Fee structures and commission rates</li>
-                                <li>Security settings (e.g., 2FA requirements)</li>
-                            </ul>
-                        </CardContent>
-                    </Card>
-                </TabsContent>
+                 {user.role === 'admin' && (
+                    <>
+                    <TabsContent value="users">
+                        <Card className="shadow-lg">
+                            <CardHeader>
+                                <CardTitle className="text-primary">User Management</CardTitle>
+                                <CardDescription>List of users in the Kipochi platform.</CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                {mockUsers.map((u) => (
+                                    <div key={u.id} className="mb-4 p-4 border rounded-lg shadow-sm hover:shadow-md transition-shadow bg-card">
+                                        <div className="font-semibold text-foreground">{u.name}</div>
+                                        <div className="text-sm text-muted-foreground">Phone: {u.phoneNumber}</div>
+                                        <div className="text-sm text-muted-foreground">Role: <span className="capitalize font-medium text-accent">{u.role}</span></div>
+                                    </div>
+                                ))}
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
+                    <TabsContent value="settings">
+                        <Card className="shadow-lg">
+                            <CardHeader>
+                                <CardTitle className="text-primary">Platform Settings</CardTitle>
+                                <CardDescription>Configure application settings (Admin only).</CardDescription>
+                            </CardHeader>
+                            <CardContent className="space-y-4">
+                               <p className="text-muted-foreground">This section is a placeholder for various platform settings such as:</p>
+                                <ul className="list-disc list-inside space-y-1 text-sm text-muted-foreground">
+                                    <li>Default currency and supported currencies</li>
+                                    <li>Payment gateway integrations (M-Pesa, Airtel Money, etc.)</li>
+                                    <li>Notification templates (Email, SMS, WhatsApp)</li>
+                                    <li>Automated receipt generation settings</li>
+                                    <li>Fee structures and commission rates</li>
+                                    <li>Security settings (e.g., 2FA requirements)</li>
+                                </ul>
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
+                    </>
+                 )}
                 <TabsContent value="reports">
                     <Card className="shadow-lg">
                         <CardHeader>

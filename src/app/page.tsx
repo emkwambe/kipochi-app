@@ -4,24 +4,27 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { CampaignCard } from '@/components/campaign/CampaignCard';
 import Link from 'next/link';
-import { PlusCircle } from 'lucide-react';
+import { PlusCircle, Loader2 } from 'lucide-react'; // Added Loader2
 import { useCampaignsContext } from '@/contexts/CampaignsContext';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import React, { useState, useMemo } from 'react';
 
 export default function HomePage() {
-  const { campaigns } = useCampaignsContext();
+  const { campaigns, isLoading: isLoadingCampaigns } = useCampaignsContext(); // Use isLoading
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [sortOrder, setSortOrder] = useState('newest');
 
   const categories = useMemo(() => {
+    if (isLoadingCampaigns || !campaigns) return ['all'];
     const allCategories = new Set(campaigns.map(c => c.category).filter(Boolean) as string[]);
     return ['all', ...Array.from(allCategories)];
-  }, [campaigns]);
+  }, [campaigns, isLoadingCampaigns]);
 
   const filteredAndSortedCampaigns = useMemo(() => {
+    if (isLoadingCampaigns || !campaigns) return [];
+    
     let filtered = campaigns.filter(campaign =>
       campaign.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       campaign.description.toLowerCase().includes(searchTerm.toLowerCase())
@@ -42,10 +45,8 @@ export default function HomePage() {
         return progressB - progressA; // Sort by most funded
       });
     }
-
-
     return filtered;
-  }, [campaigns, searchTerm, categoryFilter, sortOrder]);
+  }, [campaigns, searchTerm, categoryFilter, sortOrder, isLoadingCampaigns]);
 
   return (
     <AppLayout>
@@ -67,8 +68,9 @@ export default function HomePage() {
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="md:col-span-1"
+            disabled={isLoadingCampaigns}
           />
-          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+          <Select value={categoryFilter} onValueChange={setCategoryFilter} disabled={isLoadingCampaigns}>
             <SelectTrigger className="md:col-span-1">
               <SelectValue placeholder="Filter by category" />
             </SelectTrigger>
@@ -80,7 +82,7 @@ export default function HomePage() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={sortOrder} onValueChange={setSortOrder}>
+          <Select value={sortOrder} onValueChange={setSortOrder} disabled={isLoadingCampaigns}>
             <SelectTrigger className="md:col-span-1">
               <SelectValue placeholder="Sort by" />
             </SelectTrigger>
@@ -92,7 +94,12 @@ export default function HomePage() {
           </Select>
         </div>
 
-        {filteredAndSortedCampaigns.length > 0 ? (
+        {isLoadingCampaigns ? (
+          <div className="text-center py-10">
+            <Loader2 className="mx-auto h-12 w-12 text-primary animate-spin mb-4" />
+            <p className="text-xl text-muted-foreground">Loading campaigns...</p>
+          </div>
+        ) : filteredAndSortedCampaigns.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredAndSortedCampaigns.map((campaign) => (
               <CampaignCard key={campaign.id} campaign={campaign} />

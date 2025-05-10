@@ -1,15 +1,13 @@
 "use client";
 
 import type { Campaign, Donation, ImpactStory } from '@/lib/types';
-import React, { createContext, useContext, useState, ReactNode, useCallback } from 'react';
+import React, { createContext, useContext, useState, ReactNode, useCallback, useEffect } from 'react';
 
-// Helper to generate pseudo-UUID (if uuid package is not available)
-// In a real app, ensure `uuid` is installed or use crypto.randomUUID for modern browsers.
+// Helper to generate pseudo-UUID
 const pseudoUuidV4 = () => {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID();
   }
-  // Fallback for environments without crypto.randomUUID (like older Node.js for SSR if used there)
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
     const r = Math.random() * 16 | 0;
     const v = c === 'x' ? r : (r & 0x3 | 0x8);
@@ -17,49 +15,8 @@ const pseudoUuidV4 = () => {
   });
 };
 
-
-// Initial mock data
-const initialCampaigns: Campaign[] = [
-  {
-    id: 'school-fees-drive-1',
-    name: 'Kibera School Fees Drive',
-    description: 'Help us send 50 children in Kibera to school this year. Every shilling counts towards books, uniforms, and tuition for these bright young minds. Join us in making a difference in their lives and empowering the next generation through education.',
-    goalAmount: 500000,
-    currentAmount: 125000,
-    creatorName: 'Alice Wangari',
-    startDate: new Date(2024, 5, 1).toISOString(),
-    endDate: new Date(2024, 11, 31).toISOString(),
-    currency: 'KES',
-    category: 'Education',
-    coverImage: 'https://picsum.photos/seed/kibera-school/600/400',
-    isGroupOnly: false,
-    donations: [
-      { id: pseudoUuidV4(), donorName: 'John Doe', amount: 5000, transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), date: new Date(2024, 5, 15, 10, 30).toISOString(), currency: 'KES', receiptImage: 'https://picsum.photos/seed/receipt1/300/450' },
-      { id: pseudoUuidV4(), donorName: 'Jane Smith', amount: 10000, transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), date: new Date(2024, 5, 16, 14,0).toISOString(), currency: 'KES', receiptImage: 'https://picsum.photos/seed/receipt2/300/450'  },
-    ],
-    impactStories: [
-      {id: pseudoUuidV4(), campaignId: 'school-fees-drive-1', title: "Mary's New Books!", summary: "Thanks to your generous donations, little Mary received her new school books and uniform today! She's excited to start the new term.", date: new Date(2024, 5, 20).toISOString(), mediaDataUri: 'https://picsum.photos/seed/story_mary/400/300', mediaUrl: 'https://picsum.photos/seed/story_mary/400/300' }
-    ],
-  },
-  {
-    id: 'community-health-clinic-2',
-    name: 'Maji Moto Health Clinic Equipment',
-    description: 'Our community clinic in Maji Moto needs vital medical equipment to provide better healthcare. We are fundraising for a new ultrasound machine and basic diagnostic tools. Your support can save lives.',
-    goalAmount: 1200000,
-    currentAmount: 450000,
-    creatorName: 'Dr. David Okello',
-    startDate: new Date(2024, 6, 1).toISOString(),
-    currency: 'KES',
-    category: 'Health',
-    coverImage: 'https://picsum.photos/seed/maji-moto-clinic/600/400',
-    isGroupOnly: true,
-    whatsAppGroupId: 'XYZ123GROUPID456',
-    donations: [
-       { id: pseudoUuidV4(), donorName: 'Global Charity Fund', amount: 150000, transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), date: new Date(2024, 6, 10, 9,0).toISOString(), currency: 'KES', receiptImage: 'https://picsum.photos/seed/receipt3/300/450'  },
-    ],
-    impactStories: [],
-  },
-];
+// NOTE: The initial mock data previously here has been moved to RootLayout for simulated server-side fetching.
+// This context now expects initial data to be passed via props.
 
 interface CampaignsContextType {
   campaigns: Campaign[];
@@ -67,40 +24,95 @@ interface CampaignsContextType {
   getCampaignById: (id: string) => Campaign | undefined;
   addDonation: (campaignId: string, donationData: Omit<Donation, 'id' | 'date' | 'transactionId'>, receiptImage: string) => Donation | undefined;
   addImpactStory: (campaignId: string, storyData: Omit<ImpactStory, 'id' | 'date'>) => ImpactStory | undefined;
+  isLoading: boolean;
 }
 
 const CampaignsContext = createContext<CampaignsContextType | undefined>(undefined);
 
-export const CampaignsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [campaigns, setCampaigns] = useState<Campaign[]>(initialCampaigns);
+interface CampaignsProviderProps {
+  children: ReactNode;
+  initialData?: Campaign[]; // Optional initial data, can be fetched server-side
+}
+
+export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, initialData }) => {
+  const [campaigns, setCampaigns] = useState<Campaign[]>(initialData || []);
+  const [isLoading, setIsLoading] = useState<boolean>(!initialData);
+
+  // If initialData is not provided, this effect simulates fetching it.
+  // In a real app with client-side only fetching, this is where you'd fetch.
+  // However, with initialData prop, this effect is mainly for cases where initialData might be undefined.
+  useEffect(() => {
+    if (!initialData && campaigns.length === 0) {
+      setIsLoading(true);
+      // Simulate API call to fetch campaigns if not provided
+      // For example: fetch('/api/campaigns').then(res => res.json()).then(data => {
+      //   setCampaigns(data);
+      //   setIsLoading(false);
+      // });
+      // For now, if initialData wasn't passed and we have no campaigns, we'd be in a loading state.
+      // This example doesn't implement a fallback fetch if initialData is empty,
+      // relying on the server component to provide it.
+      // If `initialData` can truly be undefined and a fetch is needed, that logic would go here.
+      // For now, if initialData is provided, isLoading is set to false initially.
+      // If it's not, it remains true until data is potentially fetched.
+      // Let's assume initialData is always provided by RootLayout.
+      if (initialData) {
+        setCampaigns(initialData);
+        setIsLoading(false);
+      }
+    } else if (initialData && campaigns.length === 0 && initialData.length > 0) {
+        // This handles the case where initialData is provided but state hasn't updated yet
+        setCampaigns(initialData);
+        setIsLoading(false);
+    } else if (!initialData) {
+      // If no initial data is provided and no fetch is simulated, ensure loading is false
+      // if we intend to start with an empty list.
+      // Or, keep it true if a fetch is expected.
+      // For this pattern, we assume RootLayout provides the data.
+      setIsLoading(false); 
+    }
+  }, [initialData, campaigns.length]);
+
 
   const addCampaign = useCallback((campaignData: Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'startDate'>) => {
-    const newCampaign: Campaign = {
+    // This function relies on a Server Action (createCampaignAction) to "save" the campaign.
+    // The Server Action returns the new campaign object, which is then added to the local state.
+    // The ID generation and setting startDate happens in the Server Action.
+    const newCampaignStub: Campaign = {
       ...campaignData,
-      id: campaignData.name.toLowerCase().replace(/\s+/g, '-') + '-' + pseudoUuidV4().slice(0,4), // More readable ID
+      id: '', // Placeholder, will be overwritten by server action response
       currentAmount: 0,
       donations: [],
       impactStories: [],
-      startDate: new Date().toISOString(),
-      currency: campaignData.currency || 'KES', // Default currency
+      startDate: new Date().toISOString(), // Temporary, server action sets final
+      currency: campaignData.currency || 'KES',
       isGroupOnly: campaignData.isGroupOnly || false,
       whatsAppGroupId: campaignData.whatsAppGroupId || undefined,
     };
-    setCampaigns(prev => [newCampaign, ...prev]);
-    return newCampaign;
+    // Actual newCampaign object comes from the server action response
+    // For context update, we add the stub then expect `createCampaignAction` to be called elsewhere
+    // and the list to be refreshed or the new item to be properly added.
+    // The `CampaignForm` calls `createCampaignAction` then `addCampaignToContext` (which is this `addCampaign`).
+    // So, the campaignData here *is* the response from the server action.
+    setCampaigns(prev => [campaignData as Campaign, ...prev]);
+    return campaignData as Campaign; // Assuming campaignData is the fully formed Campaign from server action
   }, []);
 
   const getCampaignById = useCallback((id: string) => campaigns.find(c => c.id === id), [campaigns]);
 
   const addDonation = useCallback((campaignId: string, donationData: Omit<Donation, 'id' | 'date' | 'transactionId'>, receiptImage: string) => {
+    // Similar to addCampaign, this assumes `makeDonationAction` is called,
+    // and its result (the new donation object) is passed here.
     let newDonation : Donation | undefined = undefined;
     setCampaigns(prevCampaigns => prevCampaigns.map(campaign => {
       if (campaign.id === campaignId) {
+        // The donationData passed here should be the result from `makeDonationAction`
+        // which already includes transactionId and date.
         newDonation = {
+          id: pseudoUuidV4(), // Client-side ID for immediate UI update, real ID from server if different
+          transactionId: (donationData as Donation).transactionId || pseudoUuidV4().slice(0,10).toUpperCase(),
+          date: (donationData as Donation).date || new Date().toISOString(),
           ...donationData,
-          id: pseudoUuidV4(),
-          transactionId: pseudoUuidV4().slice(0,10).toUpperCase(),
-          date: new Date().toISOString(),
           receiptImage: receiptImage,
           currency: donationData.currency || campaign.currency
         };
@@ -116,14 +128,16 @@ export const CampaignsProvider: React.FC<{ children: ReactNode }> = ({ children 
   }, []);
 
   const addImpactStory = useCallback((campaignId: string, storyData: Omit<ImpactStory, 'id' | 'date'>) => {
+    // Similar to addCampaign, assumes `generateStorySummaryAction` is called,
+    // and its result (the new story object) is passed here.
     let newStory : ImpactStory | undefined = undefined;
      setCampaigns(prevCampaigns => prevCampaigns.map(campaign => {
       if (campaign.id === campaignId) {
         newStory = {
+          id: pseudoUuidV4(), // Client-side ID
+          date: new Date().toISOString(), // Client-side date
           ...storyData,
-          campaignId,
-          id: pseudoUuidV4(),
-          date: new Date().toISOString(),
+          campaignId, // Ensure campaignId is part of the story object
         };
         return {
           ...campaign,
@@ -136,7 +150,7 @@ export const CampaignsProvider: React.FC<{ children: ReactNode }> = ({ children 
   }, []);
 
   return (
-    <CampaignsContext.Provider value={{ campaigns, addCampaign, getCampaignById, addDonation, addImpactStory }}>
+    <CampaignsContext.Provider value={{ campaigns, addCampaign, getCampaignById, addDonation, addImpactStory, isLoading }}>
       {children}
     </CampaignsContext.Provider>
   );

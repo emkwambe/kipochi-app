@@ -55,20 +55,24 @@ const ImpactStoryForm = ({ campaignId, campaignName, isGroupCampaign, whatsAppGr
       reader.onloadend = async () => {
         const mediaDataUri = reader.result as string;
         
+        // Call the server action to generate summary and "save" the story
         const summaryResult = await generateStorySummaryAction({
           campaignId,
           title,
           mediaDataUri,
         });
 
-        const newStoryContextData: Omit<ImpactStory, 'id' | 'date'> = {
+        // Prepare story data for context update based on server action response
+        const storyDataForContext: Omit<ImpactStory, 'id' | 'date'> = {
           campaignId,
-          title: summaryResult.title,
+          title: summaryResult.title, // Use title from input or potentially from server if it can change
           summary: summaryResult.summary,
-          mediaDataUri: mediaDataUri, 
+          mediaDataUri: summaryResult.mediaDataUri, // Use mediaDataUri from server action if it could be processed/changed
         };
+        
+        // Add to client-side context
+        const addedStory = addImpactStory(campaignId, storyDataForContext);
 
-        const addedStory = addImpactStory(campaignId, newStoryContextData);
 
         if (addedStory) {
              toast({ title: "Impact Story Added", description: `"${addedStory.title}" has been posted.`, variant: "default" });
@@ -150,24 +154,27 @@ const ImpactStoryForm = ({ campaignId, campaignName, isGroupCampaign, whatsAppGr
 export default function CampaignDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const { getCampaignById, campaigns: allCampaigns } = useCampaignsContext();
+  const { getCampaignById, campaigns: allCampaigns, isLoading: isLoadingCampaigns } = useCampaignsContext();
   
   const [campaign, setCampaign] = useState<CampaignType | undefined>(undefined);
 
   useEffect(() => {
-    const foundCampaign = getCampaignById(params.id as string);
-    setCampaign(foundCampaign);
-  }, [params.id, getCampaignById, allCampaigns]);
+    if (!isLoadingCampaigns) { // Only try to find campaign if data is loaded
+        const foundCampaign = getCampaignById(params.id as string);
+        setCampaign(foundCampaign);
+    }
+  }, [params.id, getCampaignById, allCampaigns, isLoadingCampaigns]);
 
   const handleDonationSuccess = () => {
-    // useEffect will handle updating the campaign from context
+    // Data will be updated via context from the makeDonationAction,
+    // and useEffect above will re-fetch the campaign if allCampaigns changes.
   };
 
   const handleStoryAdded = (newStory: ImpactStory) => {
-    // useEffect will handle updating the campaign from context
+     // Similar to donations, context updates trigger re-evaluation.
   };
   
-  if (allCampaigns.length === 0 && !campaign) {
+  if (isLoadingCampaigns) { // Use context's isLoading state
      return (
       <AppLayout>
         <PageHeader title="Loading Campaign..." />
@@ -179,7 +186,7 @@ export default function CampaignDetailPage() {
     );
   }
 
-  if (!campaign && allCampaigns.length > 0) { 
+  if (!campaign && !isLoadingCampaigns) { // If not loading and campaign still not found
     return (
       <AppLayout>
         <PageHeader title="Campaign Not Found" />
@@ -192,7 +199,7 @@ export default function CampaignDetailPage() {
     );
   }
   
-  if(!campaign) {
+  if(!campaign) { // Fallback if campaign is still undefined after loading logic
     return (
        <AppLayout>
         <PageHeader title="Error" />
@@ -381,4 +388,3 @@ export default function CampaignDetailPage() {
     </AppLayout>
   );
 }
-
