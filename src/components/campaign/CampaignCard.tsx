@@ -7,8 +7,8 @@ import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import Image from 'next/image';
 import { TrendingUp, CalendarDays, Users, Palette, Clock, CheckCircle, XCircle, PlayCircle, PauseCircle, Edit3 } from 'lucide-react';
-import { formatDistanceToNow } from 'date-fns';
-import React from 'react';
+import { formatDistanceToNow, parseISO, format } from 'date-fns'; // Added parseISO and format
+import React, { useState, useEffect } from 'react'; // Added useState and useEffect
 import { Badge } from '@/components/ui/badge';
 
 interface CampaignCardProps {
@@ -40,7 +40,32 @@ const getStatusIcon = (status?: CampaignStatus) => {
 
 const CampaignCardComponent = ({ campaign }: CampaignCardProps) => {
   const progress = campaign.goalAmount > 0 ? (campaign.currentAmount / campaign.goalAmount) * 100 : 0;
-  const timeAgo = formatDistanceToNow(new Date(campaign.startDate), { addSuffix: true });
+  
+  // Defer potentially problematic date formatting to client-side
+  const [timeAgo, setTimeAgo] = useState('');
+  const [formattedEndDate, setFormattedEndDate] = useState('');
+
+  useEffect(() => {
+    if (campaign.startDate) {
+      try {
+        setTimeAgo(formatDistanceToNow(parseISO(campaign.startDate), { addSuffix: true }));
+      } catch (e) {
+        // Fallback if parseISO fails or date is invalid for formatDistanceToNow
+        setTimeAgo(new Date(campaign.startDate).toLocaleDateString()); 
+      }
+    }
+    if (campaign.endDate) {
+      try {
+        // Using format 'P' for a localized date string, e.g., "03/15/2025"
+        // This is generally safer than toLocaleDateString() alone for hydration if date-fns handles it consistently.
+        // However, to be absolutely safe from timezone/locale rendering differences for toLocaleDateString-like behavior,
+        // we ensure it's set in useEffect.
+        setFormattedEndDate(new Date(campaign.endDate).toLocaleDateString());
+      } catch (e) {
+        setFormattedEndDate('Invalid Date');
+      }
+    }
+  }, [campaign.startDate, campaign.endDate]);
 
   return (
     <Card className="flex flex-col overflow-hidden shadow-lg hover:shadow-xl transition-shadow duration-300 rounded-xl">
@@ -97,7 +122,7 @@ const CampaignCardComponent = ({ campaign }: CampaignCardProps) => {
           </div>
           <div className="flex items-center gap-1.5">
             <CalendarDays className="h-4 w-4 text-primary" />
-            <span>Started: {timeAgo}</span>
+            <span>Started: {timeAgo || 'Loading...'}</span>
           </div>
           {campaign.category && (
             <div className="flex items-center gap-1.5">
@@ -112,7 +137,7 @@ const CampaignCardComponent = ({ campaign }: CampaignCardProps) => {
            {campaign.endDate && (
              <div className="flex items-center gap-1.5">
                 <CalendarDays className="h-4 w-4 text-primary" />
-                <span>Ends: {new Date(campaign.endDate).toLocaleDateString()}</span>
+                <span>Ends: {formattedEndDate || 'Loading...'}</span>
             </div>
            )}
         </div>
