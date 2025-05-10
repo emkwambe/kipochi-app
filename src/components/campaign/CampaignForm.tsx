@@ -43,7 +43,22 @@ const campaignFormSchema = z.object({
 
 type CampaignFormValues = z.infer<typeof campaignFormSchema>;
 
-const categories = ["Education", "Health", "Community", "Environment", "Emergency", "Arts", "Sports", "Other"];
+const categories = [
+  "Education", 
+  "Health", 
+  "Community", 
+  "Environment", 
+  "Emergency", 
+  "Arts", 
+  "Sports", 
+  "Wedding",
+  "Funeral",
+  "Graduation",
+  "Get Together",
+  "Birthday",
+  "Family Reunion",
+  "Other"
+];
 const currencies = ["KES", "UGX", "TZS", "RWF", "USD", "EUR", "GBP"];
 
 
@@ -190,7 +205,7 @@ export function CampaignForm() {
                     <FormControl>
                       <SelectTrigger>
                         <SelectValue placeholder="Select a category" />
-                      </SelectTrigger>
+                      </Trigger>
                     </FormControl>
                     <SelectContent>
                       {categories.map(cat => (

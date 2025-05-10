@@ -267,7 +267,7 @@ const CampaignDetails = ({ campaign }: { campaign: ContextCampaign }) => {
 
 // --- Main App Component ---
 export default function FundraisingAppPage() {
-    const { campaigns, addCampaign, addDonation: contextAddDonation, getCampaignById } = useCampaignsContext();
+    const { campaigns, addCampaign: contextAddCampaign, addDonation: contextAddDonation, getCampaignById } = useCampaignsContext();
     const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
     const [user, setUser] = useState<User>(mockUser); 
     const [loading, setLoading] = useState<boolean>(false);
@@ -275,20 +275,20 @@ export default function FundraisingAppPage() {
     
     // Type for newCampaign form state
     interface NewCampaignFormState {
-        title: string;
+        name: string;
         description: string;
         goalAmount: number;
         endDate?: Date; // Make endDate optional to align with form logic
-        beneficiary: string;
+        // beneficiary: string; // Beneficiary is part of description in ContextCampaign
         currency: string;
         category: string;
     }
     const initialNewCampaignState: NewCampaignFormState = {
-        title: '',
+        name: '',
         description: '',
         goalAmount: 10000,
         endDate: undefined, 
-        beneficiary: '',
+        // beneficiary: '', // Removed as per ContextCampaign structure
         currency: 'KES',
         category: 'General'
     };
@@ -297,19 +297,20 @@ export default function FundraisingAppPage() {
     // --- Campaign Management ---
     const handleCreateCampaign = async () => {
         if (
-            !newCampaign.title ||
+            !newCampaign.name ||
             !newCampaign.description ||
-            !newCampaign.goalAmount ||
-            !newCampaign.beneficiary
+            !newCampaign.goalAmount 
+            // !newCampaign.beneficiary // Removed validation for beneficiary
         ) {
-            alert('Please fill in all required campaign details (Title, Description, Goal, Beneficiary).');
+            alert('Please fill in all required campaign details (Title, Description, Goal).');
             return;
         }
         setLoading(true);
         
+        // Aligning with Omit<ContextCampaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'startDate'>
         const campaignDataForContext: Omit<ContextCampaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'startDate'> = {
-            name: newCampaign.title,
-            description: `${newCampaign.description}${newCampaign.beneficiary ? ` Beneficiary: ${newCampaign.beneficiary}` : ''}`,
+            name: newCampaign.name,
+            description: newCampaign.description, // Beneficiary info can be part of description
             goalAmount: newCampaign.goalAmount,
             creatorName: user.name, 
             endDate: newCampaign.endDate ? newCampaign.endDate.toISOString() : undefined,
@@ -321,7 +322,7 @@ export default function FundraisingAppPage() {
         try {
           // Simulate backend call
           await new Promise(resolve => setTimeout(resolve, 500));
-          contextAddCampaign(campaignDataForContext);
+          contextAddCampaign(campaignDataForContext); // Using contextAddCampaign
           setNewCampaign(initialNewCampaignState);
           setShowCreateCampaign(false);
         } catch (error) {
@@ -337,17 +338,21 @@ export default function FundraisingAppPage() {
     };
 
     const handleContribute = (campaignId: string, amount: number, paymentMethod: string) => {
-        // paymentMethod is collected but not directly used by CampaignsContext.addDonation
-        // It could be logged or sent to a more detailed backend if one existed.
         console.log(`Attempting to contribute ${amount} via ${paymentMethod} to campaign ${campaignId}`);
         
-        // For CampaignsContext, we need donorName, amount, currency, and a receiptImage.
         const placeholderReceipt = `https://picsum.photos/seed/receipt${Date.now()}/300/450`;
         
+        const targetCampaign = campaigns.find(c=>c.id === campaignId);
+        if (!targetCampaign) {
+            console.error("Campaign not found for donation");
+            alert("Error: Campaign not found.");
+            return;
+        }
+
         contextAddDonation(campaignId, { 
             donorName: user.name, 
             amount, 
-            currency: campaigns.find(c=>c.id === campaignId)?.currency || 'KES' 
+            currency: targetCampaign.currency || 'KES' 
         }, placeholderReceipt);
         
         setSelectedCampaignId(null); // Close form
@@ -358,6 +363,13 @@ export default function FundraisingAppPage() {
     };
 
     const selectedCampaign = selectedCampaignId ? getCampaignById(selectedCampaignId) : null;
+
+    // Define categories for the select dropdown in the create campaign form
+    const campaignCategories = [
+        "Education", "Health", "Community", "Emergency", "Arts", "Sports", 
+        "Wedding", "Funeral", "Graduation", "Get Together", "Birthday", "Family Reunion", "Other"
+    ];
+
 
     return (
         <div className="container mx-auto p-4">
@@ -416,25 +428,21 @@ export default function FundraisingAppPage() {
                                     <CardContent className="space-y-4">
                                         <Input
                                             placeholder="Campaign Title (e.g., Kibera Kids School Fund)"
-                                            value={newCampaign.title}
-                                            onChange={(e) => setNewCampaign({ ...newCampaign, title: e.target.value })}
+                                            value={newCampaign.name}
+                                            onChange={(e) => setNewCampaign({ ...newCampaign, name: e.target.value })}
                                         />
                                         <Textarea
-                                            placeholder="Campaign Description (Tell the story, why it's important)"
+                                            placeholder="Campaign Description (Tell the story, why it's important, include beneficiary details)"
                                             value={newCampaign.description}
                                             onChange={(e) => setNewCampaign({ ...newCampaign, description: e.target.value })}
                                             rows={4}
                                         />
-                                         <Input
-                                            placeholder="Beneficiary (e.g., Organization Name, Individual's Name)"
-                                            value={newCampaign.beneficiary}
-                                            onChange={(e) => setNewCampaign({ ...newCampaign, beneficiary: e.target.value })}
-                                        />
+                                        {/* Beneficiary input removed to align with ContextCampaign structure */}
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                             <Input
                                                 type="number"
                                                 placeholder="Goal Amount"
-                                                value={newCampaign.goalAmount}
+                                                value={newCampaign.goalAmount || ''} // Ensure value is not undefined for input
                                                 onChange={(e) => setNewCampaign({ ...newCampaign, goalAmount: Number(e.target.value)})}
                                             />
                                             <Select value={newCampaign.currency} onValueChange={(value) => setNewCampaign({ ...newCampaign, currency: value })}>
@@ -458,11 +466,9 @@ export default function FundraisingAppPage() {
                                             <Select value={newCampaign.category} onValueChange={(value) => setNewCampaign({ ...newCampaign, category: value })}>
                                                 <SelectTrigger><SelectValue placeholder="Category" /></SelectTrigger>
                                                 <SelectContent>
-                                                    <SelectItem value="Education">Education</SelectItem>
-                                                    <SelectItem value="Health">Health</SelectItem>
-                                                    <SelectItem value="Community">Community</SelectItem>
-                                                    <SelectItem value="Emergency">Emergency</SelectItem>
-                                                    <SelectItem value="Other">Other</SelectItem>
+                                                    {campaignCategories.map(cat => (
+                                                        <SelectItem key={cat} value={cat}>{cat}</SelectItem>
+                                                    ))}
                                                 </SelectContent>
                                             </Select>
                                         </div>
@@ -561,5 +567,3 @@ export default function FundraisingAppPage() {
         </div>
     );
 };
-
-    
