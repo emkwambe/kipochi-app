@@ -297,7 +297,7 @@ export async function addImpactStoryToCampaignService(
   return newStory;
 }
 
-export async function clearCampaignsByOrganizer(organizerId: string) {
+export async function clearCampaignsByOrganizer(organizerId: string): Promise<void> {
     const initialLength = campaignsStore.length;
     campaignsStore = campaignsStore.filter(c => c.creatorId !== organizerId);
     const numDeleted = initialLength - campaignsStore.length;
@@ -305,3 +305,4 @@ export async function clearCampaignsByOrganizer(organizerId: string) {
         console.log(`[CAMPAIGN_SERVICE_INFO] Deleted ${numDeleted} campaigns organized by user ${organizerId}.`);
     }
 }
+
