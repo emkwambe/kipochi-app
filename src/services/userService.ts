@@ -1,14 +1,13 @@
 // src/services/userService.ts
 'use server';
 
-import type { User, Role, UserProfile } from '@/lib/types';
+import type { User, Role, UserProfile, PlainTextPassword } from '@/lib/types';
 import { hashPassword } from './authService'; // Simulated password hashing
 import { clearCampaignsByOrganizer } from './campaignService'; // Used for cascade delete simulation
-import type { PlainTextPassword } from '@/lib/types'; // Import from types.ts
 
 // SENSITIVE: In-memory store for users. Replace with a database in production.
 // Ensure passwords are never stored in plaintext.
-let usersStore: User[] = []; // MODIFIED: Removed 'export'
+let usersStore: User[] = [];
 
 // Initialize with a mock admin user if the store is empty
 const initializeMockAdmin = async () => {
@@ -21,6 +20,7 @@ const initializeMockAdmin = async () => {
     passwordHash: adminPasswordHash, // Never send to client
     name: 'Kipochi Admin',
     role: 'admin',
+    accountType: 'corporate', // Kipochi platform admin
     phoneNumber: '+254000000000', // Sensitive PII, Ensure mock admin has a phone number
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -36,6 +36,7 @@ const initializeMockAdmin = async () => {
       passwordHash: donorPasswordHash, // Never send to client
       name: 'Test Donor',
       role: 'donor',
+      accountType: 'individual',
       phoneNumber: '+254712345678', // Sensitive PII, Example phone number
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -69,7 +70,9 @@ export async function findUserByPhoneNumber(phoneNumber: string): Promise<UserPr
   return userProfile;
 }
 
-export async function createUser(data: Omit<User, 'id' | 'createdAt' | 'updatedAt' | 'role'> & { role?: Role }): Promise<UserProfile> {
+export async function createUser(
+  data: Omit<User, 'id' | 'createdAt' | 'updatedAt' | 'role'> & { role?: Role; accountType?: User['accountType'] }
+): Promise<UserProfile> {
   const existingUser = await findUserByEmail(data.email);
   if (existingUser) {
     throw new Error('User with this email already exists.');
@@ -81,18 +84,18 @@ export async function createUser(data: Omit<User, 'id' | 'createdAt' | 'updatedA
     }
   }
 
-
   const pseudoUuidV4 = () => 'user-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
 
   const newUser: User = {
     id: pseudoUuidV4(),
     ...data, // email and phoneNumber are PII here
     role: data.role || 'donor', // Default role
+    accountType: data.accountType || 'individual', //default to individual
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
   usersStore.push(newUser);
-  console.log(`[USER_SERVICE_INFO] User created: ${newUser.email}, Role: ${newUser.role}`);
+  console.log(`[USER_SERVICE_INFO] User created: ${newUser.email}, Role: ${newUser.role}, Account Type: ${newUser.accountType}`);
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { passwordHash, ...userProfile } = newUser;
   return userProfile;

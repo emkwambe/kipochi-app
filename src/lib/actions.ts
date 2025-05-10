@@ -63,6 +63,7 @@ const RegisterUserInputSchema = z.object({
   email: z.string().email("Invalid email address."),
   password: z.string().min(8, "Password must be at least 8 characters."),
   phoneNumber: z.string().optional(),
+  accountType: z.enum(['individual', 'corporate', 'nonprofit', 'church', 'mosque', 'orphanage']).default('individual'),
 });
 export type RegisterUserInput = z.infer<typeof RegisterUserInputSchema>;
 
@@ -180,7 +181,7 @@ export type FxSettingsOutput = z.infer<typeof FxSettingsOutputSchema>;
 export async function registerUserAction(
   rawInput: RegisterUserInput
 ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
-  logAudit(null, 'anonymous', 'REGISTER_USER_ATTEMPT', 'INITIATED', 'user', undefined, { email: rawInput.email });
+  logAudit(null, 'anonymous', 'REGISTER_USER_ATTEMPT', 'INITIATED', 'user', undefined, { email: rawInput.email, accountType: rawInput.accountType });
   const validationResult = RegisterUserInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
@@ -202,11 +203,12 @@ export async function registerUserAction(
       email: data.email,
       passwordHash: hashedPassword,
       phoneNumber: data.phoneNumber,
+      accountType: data.accountType, // Pass accountType to createUser
     });
-    logAudit(userProfile.id, userProfile.role, 'REGISTER_USER', 'SUCCESS', 'user', userProfile.id, { email: userProfile.email });
+    logAudit(userProfile.id, userProfile.role, 'REGISTER_USER', 'SUCCESS', 'user', userProfile.id, { email: userProfile.email, accountType: userProfile.accountType });
     return { success: true, user: userProfile };
   } catch (error: any) {
-    logAudit(null, 'anonymous', 'REGISTER_USER', 'FAILURE', 'user', undefined, { email: data.email, reason: 'Server error', error: error.message, stack: error.stack });
+    logAudit(null, 'anonymous', 'REGISTER_USER', 'FAILURE', 'user', undefined, { email: data.email, accountType: data.accountType, reason: 'Server error', error: error.message, stack: error.stack });
     // In a production system, this error might trigger an alert.
     return { success: false, error: error.message || "Failed to register user." };
   }
@@ -243,7 +245,7 @@ export async function loginUserAction(
     
     await setMockSession(userProfile, token); 
 
-    logAudit(user.id, user.role, 'LOGIN_USER', 'SUCCESS', 'user_session', user.id);
+    logAudit(user.id, user.role, 'LOGIN_USER', 'SUCCESS', 'user_session', user.id, { accountType: userProfile.accountType });
     return { success: true, user: userProfile, token };
   } catch (error: any) {
     logAudit(null, 'anonymous', 'LOGIN_USER', 'FAILURE', 'user_session', undefined, { email: data.email, reason: 'Server error', error: error.message, stack: error.stack });
@@ -838,4 +840,3 @@ export async function updateFxSettingsAction(
   logAudit(user.id, role, 'UPDATE_FX_SETTINGS', 'SUCCESS', 'fx_settings', undefined, { updatedSettings: MOCK_FX_SETTINGS });
   return MOCK_FX_SETTINGS;
 }
-

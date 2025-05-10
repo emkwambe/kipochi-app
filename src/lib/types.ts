@@ -1,4 +1,4 @@
-export type Role = 'admin' | 'organizer' | 'donor' | 'anonymous';
+export type Role = 'admin' | 'organizer' | 'donor' | 'anonymous' | 'corporate';
 
 export interface User {
   id: string;
@@ -12,6 +12,7 @@ export interface User {
   updatedAt: string; // ISO date string
   // campaignsOrganized?: Campaign[]; // Campaigns this user created
   // donationsMade?: Donation[]; // Donations this user made
+  accountType?: 'individual' | 'corporate' | 'nonprofit' | 'church' | 'mosque' | 'orphanage';
 }
 
 export interface RecurringDonationDetails {

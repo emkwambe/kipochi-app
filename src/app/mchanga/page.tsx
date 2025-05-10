@@ -463,6 +463,8 @@ const MchangaCampaignDetailsComponent = ({ campaign, currentUser }: { campaign: 
 }
 const MchangaCampaignDetails = React.memo(MchangaCampaignDetailsComponent);
 
+const accountTypes: UserProfile['accountType'][] = ['individual', 'corporate', 'nonprofit', 'church', 'mosque', 'orphanage'];
+
 
 export default function FundraisingAppPage() {
     const { 
@@ -484,6 +486,7 @@ export default function FundraisingAppPage() {
     const [loginPassword, setLoginPassword] = useState<string>('');
     const [registerName, setRegisterName] = useState<string>('');
     const [registerEmail, setRegisterEmail] = useState<string>('');
+    const [registerAccountType, setRegisterAccountType] = useState<UserProfile['accountType']>('individual');
     const [registerPassword, setRegisterPassword] = useState<string>('');
     const [showAuthForms, setShowAuthForms] = useState<boolean>(true); // Show by default if not logged in
 
@@ -591,15 +594,15 @@ export default function FundraisingAppPage() {
 
     const handleRegister = async () => {
         setAuthLoading(true);
-        logAuditFrontend(null, 'anonymous', 'REGISTER_ATTEMPT', 'ATTEMPTED', undefined, undefined, { name: registerName, email: registerEmail });
-        const result = await registerUserAction({ name: registerName, email: registerEmail, password: registerPassword });
+        logAuditFrontend(null, 'anonymous', 'REGISTER_ATTEMPT', 'ATTEMPTED', undefined, undefined, { name: registerName, email: registerEmail, accountType: registerAccountType });
+        const result = await registerUserAction({ name: registerName, email: registerEmail, password: registerPassword, accountType: registerAccountType });
         if (result.success && result.user) {
             setCurrentUser(result.user); // Auto-login after registration
             toast({ title: "Registration Successful", description: `Welcome, ${result.user.name}! You are now logged in.` });
             logAuditFrontend(result.user.id, result.user.role, 'REGISTER', 'SUCCESS');
         } else {
             toast({ title: "Registration Failed", description: result.error || "Could not register user.", variant: "destructive" });
-            logAuditFrontend(null, 'anonymous', 'REGISTER', 'FAILURE', undefined, undefined, { name: registerName, email: registerEmail, error: result.error });
+            logAuditFrontend(null, 'anonymous', 'REGISTER', 'FAILURE', undefined, undefined, { name: registerName, email: registerEmail, accountType: registerAccountType, error: result.error });
         }
         setAuthLoading(false);
     };
@@ -712,7 +715,7 @@ export default function FundraisingAppPage() {
             paymentMethod: paymentMethod, 
             date: new Date().toISOString(), 
             donorId: currentUser?.id, // Add donorId if user is logged in
-        } as Donation);  // Cast to Donation to satisfy type, assuming contextAddDonation generates ID etc.
+        } as ContextDonation);  // Cast to Donation to satisfy type, assuming contextAddDonation generates ID etc.
         
         if (newDonation) {
             logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'CONFIRM_DONATION', 'SUCCESS', 'donation', campaignId, { donationId: newDonation.id, amount, paymentMethod });
@@ -850,6 +853,18 @@ export default function FundraisingAppPage() {
                         <Input placeholder="Full Name" value={registerName} onChange={e => setRegisterName(e.target.value)} />
                         <Input type="email" placeholder="Email" value={registerEmail} onChange={e => setRegisterEmail(e.target.value)} />
                         <Input type="password" placeholder="Password" value={registerPassword} onChange={e => setRegisterPassword(e.target.value)} />
+                         <Select onValueChange={(value) => setRegisterAccountType(value as UserProfile['accountType'])} value={registerAccountType}>
+                            <SelectTrigger className="w-full">
+                                <SelectValue placeholder="Account Type" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {accountTypes.map(type => (
+                                    <SelectItem key={type} value={type || 'individual'} className="capitalize">
+                                        {type}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
                         <Button onClick={handleRegister} disabled={authLoading} className="w-full">
                              {authLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Register
                         </Button>
@@ -869,7 +884,7 @@ export default function FundraisingAppPage() {
                 </h1>
                  {currentUser ? (
                     <div className="flex items-center gap-2">
-                        <span className="text-sm text-muted-foreground hidden sm:inline">Welcome, {currentUser.name}! ({currentUser.role})</span>
+                        <span className="text-sm text-muted-foreground hidden sm:inline">Welcome, {currentUser.name}! ({currentUser.role} - {currentUser.accountType})</span>
                         <Button onClick={handleLogout} variant="outline" size="sm">
                             <LogOut className="mr-1 h-4 w-4"/> Logout
                         </Button>
@@ -1127,6 +1142,7 @@ export default function FundraisingAppPage() {
                                         <div className="text-sm text-muted-foreground">Email: {u.email}</div>
                                         <div className="text-sm text-muted-foreground">Phone: {u.phoneNumber || 'N/A'}</div>
                                         <div className="text-sm text-muted-foreground">Role: <span className="capitalize font-medium text-accent">{u.role}</span></div>
+                                        <div className="text-sm text-muted-foreground">Account Type: <span className="capitalize font-medium text-accent">{u.accountType || 'N/A'}</span></div>
                                         <Button size="sm" variant="outline" className="mt-2" onClick={() => {
                                             setUserToEditRole(u);
                                             setNewRoleForUser(u.role);
@@ -1142,6 +1158,7 @@ export default function FundraisingAppPage() {
                                                 <SelectItem value="donor">Donor</SelectItem>
                                                 <SelectItem value="organizer">Organizer</SelectItem>
                                                 <SelectItem value="admin">Admin</SelectItem>
+                                                <SelectItem value="corporate">Corporate</SelectItem>
                                             </SelectContent>
                                         </Select>
                                         <div className="flex gap-2">
@@ -1389,8 +1406,3 @@ export default function FundraisingAppPage() {
         </div>
     );
 };
-
-
-
-
-
