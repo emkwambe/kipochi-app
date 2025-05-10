@@ -24,6 +24,7 @@ import type { Campaign } from "@/lib/types";
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 
 
 const campaignFormSchema = z.object({
@@ -39,6 +40,18 @@ const campaignFormSchema = z.object({
     message: "End date must be in the future."
   }),
   coverImage: z.string().url("Must be a valid URL for cover image").optional().or(z.literal('')),
+  isGroupOnly: z.boolean().default(false).optional(),
+  whatsAppGroupId: z.string().optional().or(z.literal('')),
+}).refine(data => {
+  if (data.isGroupOnly && !data.whatsAppGroupId) {
+    // This validation could be enabled if WhatsApp Group ID is mandatory when isGroupOnly is true
+    // For now, we'll allow it to be optional as per previous thoughts.
+    // return false; 
+  }
+  return true;
+}, {
+  // message: "WhatsApp Group ID is required if this is a group-only campaign.",
+  // path: ["whatsAppGroupId"], // an error message will be displayed on the whatsAppGroupId field
 });
 
 type CampaignFormValues = z.infer<typeof campaignFormSchema>;
@@ -79,8 +92,12 @@ export function CampaignForm() {
       category: "General",
       endDate: "",
       coverImage: "",
+      isGroupOnly: false,
+      whatsAppGroupId: "",
     },
   });
+
+  const watchIsGroupOnly = form.watch("isGroupOnly");
 
   async function onSubmit(values: CampaignFormValues) {
     setIsSubmitting(true);
@@ -93,7 +110,9 @@ export function CampaignForm() {
         currency: values.currency,
         category: values.category,
         endDate: values.endDate ? new Date(values.endDate).toISOString() : undefined,
-        coverImage: values.coverImage || `https://picsum.photos/seed/${values.name.replace(/\s+/g, '-')}/600/400` // default placeholder
+        coverImage: values.coverImage || `https://picsum.photos/seed/${values.name.replace(/\s+/g, '-')}/600/400`, // default placeholder
+        isGroupOnly: values.isGroupOnly,
+        whatsAppGroupId: values.isGroupOnly ? values.whatsAppGroupId : undefined,
       };
       
       const newCampaign = await createCampaignAction(campaignData);
@@ -260,6 +279,49 @@ export function CampaignForm() {
                 </FormItem>
               )}
             />
+
+            <FormField
+              control={form.control}
+              name="isGroupOnly"
+              render={({ field }) => (
+                <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4 shadow">
+                  <FormControl>
+                    <Checkbox
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                  <div className="space-y-1 leading-none">
+                    <FormLabel>
+                      This is a WhatsApp Group-Only Campaign
+                    </FormLabel>
+                    <FormDescription>
+                      Primary interactions and updates for this campaign will be managed within a specific WhatsApp group.
+                    </FormDescription>
+                  </div>
+                </FormItem>
+              )}
+            />
+
+            {watchIsGroupOnly && (
+              <FormField
+                control={form.control}
+                name="whatsAppGroupId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>WhatsApp Group ID (Optional)</FormLabel>
+                    <FormControl>
+                      <Input placeholder="Enter WhatsApp Group ID" {...field} value={field.value ?? ""} />
+                    </FormControl>
+                    <FormDescription>
+                      If this campaign is tied to a specific WhatsApp group, enter its ID here.
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+            
             <Button type="submit" className="w-full" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>

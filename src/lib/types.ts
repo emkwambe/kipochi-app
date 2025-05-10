@@ -12,6 +12,8 @@ export interface Campaign {
   currency?: string; // e.g., KES, USD
   category?: string; // e.g., Education, Health
   coverImage?: string; // URL for a cover image
+  isGroupOnly?: boolean; // True if the campaign is primarily run within a specific WhatsApp group
+  whatsAppGroupId?: string; // Optional ID of the WhatsApp group
 }
 
 export interface Donation {

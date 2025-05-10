@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
-    MessageSquare, // Replaced Whatsapp, as 'Whatsapp' icon might not exist or has issues
+    MessageSquare, 
     Coins,
     Users,
     Loader2,
@@ -27,10 +27,13 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import { useCampaignsContext } from '@/contexts/CampaignsContext';
 import type { Campaign as ContextCampaign, Donation as ContextDonation } from '@/lib/types';
+import { Progress } from '@/components/ui/progress';
 
-// Local types for UI state if needed, but try to use context types where possible
+
 interface User {
     id: string;
     name: string;
@@ -38,7 +41,7 @@ interface User {
     role: 'admin' | 'organizer' | 'donor';
 }
 
-// Mock data for User specific parts of the UI
+
 const mockUser: User = {
     id: 'user1',
     name: 'John Doe',
@@ -61,14 +64,14 @@ const paymentMethods = [
     { value: 'Sendwave', label: 'Sendwave' },
 ];
 
-// Animation Variants
+
 const cardVariants = {
     hidden: { opacity: 0, y: 20 },
     visible: { opacity: 1, y: 0, transition: { duration: 0.3, ease: 'easeInOut' } },
     exit: { opacity: 0, y: -20, transition: { duration: 0.2 } },
 };
 
-// Helper function to format currency
+
 const formatCurrency = (amount: number, currency: string = 'KES') => {
     return new Intl.NumberFormat('en-KE', {
         style: 'currency',
@@ -76,9 +79,7 @@ const formatCurrency = (amount: number, currency: string = 'KES') => {
     }).format(amount);
 };
 
-// --- Components ---
 
-// Campaign Card Component (Adapted for ContextCampaign)
 const CampaignCard = ({ campaign, onDonate }: { campaign: ContextCampaign; onDonate: (campaignId: string) => void }) => {
     const progress = campaign.goalAmount > 0 ? (campaign.currentAmount / campaign.goalAmount) * 100 : 0;
     
@@ -115,9 +116,9 @@ const CampaignCard = ({ campaign, onDonate }: { campaign: ContextCampaign; onDon
     );
 };
 
-// Contribution Form Component (Adapted for ContextCampaign)
+
 const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: ContextCampaign, onContribute: (campaignId: string, amount: number, paymentMethod: string) => void, onCancel: () => void }) => {
-    const [amount, setAmount] = useState<number>(100); // Default amount
+    const [amount, setAmount] = useState<number>(100); 
     const [paymentMethod, setPaymentMethod] = useState<string>('M-Pesa');
     const [loading, setLoading] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
@@ -130,7 +131,7 @@ const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: Cont
         setLoading(true);
         setError(null);
         try {
-            await new Promise((resolve) => setTimeout(resolve, 1000)); // Simulate payment processing
+            await new Promise((resolve) => setTimeout(resolve, 1000)); 
             onContribute(campaign.id, amount, paymentMethod); 
             setAmount(100); 
         } catch (err: any) {
@@ -174,7 +175,7 @@ const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: Cont
                                 ))}
                             </SelectContent>
                         </Select>
-                        {error && <p className="text-red-500 text-sm mt-2">{error}</p>}
+                        {error && <p className="text-destructive text-sm mt-2">{error}</p>}
                     </div>
                     <div className="flex justify-end gap-2">
                         <Button variant="outline" onClick={onCancel} disabled={loading}>
@@ -191,7 +192,7 @@ const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: Cont
     );
 };
 
-// Campaign Details Component (Adapted for ContextCampaign)
+
 const CampaignDetails = ({ campaign }: { campaign: ContextCampaign }) => {
     const progress = campaign.goalAmount > 0 ? (campaign.currentAmount / campaign.goalAmount) * 100 : 0;
     const daysLeft = campaign.endDate 
@@ -206,6 +207,12 @@ const CampaignDetails = ({ campaign }: { campaign: ContextCampaign }) => {
                     {campaign.name}
                 </CardTitle>
                 <CardDescription>{campaign.description}</CardDescription>
+                 {campaign.isGroupOnly && (
+                    <div className="mt-2 text-sm text-muted-foreground">
+                        <span className="font-semibold">This is a WhatsApp Group Campaign.</span>
+                        {campaign.whatsAppGroupId && ` (Group ID: ${campaign.whatsAppGroupId})`}
+                    </div>
+                )}
             </CardHeader>
             <CardContent className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
@@ -247,7 +254,7 @@ const CampaignDetails = ({ campaign }: { campaign: ContextCampaign }) => {
                     <div className="font-semibold text-muted-foreground">Recent Donations ({campaign.donations.length}):</div>
                     {campaign.donations && campaign.donations.length > 0 ? (
                         <ul className="list-disc list-inside text-sm text-foreground max-h-40 overflow-y-auto">
-                            {campaign.donations.slice(0, 5).map((donation: ContextDonation) => ( // Show only first 5
+                            {campaign.donations.slice(0, 5).map((donation: ContextDonation) => ( 
                                 <li key={donation.id}>
                                     {formatCurrency(donation.amount, donation.currency)} by {donation.donorName} - {new Date(donation.date).toLocaleDateString()}
                                 </li>
@@ -262,7 +269,7 @@ const CampaignDetails = ({ campaign }: { campaign: ContextCampaign }) => {
     )
 }
 
-// --- Main App Component ---
+
 export default function FundraisingAppPage() {
     const { campaigns, addCampaign: contextAddCampaign, addDonation: contextAddDonation, getCampaignById } = useCampaignsContext();
     const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
@@ -277,6 +284,8 @@ export default function FundraisingAppPage() {
         endDate?: Date; 
         currency: string;
         category: string;
+        isGroupOnly: boolean;
+        whatsAppGroupId?: string;
     }
     const initialNewCampaignState: NewCampaignFormState = {
         name: '',
@@ -284,7 +293,9 @@ export default function FundraisingAppPage() {
         goalAmount: 10000,
         endDate: undefined, 
         currency: 'KES',
-        category: 'General'
+        category: 'General',
+        isGroupOnly: false,
+        whatsAppGroupId: ''
     };
     const [newCampaign, setNewCampaign] = useState<NewCampaignFormState>(initialNewCampaignState);
 
@@ -316,6 +327,8 @@ export default function FundraisingAppPage() {
             endDate: newCampaign.endDate ? newCampaign.endDate.toISOString() : undefined,
             currency: newCampaign.currency,
             category: newCampaign.category,
+            isGroupOnly: newCampaign.isGroupOnly,
+            whatsAppGroupId: newCampaign.isGroupOnly ? newCampaign.whatsAppGroupId : undefined,
         };
         
         try {
@@ -467,6 +480,28 @@ export default function FundraisingAppPage() {
                                                 </SelectContent>
                                             </Select>
                                         </div>
+
+                                        <div className="flex items-center space-x-2 pt-2">
+                                            <Checkbox 
+                                                id="isGroupOnly" 
+                                                checked={newCampaign.isGroupOnly}
+                                                onCheckedChange={(checked) => setNewCampaign({...newCampaign, isGroupOnly: !!checked})}
+                                            />
+                                            <Label htmlFor="isGroupOnly" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                                                This is a WhatsApp Group-Only Campaign
+                                            </Label>
+                                        </div>
+
+                                        {newCampaign.isGroupOnly && (
+                                            <Input
+                                                placeholder="WhatsApp Group ID (Optional)"
+                                                value={newCampaign.whatsAppGroupId || ''}
+                                                onChange={(e) => setNewCampaign({ ...newCampaign, whatsAppGroupId: e.target.value })}
+                                                className="mt-2"
+                                            />
+                                        )}
+
+
                                         <div className="flex justify-end gap-2 pt-4">
                                             <Button variant="outline" onClick={() => setShowCreateCampaign(false)} disabled={loading}>
                                                 Cancel
@@ -497,7 +532,7 @@ export default function FundraisingAppPage() {
                                   <ContributionForm
                                       campaign={selectedCampaignObject}
                                       onContribute={handleContribute}
-                                      onCancel={handleCancelContribute} // This might be same as setSelectedCampaignId(null)
+                                      onCancel={handleCancelContribute} 
                                   />
                                 </div>
                             </motion.div>
@@ -573,5 +608,3 @@ export default function FundraisingAppPage() {
         </div>
     );
 };
-
-```

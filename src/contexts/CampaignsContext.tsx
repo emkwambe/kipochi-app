@@ -32,6 +32,7 @@ const initialCampaigns: Campaign[] = [
     currency: 'KES',
     category: 'Education',
     coverImage: 'https://picsum.photos/seed/kibera-school/600/400',
+    isGroupOnly: false,
     donations: [
       { id: pseudoUuidV4(), donorName: 'John Doe', amount: 5000, transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), date: new Date(2024, 5, 15, 10, 30).toISOString(), currency: 'KES', receiptImage: 'https://picsum.photos/seed/receipt1/300/450' },
       { id: pseudoUuidV4(), donorName: 'Jane Smith', amount: 10000, transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), date: new Date(2024, 5, 16, 14,0).toISOString(), currency: 'KES', receiptImage: 'https://picsum.photos/seed/receipt2/300/450'  },
@@ -51,6 +52,8 @@ const initialCampaigns: Campaign[] = [
     currency: 'KES',
     category: 'Health',
     coverImage: 'https://picsum.photos/seed/maji-moto-clinic/600/400',
+    isGroupOnly: true,
+    whatsAppGroupId: 'XYZ123GROUPID456',
     donations: [
        { id: pseudoUuidV4(), donorName: 'Global Charity Fund', amount: 150000, transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), date: new Date(2024, 6, 10, 9,0).toISOString(), currency: 'KES', receiptImage: 'https://picsum.photos/seed/receipt3/300/450'  },
     ],
@@ -80,6 +83,8 @@ export const CampaignsProvider: React.FC<{ children: ReactNode }> = ({ children 
       impactStories: [],
       startDate: new Date().toISOString(),
       currency: campaignData.currency || 'KES', // Default currency
+      isGroupOnly: campaignData.isGroupOnly || false,
+      whatsAppGroupId: campaignData.whatsAppGroupId || undefined,
     };
     setCampaigns(prev => [newCampaign, ...prev]);
     return newCampaign;

@@ -10,13 +10,14 @@ import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DonationForm } from '@/components/campaign/DonationForm';
-import { AlertTriangle, CalendarDays, DollarSign, Gift, ImagePlus, Info, Loader2, User, Users, Shapes } from 'lucide-react';
+import { AlertTriangle, CalendarDays, DollarSign, Gift, ImagePlus, Info, Loader2, MessageSquare, User, Users, Shapes } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import React, { useState, useEffect } from 'react';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
 import { generateStorySummaryAction } from '@/lib/actions';
 import type { Campaign as CampaignType, ImpactStory } from '@/lib/types';
+import { Badge } from '@/components/ui/badge';
 
 const ImpactStoryForm = ({ campaignId, onStoryAdded }: { campaignId: string; onStoryAdded: (newStory: ImpactStory) => void }) => {
   const [title, setTitle] = useState('');
@@ -203,8 +204,20 @@ export default function CampaignDetailPage() {
                 </div>
               )}
               <CardHeader>
-                <CardTitle className="text-3xl">{campaign.name}</CardTitle>
+                <div className="flex justify-between items-start">
+                    <CardTitle className="text-3xl">{campaign.name}</CardTitle>
+                    {campaign.isGroupOnly && (
+                        <Badge variant="secondary" className="flex items-center gap-1.5">
+                            <MessageSquare className="h-4 w-4" /> WhatsApp Group Campaign
+                        </Badge>
+                    )}
+                </div>
                 <CardDescription className="text-base pt-2">{campaign.description}</CardDescription>
+                 {campaign.isGroupOnly && campaign.whatsAppGroupId && (
+                    <p className="text-sm text-muted-foreground pt-1">
+                        Linked WhatsApp Group ID: <span className="font-medium">{campaign.whatsAppGroupId}</span>
+                    </p>
+                )}
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>

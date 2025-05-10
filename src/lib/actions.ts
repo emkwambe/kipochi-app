@@ -37,6 +37,8 @@ export async function createCampaignAction(
     impactStories: [],
     startDate: new Date().toISOString(),
     currency: data.currency || 'KES',
+    isGroupOnly: data.isGroupOnly || false,
+    whatsAppGroupId: data.whatsAppGroupId || undefined,
   };
   // Simulate DB operation delay
   await new Promise(resolve => setTimeout(resolve, 500));
