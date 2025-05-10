@@ -15,7 +15,9 @@
     "test:integration": "echo \"Error: no integration test runner configured\" && exit 1",
     "test:e2e": "echo \"Error: no e2e test runner configured\" && exit 1",
     "test:performance": "echo \"Error: no performance test runner configured\" && exit 1",
-    "test:security": "echo \"Error: no security test scanner configured\" && exit 1"
+    "test:security": "echo \"Error: no security test scanner configured\" && exit 1",
+    "deploy:staging": "echo \"Simulating deployment to staging environment... This would typically run build and then deploy scripts.\"",
+    "deploy:production": "echo \"Simulating deployment to production environment... This would typically run build and then deploy scripts after approvals.\""
   },
   "dependencies": {
     "@genkit-ai/googleai": "^1.8.0",
