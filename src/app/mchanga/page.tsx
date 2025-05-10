@@ -32,7 +32,10 @@ import {
     PauseCircle,
     Edit3,
     LogIn,
-    LogOut
+    LogOut,
+    DollarSign,
+    BellRing,
+    Percent
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -496,6 +499,13 @@ export default function FundraisingAppPage() {
     const [userToEditRole, setUserToEditRole] = useState<UserProfile | null>(null);
     const [newRoleForUser, setNewRoleForUser] = useState<UserRole>('donor');
 
+    // Platform settings state (for admin)
+    const [defaultCurrency, setDefaultCurrency] = useState('KES');
+    const [domesticFeeRate, setDomesticFeeRate] = useState(1.5); // Percentage
+    const [internationalFeeRate, setInternationalFeeRate] = useState(3.0); // Percentage
+    const [fxBuffer, setFxBuffer] = useState(5.0); // Percentage
+    const [adminEmailForNotifications, setAdminEmailForNotifications] = useState('admin-alerts@kipochi.app');
+
 
     interface NewCampaignFormState {
         name: string;
@@ -686,7 +696,7 @@ export default function FundraisingAppPage() {
             paymentMethod: paymentMethod, 
             date: new Date().toISOString(), 
             donorId: currentUser?.id, // Add donorId if user is logged in
-        }, `https://picsum.photos/seed/receipt${Date.now()}/300/450`); 
+        }); 
         
         if (newDonation) {
             logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'CONFIRM_DONATION', 'SUCCESS', 'donation', campaignId, { donationId: newDonation.id, amount, paymentMethod });
@@ -1104,17 +1114,55 @@ export default function FundraisingAppPage() {
                                 <CardTitle className="text-primary">Platform Settings</CardTitle>
                                 <CardDescription>Configure application settings (Admin only).</CardDescription>
                             </CardHeader>
-                            <CardContent className="space-y-4">
-                               <p className="text-muted-foreground">This section is a placeholder for various platform settings such as:</p>
-                                <ul className="list-disc list-inside space-y-1 text-sm text-muted-foreground">
-                                    <li>Default currency and supported currencies</li>
-                                    <li>Payment gateway integrations (M-Pesa, Airtel Money, etc.)</li>
-                                    <li>Notification templates (Email, SMS, WhatsApp)</li>
-                                    <li>Automated receipt generation settings</li>
-                                    <li>Fee structures and commission rates</li>
-                                    <li>Security settings (e.g., 2FA requirements, data encryption status)</li>
-                                    <li>Compliance settings (e.g., data retention policies)</li>
-                                </ul>
+                            <CardContent className="space-y-6">
+                                <div>
+                                    <h3 className="text-lg font-semibold mb-2 text-foreground flex items-center gap-2"><DollarSign className="h-5 w-5 text-primary" /> Financial Settings</h3>
+                                    <div className="space-y-4 p-4 border rounded-md bg-muted/30">
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                            <div>
+                                                <Label htmlFor="default-currency">Default Currency</Label>
+                                                <Select value={defaultCurrency} onValueChange={setDefaultCurrency}>
+                                                    <SelectTrigger id="default-currency"><SelectValue /></SelectTrigger>
+                                                    <SelectContent>
+                                                        {currencies.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                                                    </SelectContent>
+                                                </Select>
+                                            </div>
+                                            <div>
+                                                <Label htmlFor="fx-buffer">FX Buffer (%)</Label>
+                                                <Input id="fx-buffer" type="number" value={fxBuffer} onChange={e => setFxBuffer(parseFloat(e.target.value))} placeholder="e.g., 5" />
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <Label htmlFor="domestic-fee">Domestic Transaction Fee (%)</Label>
+                                            <Input id="domestic-fee" type="number" value={domesticFeeRate} onChange={e => setDomesticFeeRate(parseFloat(e.target.value))} placeholder="e.g., 1.5" />
+                                        </div>
+                                        <div>
+                                            <Label htmlFor="international-fee">International Transaction Fee (%)</Label>
+                                            <Input id="international-fee" type="number" value={internationalFeeRate} onChange={e => setInternationalFeeRate(parseFloat(e.target.value))} placeholder="e.g., 3.0" />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <h3 className="text-lg font-semibold mb-2 text-foreground flex items-center gap-2"><BellRing className="h-5 w-5 text-primary" /> Notification Settings</h3>
+                                    <div className="space-y-4 p-4 border rounded-md bg-muted/30">
+                                        <div>
+                                            <Label htmlFor="admin-email">Admin Email for Alerts</Label>
+                                            <Input id="admin-email" type="email" value={adminEmailForNotifications} onChange={e => setAdminEmailForNotifications(e.target.value)} placeholder="admin-alerts@kipochi.app" />
+                                            <p className="text-xs text-muted-foreground mt-1">Email address to receive critical system alerts and summaries.</p>
+                                        </div>
+                                         <div className="flex items-center space-x-2">
+                                            <Checkbox id="sms-notifications-enabled" defaultChecked />
+                                            <Label htmlFor="sms-notifications-enabled">Enable SMS Notifications (Global)</Label>
+                                        </div>
+                                        <div className="flex items-center space-x-2">
+                                            <Checkbox id="email-receipts-enabled" defaultChecked />
+                                            <Label htmlFor="email-receipts-enabled">Enable Email Receipts (Global)</Label>
+                                        </div>
+                                    </div>
+                                </div>
+                                
                                  <Card className="mt-6">
                                     <CardHeader>
                                         <CardTitle className="text-lg flex items-center gap-2"><MessageSquare className="h-5 w-5 text-primary" /> WhatsApp Group Admin Controls</CardTitle>
@@ -1125,7 +1173,10 @@ export default function FundraisingAppPage() {
                                         <p className="text-xs text-muted-foreground">Actual WhatsApp group administration (invites, member management) is handled directly within the WhatsApp application by group admins.</p>
                                     </CardContent>
                                 </Card>
-                                <Button onClick={() => logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'ADMIN_ATTEMPT_SAVE_SETTINGS', 'ATTEMPTED', 'setting_all', undefined, { conceptualData: 'platform_configs' })} className="mt-4">Save Settings (Simulated)</Button>
+
+                                <Button onClick={() => logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'ADMIN_ATTEMPT_SAVE_SETTINGS', 'ATTEMPTED', 'setting_all', undefined, { 
+                                    defaultCurrency, domesticFeeRate, internationalFeeRate, fxBuffer, adminEmailForNotifications 
+                                })} className="mt-6">Save Settings (Simulated)</Button>
                             </CardContent>
                         </Card>
                     </TabsContent>
@@ -1211,6 +1262,7 @@ export default function FundraisingAppPage() {
         </div>
     );
 };
+
 
 
 
