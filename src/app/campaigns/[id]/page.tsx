@@ -18,6 +18,7 @@ import type { Campaign as CampaignType, ImpactStory } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { FormDescription as UiFormDescription } from '@/components/ui/form'; // For consistency if needed elsewhere
 
 export default function CampaignDetailPage() {
   const params = useParams();
@@ -126,12 +127,17 @@ export default function CampaignDetailPage() {
                       </p>
                     )}
                     {campaign.whatsAppGroupInviteLink && (
+                      <>
                        <Button variant="outline" size="sm" asChild>
                          <Link href={campaign.whatsAppGroupInviteLink} target="_blank" rel="noopener noreferrer">
                             <LinkIcon className="mr-2 h-4 w-4" />
                             Join WhatsApp Group
                          </Link>
                        </Button>
+                       <UiFormDescription className="text-xs">
+                          Join the group for live updates, discussions, and direct interaction with the campaign community.
+                       </UiFormDescription>
+                      </>
                     )}
                     <Alert variant="default" className="mt-2">
                         <ShieldCheck className="h-4 w-4" />
@@ -288,3 +294,4 @@ export default function CampaignDetailPage() {
     </AppLayout>
   );
 }
+

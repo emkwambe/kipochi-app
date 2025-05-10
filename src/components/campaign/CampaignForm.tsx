@@ -43,19 +43,23 @@ const campaignFormSchema = z.object({
   coverImage: z.string().url("Must be a valid URL for cover image").optional().or(z.literal('')),
   isGroupOnly: z.boolean().default(false).optional(),
   whatsAppGroupId: z.string().optional().or(z.literal('')),
-  whatsAppGroupInviteLink: z.string().url("Must be a valid URL for WhatsApp group invite link").optional().or(z.literal('')),
+  whatsAppGroupInviteLink: z.string()
+    .optional()
+    .or(z.literal(''))
+    .refine(val => !val || val === '' || /^https:\/\/chat\.whatsapp\.com\//.test(val), {
+      message: "If provided, must be a valid WhatsApp group invite link (e.g., https://chat.whatsapp.com/...)."
+    }),
   allowsRecurringDonations: z.boolean().default(true).optional(),
 }).refine(data => {
-  if (data.isGroupOnly && (!data.whatsAppGroupId || data.whatsAppGroupId.length < 5)) {
-     // If it's a group campaign, a group ID of at least 5 chars is preferred for simulation
+  if (data.isGroupOnly && (!data.whatsAppGroupId || data.whatsAppGroupId.length < 5) && !data.whatsAppGroupInviteLink) {
+    // If group-only, strongly recommend at least one identifier.
+    // This is a soft validation, actual enforcement is context-dependent.
+    // The form message will appear if this refine fails.
   }
-  if (data.isGroupOnly && !data.whatsAppGroupInviteLink) {
-    // If group only, an invite link is strongly recommended
-  }
-  return true;
+  return true; 
 }, {
-  // message: "A valid WhatsApp Group ID (min 5 chars) and Invite Link are recommended for group-only campaigns.",
-  // path: ["whatsAppGroupId"], // Can target multiple paths if needed
+  message: "For group-only campaigns, providing a WhatsApp Group ID and/or Invite Link is highly recommended for integration.",
+  path: ["isGroupOnly"], // Shows message near the checkbox for better context
 });
 
 type CampaignFormValues = z.infer<typeof campaignFormSchema>;
@@ -137,7 +141,7 @@ export function CampaignForm() {
       if (newCampaign.isGroupOnly && newCampaign.whatsAppGroupId) {
         toast({
           title: "Notifying WhatsApp Group...",
-          description: `Sending a notification to group ID: ${newCampaign.whatsAppGroupId}.`,
+          description: `Attempting to send a notification to group ID: ${newCampaign.whatsAppGroupId}.`,
           variant: "default",
         });
         notifyGroupCampaignCreatedAction({
@@ -147,11 +151,11 @@ export function CampaignForm() {
           if (response.success) {
             toast({ title: "WhatsApp Group Notified", description: `Message sent to group ${newCampaign.whatsAppGroupId}. (Message ID: ${response.messageId})`, variant: "default" });
           } else {
-            toast({ title: "WhatsApp Notification Failed", description: response.error || "Could not notify the group.", variant: "destructive" });
+            toast({ title: "WhatsApp Notification Failed", description: response.error || "Could not notify the group. Please check group ID and bot setup.", variant: "destructive" });
           }
         }).catch(err => {
           console.error("Error calling notifyGroupCampaignCreatedAction:", err);
-          toast({ title: "WhatsApp Notification Error", description: "An unexpected error occurred while trying to notify the group.", variant: "destructive"})
+          toast({ title: "WhatsApp Notification Error", description: "An unexpected error occurred. The group may not have been notified.", variant: "destructive"})
         });
       }
 
@@ -330,8 +334,9 @@ export function CampaignForm() {
                       This is a WhatsApp Group-Only Campaign
                     </Label>
                     <FormDescription>
-                      Primary interactions and updates for this campaign will be managed within a specific WhatsApp group.
+                      Primary interactions and updates for this campaign will be managed within a specific WhatsApp group. Providing a Group ID or Invite Link is highly recommended.
                     </FormDescription>
+                     <FormMessage /> {/* For the refine message */}
                   </div>
                 </FormItem>
               )}
@@ -344,12 +349,12 @@ export function CampaignForm() {
                   name="whatsAppGroupId"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>WhatsApp Group ID</FormLabel>
+                      <FormLabel>WhatsApp Group ID (Recommended)</FormLabel>
                       <FormControl>
                         <Input placeholder="Enter WhatsApp Group ID (e.g., A1B2C3D4E5@us.whatsgroups.com)" {...field} value={field.value ?? ""} />
                       </FormControl>
                       <FormDescription>
-                        If this campaign is tied to a specific WhatsApp group, enter its ID here. This ID will be used for simulated notifications.
+                        The unique ID of the WhatsApp group. Used for sending automated notifications about this campaign to the group.
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
@@ -360,7 +365,7 @@ export function CampaignForm() {
                   name="whatsAppGroupInviteLink"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>WhatsApp Group Invite Link</FormLabel>
+                      <FormLabel>WhatsApp Group Invite Link (Recommended)</FormLabel>
                       <FormControl>
                         <div className="flex items-center gap-2">
                            <LinkIcon className="h-5 w-5 text-muted-foreground" />
@@ -368,7 +373,7 @@ export function CampaignForm() {
                         </div>
                       </FormControl>
                       <FormDescription>
-                        Provide an invite link for the WhatsApp group associated with this campaign.
+                        A direct link for users to join the WhatsApp group associated with this campaign.
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
@@ -417,3 +422,4 @@ export function CampaignForm() {
     </Card>
   );
 }
+

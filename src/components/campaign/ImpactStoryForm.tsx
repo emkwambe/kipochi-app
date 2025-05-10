@@ -47,6 +47,7 @@ const ImpactStoryFormComponent = ({ campaignId, campaignName, isGroupCampaign, w
       reader.onloadend = async () => {
         const mediaDataUri = reader.result as string;
         
+        toast({ title: "Generating Story Summary...", description: "AI is crafting a summary for your story.", variant: "default" });
         const summaryResult = await generateStorySummaryAction({
           campaignId,
           title,
@@ -63,12 +64,12 @@ const ImpactStoryFormComponent = ({ campaignId, campaignName, isGroupCampaign, w
         const addedStory = addImpactStory(campaignId, storyDataForContext);
 
         if (addedStory) {
-             toast({ title: "Impact Story Added", description: `"${addedStory.title}" has been posted.`, variant: "default" });
+             toast({ title: "Impact Story Added!", description: `"${addedStory.title}" has been successfully posted to the campaign.`, variant: "default" });
              
              if (isGroupCampaign && whatsAppGroupId) {
                 toast({
                     title: "Notifying WhatsApp Group...",
-                    description: `Sending a notification about "${addedStory.title}" to group ID: ${whatsAppGroupId}.`,
+                    description: `Attempting to send an update about "${addedStory.title}" to group: ${whatsAppGroupId}.`,
                     variant: "default",
                 });
                 notifyWhatsAppGroupAboutStoryAction({
@@ -76,16 +77,16 @@ const ImpactStoryFormComponent = ({ campaignId, campaignName, isGroupCampaign, w
                     campaignName: campaignName,
                     storyTitle: addedStory.title,
                     storySummary: addedStory.summary,
-                    mediaDataUri: addedStory.mediaDataUri, // Pass mediaDataUri for richer messages
+                    mediaDataUri: addedStory.mediaDataUri,
                 }).then(response => {
                     if (response.success) {
-                        toast({ title: "WhatsApp Group Notified", description: `Message sent to group ${whatsAppGroupId}. (Message ID: ${response.messageId})`, variant: "default" });
+                        toast({ title: "WhatsApp Group Notified", description: `An update about "${addedStory.title}" was sent to the group. (Msg ID: ${response.messageId})`, variant: "default" });
                     } else {
-                        toast({ title: "WhatsApp Notification Failed", description: response.error || "Could not notify group.", variant: "destructive" });
+                        toast({ title: "WhatsApp Notification Failed", description: response.error || "Could not notify the group. Please check group ID and bot setup.", variant: "destructive" });
                     }
                 }).catch(err => {
                     console.error("Error calling notifyWhatsAppGroupAboutStoryAction:", err);
-                    toast({ title: "WhatsApp Notification Error", description: "An unexpected error occurred while trying to notify the group.", variant: "destructive"})
+                    toast({ title: "WhatsApp Notification Error", description: "An unexpected error occurred. The group may not have been notified.", variant: "destructive"})
                 });
              }
              
@@ -95,21 +96,20 @@ const ImpactStoryFormComponent = ({ campaignId, campaignName, isGroupCampaign, w
              const fileInput = document.getElementById('impact-media-file') as HTMLInputElement;
              if(fileInput) fileInput.value = "";
         } else {
-             toast({ title: "Error Adding Story", description: "Failed to add impact story to context.", variant: "destructive" });
+             toast({ title: "Error Adding Story", description: "Failed to add impact story to the campaign page.", variant: "destructive" });
         }
+        setIsSubmitting(false); // Ensure this is called after all async operations
       };
       reader.onerror = (error) => {
         console.error("Error reading file:", error);
-        toast({ title: "File Read Error", description: "Could not process the media file.", variant: "destructive" });
+        toast({ title: "File Read Error", description: "Could not process the media file. Please try again.", variant: "destructive" });
         setIsSubmitting(false); 
       };
 
     } catch (error: any) {
       console.error("Error creating impact story:", error);
       toast({ title: "Error Creating Story", description: error.message || "Failed to create impact story. Please try again.", variant: "destructive" });
-    } finally {
-      // This needs to be inside the onloadend or onerror to ensure it runs after async operations
-      // setIsSubmitting(false); // Moved from here
+      setIsSubmitting(false); // Ensure this is called on error too
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [title, mediaFile, campaignId, campaignName, isGroupCampaign, whatsAppGroupId, onStoryAdded, toast, addImpactStory]);
@@ -118,7 +118,7 @@ const ImpactStoryFormComponent = ({ campaignId, campaignName, isGroupCampaign, w
     <Card>
       <CardHeader>
         <CardTitle>Add Impact Story</CardTitle>
-        <CardDescription>Share an update about the campaign&apos;s progress.</CardDescription>
+        <CardDescription>Share an update about the campaign&apos;s progress. An AI-generated summary will be created for the media you upload.</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -138,7 +138,7 @@ const ImpactStoryFormComponent = ({ campaignId, campaignName, isGroupCampaign, w
           {mediaFile && <p className="text-sm text-muted-foreground">Selected: {mediaFile.name}</p>}
           <Button type="submit" disabled={isSubmitting || !mediaFile} className="w-full">
             {isSubmitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ImagePlus className="mr-2 h-4 w-4" />}
-            Post Story
+            {isSubmitting ? 'Posting Story...' : 'Post Story'}
           </Button>
         </form>
       </CardContent>
@@ -147,3 +147,4 @@ const ImpactStoryFormComponent = ({ campaignId, campaignName, isGroupCampaign, w
 };
 
 export const ImpactStoryForm = React.memo(ImpactStoryFormComponent);
+

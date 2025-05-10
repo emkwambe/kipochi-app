@@ -1,5 +1,3 @@
-
-
 // src/services/whatsappBotService.ts
 'use server';
 
@@ -46,11 +44,11 @@ const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | u
 
   let foundCampaign = mockCampaigns.find(c => c.id.toLowerCase() === identifier.toLowerCase() || c.name.toLowerCase().includes(identifier.toLowerCase()));
   
-  if (!foundCampaign && mockCampaigns.length > 0 && identifier.toLowerCase() === "default") {
-    console.log(`[WHATSAPP_BOT_INFO] Campaign for identifier "${identifier}" not found, defaulting to first campaign: ${mockCampaigns[0].name}`);
+  if (!foundCampaign && mockCampaigns.length > 0 && (identifier.toLowerCase() === "default" || identifier.toLowerCase() === "general")) {
+    console.log(`[WHATSAPP_BOT_INFO] Campaign for identifier "${identifier}" not found, defaulting to first available campaign: ${mockCampaigns[0].name}`);
     foundCampaign = mockCampaigns[0]; 
   } else if (!foundCampaign) {
-    console.log(`[WHATSAPP_BOT_INFO] No campaign found for identifier "${identifier}" and not a "default" request.`);
+    console.log(`[WHATSAPP_BOT_INFO] No campaign found for identifier "${identifier}".`);
   } else {
     console.log(`[WHATSAPP_BOT_INFO] Found campaign for identifier "${identifier}": ${foundCampaign.name}`);
   }
@@ -60,10 +58,19 @@ const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | u
 
 async function handleStartCommand(senderId: string, contactName?: string) {
   console.log(`[WHATSAPP_BOT_CMD_START] Handling START command for sender: ${senderId}, Name: ${contactName || 'N/A'}`);
-  const message = `Welcome to Kipochi, ${contactName || 'friend'}! 🐘\n\nTo start a new fundraising campaign, please visit our website: [Link to Kipochi Web App - e.g., https://your-kipochi-app.com/campaigns/create]\n\nTo donate, type 'GIVE <amount> <campaign_keyword_or_id>'.\nFor example: 'GIVE 500 school' or 'GIVE 1000 maji-moto-clinic-2'.\n\nYou can also just type 'GIVE <amount>' to donate to a default campaign.`;
+  const welcomeName = contactName || 'Friend';
+  const message = `Karibu ${welcomeName} to Kipochi! 🐘 Your WhatsApp fundraising companion.\n\nHere's how you can contribute:\n➡️ To donate, type: *GIVE <amount> <campaign_keyword_or_id>*\n   (e.g., GIVE 500 school, or GIVE 1000 maji-moto-clinic)\n➡️ To donate to our general fund, type: *GIVE <amount>*\n\nTo start your own fundraising campaign, please visit our website (link coming soon!). For now, focus is on donations via WhatsApp.\n\nNeed help? Type HELP.`;
   const result = await sendWhatsAppMessage({ phoneNumber: senderId, message });
   console.log(`[WHATSAPP_BOT_CMD_START] START command response sent to ${senderId}. Success: ${result.success}, MsgID: ${result.messageId}`);
 }
+
+async function handleHelpCommand(senderId: string, contactName?: string) {
+  console.log(`[WHATSAPP_BOT_CMD_HELP] Handling HELP command for sender: ${senderId}`);
+  const helpMessage = `👋 ${contactName || 'There'}, need some help with Kipochi?\n\nHere are the main commands:\n1️⃣ *Donate to a specific campaign:*\n   Type: GIVE <amount> <campaign_id_or_keyword>\n   Example: GIVE 500 school-fees\n\n2️⃣ *Donate to the general fund:*\n   Type: GIVE <amount>\n   Example: GIVE 200\n\n3️⃣ *Get this help message again:*\n   Type: HELP\n\nRemember to replace <amount> and <campaign_id_or_keyword> with actual values. Happy giving!`;
+  const result = await sendWhatsAppMessage({ phoneNumber: senderId, message: helpMessage });
+  console.log(`[WHATSAPP_BOT_CMD_HELP] Help response sent to ${senderId}. Success: ${result.success}, MsgID: ${result.messageId}`);
+}
+
 
 async function handleGiveCommand(senderId: string, commandArgs: string, contactName?: string) {
   console.log(`[WHATSAPP_BOT_CMD_GIVE] Handling GIVE command for sender: ${senderId}, Name: ${contactName || 'N/A'}, Args: "${commandArgs}"`);
@@ -71,7 +78,7 @@ async function handleGiveCommand(senderId: string, commandArgs: string, contactN
   
   if (parts.length < 1 || parts[0] === "") {
     console.warn(`[WHATSAPP_BOT_CMD_GIVE_VALIDATION_FAIL] No amount provided by sender ${senderId}.`);
-    await sendWhatsAppMessage({ phoneNumber: senderId, message: "Please specify an amount. Example: GIVE 500 school-fees" });
+    await sendWhatsAppMessage({ phoneNumber: senderId, message: "Please specify an amount to donate. Example: GIVE 500 school-fees. Type HELP for more info." });
     return;
   }
 
@@ -80,50 +87,55 @@ async function handleGiveCommand(senderId: string, commandArgs: string, contactN
 
   if (isNaN(amount) || amount <= 0) {
     console.warn(`[WHATSAPP_BOT_CMD_GIVE_VALIDATION_FAIL] Invalid amount "${amountStr}" from sender ${senderId}.`);
-    await sendWhatsAppMessage({ phoneNumber: senderId, message: "Invalid amount. Please enter a positive number. Example: GIVE 500 school-fees" });
+    await sendWhatsAppMessage({ phoneNumber: senderId, message: `"${amountStr}" is not a valid amount. Please enter a positive number (e.g., 500, 1000). Example: GIVE 500 school-fees. Type HELP for more info.` });
     return;
   }
   console.log(`[WHATSAPP_BOT_CMD_GIVE_VALIDATION_PASS] Amount validated: ${amount} for sender ${senderId}.`);
   
-  const campaignIdentifier = parts.length > 1 ? parts.slice(1).join(' ') : "default"; // Default to "default" if no specific identifier
+  const campaignIdentifier = parts.length > 1 ? parts.slice(1).join(' ') : "default";
   console.log(`[WHATSAPP_BOT_CMD_GIVE] Attempting to find campaign with identifier: "${campaignIdentifier}"`);
 
   let targetCampaign: Campaign | undefined = await getCampaignByIdentifier(campaignIdentifier);
 
   if (!targetCampaign) {
       console.warn(`[WHATSAPP_BOT_CMD_GIVE_CAMPAIGN_NOT_FOUND] Campaign not found for identifier "${campaignIdentifier}". Sender: ${senderId}.`);
-      await sendWhatsAppMessage({ phoneNumber: senderId, message: `Sorry, I couldn't find a campaign matching "${campaignIdentifier}". Please check the keyword/ID or try 'GIVE ${amount}' to donate to our current main cause.` });
+      // Suggest generic donation if specific campaign not found
+      const defaultCampaign = await getCampaignByIdentifier("default");
+      let suggestion = "Please check the campaign keyword or ID and try again.";
+      if (defaultCampaign) {
+          suggestion = `If you'd like to donate to our current main cause ("${defaultCampaign.name}"), you can type: GIVE ${amount}`;
+      }
+      await sendWhatsAppMessage({ phoneNumber: senderId, message: `Sorry, I couldn't find a campaign matching "${campaignIdentifier}". ${suggestion} Type HELP for command examples.` });
       return;
   }
   console.log(`[WHATSAPP_BOT_CMD_GIVE_CAMPAIGN_FOUND] Target campaign: "${targetCampaign.name}" (ID: ${targetCampaign.id}) for donation of ${amount} ${targetCampaign.currency || 'KES'}.`);
   
-  await sendWhatsAppMessage({ phoneNumber: senderId, message: `Processing your donation of ${amount} ${targetCampaign.currency || 'KES'} to "${targetCampaign.name}"...` });
+  await sendWhatsAppMessage({ phoneNumber: senderId, message: `Great! Processing your donation of ${amount} ${targetCampaign.currency || 'KES'} to the "${targetCampaign.name}" campaign... ⏳` });
 
   try {
     const donationInput = {
       campaignId: targetCampaign.id,
       campaignName: targetCampaign.name,
-      donorName: contactName || `WhatsApp User ${senderId.slice(-4)}`,
+      donorName: contactName || `WhatsApp User ${senderId.slice(-4)}`, // Use contact name if available
       amount: amount,
       currency: targetCampaign.currency || 'KES',
-      paymentMethod: 'WhatsApp/M-Pesa (Simulated)', // Placeholder
-      // Recurring details would need more complex state management or keywords
+      paymentMethod: 'WhatsApp/M-Pesa (Simulated)', 
     };
     console.log("[WHATSAPP_BOT_CMD_GIVE] Calling makeDonationAction with input:", donationInput);
     const donationResult = await makeDonationAction(donationInput);
     console.log("[WHATSAPP_BOT_CMD_GIVE] makeDonationAction returned:", donationResult);
 
 
-    let replyMessage = `Thank you, ${donationResult.donorName}! 🙏\nYour donation of ${donationResult.amount} ${donationResult.currency} to "${targetCampaign.name}" has been processed.`;
+    let replyMessage = ` Asante Sana, ${donationResult.donorName}! 🙏\nYour generous donation of ${donationResult.amount} ${donationResult.currency} to "${targetCampaign.name}" has been successfully processed!`;
     replyMessage += `\nTransaction ID: ${donationResult.transactionId}`;
-    if (donationResult.recurringDetails) {
+    if (donationResult.recurringDetails) { // Assuming makeDonationAction might return this
       replyMessage += `\nThis is the first of your ${donationResult.recurringDetails.frequency} donations.`;
     }
+    replyMessage += `\n\nYour support is making a real difference. Thank you! ✨`;
 
     await sendWhatsAppMessage({ phoneNumber: senderId, message: replyMessage });
     console.log(`[WHATSAPP_BOT_CMD_GIVE_CONFIRMATION] Sent confirmation to ${senderId}. TxID: ${donationResult.transactionId}`);
 
-    // Send receipt if available
     if (donationResult.receiptImage) {
       console.log(`[WHATSAPP_BOT_CMD_GIVE_RECEIPT] Sending receipt image to ${senderId} for TxID: ${donationResult.transactionId}`);
       const receiptSentResult = await sendWhatsAppMessage({
@@ -133,12 +145,12 @@ async function handleGiveCommand(senderId: string, commandArgs: string, contactN
       });
       console.log(`[WHATSAPP_BOT_CMD_GIVE_RECEIPT] Receipt send status: Success: ${receiptSentResult.success}, MsgID: ${receiptSentResult.messageId}`);
     } else {
-      console.warn(`[WHATSAPP_BOT_CMD_GIVE_RECEIPT] No receipt image available for TxID: ${donationResult.transactionId}`);
+      console.warn(`[WHATSAPP_BOT_CMD_GIVE_RECEIPT] No receipt image available for TxID: ${donationResult.transactionId}. Will send text confirmation only.`);
     }
 
   } catch (error: any) {
     console.error('[WHATSAPP_BOT_CMD_GIVE_ERROR] Error processing GIVE command execution:', {errorMessage: error.message, errorStack: error.stack, senderId});
-    await sendWhatsAppMessage({ phoneNumber: senderId, message: `Sorry, there was an error processing your donation: ${error.message}. Please try again later or contact support.` });
+    await sendWhatsAppMessage({ phoneNumber: senderId, message: `Oh no! 😟 There was an error processing your donation: "${error.message}". Please try again in a few moments. If the problem persists, contact our support team. Type HELP for more info.` });
   }
 }
 
@@ -157,27 +169,32 @@ export async function processIncomingWhatsAppMessage(message: any, metadata: any
     console.log(`[WHATSAPP_BOT_TEXT_COMMAND] Parsed command: "${command}", Args: "${args}"`);
 
 
-    if (command === 'START' || command === 'HI' || command === 'HELLO') {
+    if (command === 'START' || command === 'HI' || command === 'HELLO' || command === 'MENU') {
       await handleStartCommand(from, contactProfileName);
-    } else if (command === 'GIVE' || command === 'DONATE') {
+    } else if (command === 'GIVE' || command === 'DONATE' || command === 'CONTRIBUTE') {
        await handleGiveCommand(from, args, contactProfileName);
-    } else {
+    } else if (command === 'HELP' || command === 'INFO') {
+       await handleHelpCommand(from, contactProfileName);
+    }
+    else {
       console.log(`[WHATSAPP_BOT_UNKNOWN_COMMAND] Received unknown text command: "${command}" from ${from}.`);
-      const helpMessage = `Hi ${contactProfileName || 'there'}! I'm the Kipochi Bot.\n\nI didn't understand "${textBody.substring(0,20)}${textBody.length > 20 ? '...' : ''}".\n\nCommon Commands:\n- Type 'START' for info on creating a campaign.\n- Type 'GIVE <amount> [campaign_id_or_keyword]' to donate (e.g., GIVE 500 school-fees).`;
+      const helpMessage = `Hi ${contactProfileName || 'there'}! I'm the Kipochi Bot 🐘.\nI'm not sure I understand "${textBody.substring(0,20)}${textBody.length > 20 ? '...' : ''}".\n\nTry one of these:\n- *GIVE <amount> [campaign_keyword]* (to donate)\n- *HELP* (for more commands)\n\nExample: GIVE 500 school`;
       const result = await sendWhatsAppMessage({ phoneNumber: from, message: helpMessage });
       console.log(`[WHATSAPP_BOT_UNKNOWN_COMMAND] Help message sent to ${from}. Success: ${result.success}, MsgID: ${result.messageId}`);
     }
   } else if (messageType === 'interactive') {
     const interactiveType = message.interactive.type;
     console.log(`[WHATSAPP_BOT_INTERACTIVE_MSG] Received interactive message. Type: "${interactiveType}" from ${from}. InteractiveData: ${JSON.stringify(message.interactive)}`);
-    // Example: if (interactiveType === 'button_reply') { const buttonId = message.interactive.button_reply.id; ... }
-    const result = await sendWhatsAppMessage({ phoneNumber: from, message: "Thanks for your interaction! Button-specific actions are being developed." });
+    // Placeholder for future interactive message handling
+    // if (interactiveType === 'button_reply') { const buttonId = message.interactive.button_reply.id; ... }
+    const result = await sendWhatsAppMessage({ phoneNumber: from, message: "Thanks for your interaction! We're still building out full support for buttons. For now, please use text commands like 'GIVE 100 campaign_name' or 'HELP'." });
     console.log(`[WHATSAPP_BOT_INTERACTIVE_MSG] Interactive response sent to ${from}. Success: ${result.success}, MsgID: ${result.messageId}`);
 
   } else {
     console.log(`[WHATSAPP_BOT_UNHANDLED_MSG_TYPE] Received unhandled message type: "${messageType}" from ${from}. FullMsg: ${JSON.stringify(message)}`);
-    const result = await sendWhatsAppMessage({ phoneNumber: from, message: "I can only understand text messages and button clicks for now. Please try typing your command." });
+    const result = await sendWhatsAppMessage({ phoneNumber: from, message: "I can best understand text commands right now (like 'GIVE 100 campaign_name' or 'HELP'). Please try typing your request." });
     console.log(`[WHATSAPP_BOT_UNHANDLED_MSG_TYPE] Fallback message sent to ${from}. Success: ${result.success}, MsgID: ${result.messageId}`);
   }
   console.log(`[WHATSAPP_BOT_PROCESS_MSG_END] Finished processing message from ${from}.`);
 }
+
