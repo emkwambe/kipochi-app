@@ -7,7 +7,7 @@ const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN;
 
 const logAuditApi = (
   action: string,
-  status: 'SUCCESS' | 'FAILURE' | 'RECEIVED',
+  status: 'SUCCESS' | 'FAILURE' | 'RECEIVED' | 'PROCESSING', // Added PROCESSING
   details?: object,
   clientIp?: string,
   webhookEventId?: string, // Optional ID for the specific webhook event if available from headers
@@ -91,6 +91,7 @@ export async function GET(request: NextRequest) {
   if (!VERIFY_TOKEN) {
     console.error("[WHATSAPP_WEBHOOK_ERROR] WHATSAPP_VERIFY_TOKEN is not set in environment variables.");
     logAuditApi('WHATSAPP_WEBHOOK_VERIFY', 'FAILURE', { reason: 'Server configuration error - token missing' }, clientIp);
+    // In a production system, this error would trigger an alert.
     return new NextResponse('Verification token not configured on server.', { status: 500 });
   }
 
@@ -214,6 +215,7 @@ export async function POST(request: NextRequest) {
                 logAuditApi('WHATSAPP_MESSAGE_PROCESSING_END', 'SUCCESS', { messageId, from: message.from, type: message.type }, clientIp, messageId);
               } catch (processingError: any) {
                  logAuditApi('WHATSAPP_MESSAGE_PROCESSING_END', 'FAILURE', { messageId, from: message.from, type: message.type, error: processingError.message, stack: processingError.stack }, clientIp, messageId);
+                 // In a production system, repeated processing errors might trigger an alert.
                  // Continue processing other messages in the batch
               }
             }
@@ -228,6 +230,7 @@ export async function POST(request: NextRequest) {
     }
   } catch (error: any) {
     logAuditApi('WHATSAPP_WEBHOOK_POST_ERROR', 'FAILURE', { error: error.message, requestBody: requestBodyText.substring(0, 500) + (requestBodyText.length > 500 ? "..." : ""), stack: error.stack }, clientIp, webhookEventId);
+    // In a production system, this error would trigger an alert via a monitoring system.
     return new NextResponse('Internal Server Error', { status: 500 });
   }
 }

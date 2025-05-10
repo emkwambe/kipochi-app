@@ -33,6 +33,9 @@ jobs:
 
       - name: Run type checks
         run: npm run typecheck # Assumes you have a typecheck script
+      
+      - name: Run security audit
+        run: npm run audit:security
 
       - name: Run unit tests
         run: npm run test:unit # Assumes you have a unit test script
@@ -72,6 +75,13 @@ jobs:
           # AWS_ACCESS_KEY_ID: ${{ secrets.STAGING_AWS_ACCESS_KEY_ID }}
           # AWS_SECRET_ACCESS_KEY: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
           # STAGING_ENV_VARIABLES: ${{ secrets.STAGING_ENV_VARIABLES }}
+      
+      - name: Post-deployment checks (Staging)
+        run: |
+          echo "Running post-deployment health checks for staging..."
+          # Add commands to verify deployment, check essential endpoints
+          # echo "Verifying application availability and core functionality..."
+          # echo "Initiating monitoring checks..."
 
   # Placeholder for deploying to production environment
   deploy_production:
@@ -97,8 +107,18 @@ jobs:
           # AWS_SECRET_ACCESS_KEY: ${{ secrets.PROD_AWS_SECRET_ACCESS_KEY }}
           # PROD_ENV_VARIABLES: ${{ secrets.PROD_ENV_VARIABLES }}
 
+      - name: Post-deployment checks (Production)
+        run: |
+          echo "Running post-deployment health checks for production..."
+          # Add commands to verify deployment, check essential endpoints
+          # echo "Verifying application availability and core functionality on production..."
+          # echo "Ensuring monitoring systems are active and receiving data..."
+
+
 # Note: This is a conceptual placeholder. A real CI/CD pipeline would be more complex,
 # involving secrets management, artifact storage, environment-specific configurations,
 # automated testing against deployed environments, and potentially manual approval gates.
 # You would replace the "Simulate Deployment" steps with actual deployment commands
 # tailored to your hosting provider and infrastructure (e.g., AWS, GCP, Vercel, Netlify).
+# The "Post-deployment checks" are also conceptual and would involve actual health checks
+# and integration with your monitoring/alerting systems.

@@ -23,11 +23,12 @@ import {
   requestPasswordReset as requestPasswordResetService,
   resetPassword as resetPasswordService,
   PlainTextPassword,
-  findUserById as findUserByIdService // Added for notification service
+  findUserById as findUserByIdService,
+  getAllUsers as getAllUsersService // Added for admin panel
 } from "@/services/userService";
 import { hashPassword, verifyPassword, generateToken } from "@/services/authService";
 import { setMockSession, clearMockSession, getCurrentUserWithRole, getCurrentUser } from "@/lib/auth";
-import { sendDonationReceiptNotification, sendNewCampaignNotification, sendCampaignUpdateNotification } from "@/services/notificationService"; // Added NotificationService calls
+import { sendDonationReceiptNotification, sendNewCampaignNotification, sendCampaignUpdateNotification, sendReminderNotification, RecipientContactDetails } from "@/services/notificationService"; 
 
 import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus, CampaignStatus, Role, User, UserProfile } from "./types";
 import { parseISO, isFuture, isPast } from 'date-fns';
@@ -138,7 +139,7 @@ const NotifyWhatsAppGroupActionInputSchema = z.object({
   mediaDataUri: z.string().startsWith("data:", "Media must be a valid data URI.").optional(),
   customMessage: z.string().optional(), 
 });
-type NotifyWhatsAppGroupActionInput = z.infer<typeof NotifyWhatsAppGroupActionInputSchema>;
+type NotifyWhatsAppGroupActionInput = z.infer<typeof NotifyWhatsAppGroupActionSchema>;
 
 const ReconciliationActionInputSchema = z.object({
   campaignId: z.string().min(1, "Campaign ID is required."),
@@ -185,7 +186,8 @@ export async function registerUserAction(
     logAudit(userProfile.id, userProfile.role, 'REGISTER_USER', 'SUCCESS', 'user', userProfile.id, { email: userProfile.email });
     return { success: true, user: userProfile };
   } catch (error: any) {
-    logAudit(null, 'anonymous', 'REGISTER_USER', 'FAILURE', 'user', undefined, { email: data.email, reason: 'Server error', error: error.message });
+    logAudit(null, 'anonymous', 'REGISTER_USER', 'FAILURE', 'user', undefined, { email: data.email, reason: 'Server error', error: error.message, stack: error.stack });
+    // In a production system, this error might trigger an alert.
     return { success: false, error: error.message || "Failed to register user." };
   }
 }
@@ -224,7 +226,8 @@ export async function loginUserAction(
     logAudit(user.id, user.role, 'LOGIN_USER', 'SUCCESS', 'user_session', user.id);
     return { success: true, user: userProfile, token };
   } catch (error: any) {
-    logAudit(null, 'anonymous', 'LOGIN_USER', 'FAILURE', 'user_session', undefined, { email: data.email, reason: 'Server error', error: error.message });
+    logAudit(null, 'anonymous', 'LOGIN_USER', 'FAILURE', 'user_session', undefined, { email: data.email, reason: 'Server error', error: error.message, stack: error.stack });
+    // In a production system, this error might trigger an alert.
     return { success: false, error: error.message || "Failed to login." };
   }
 }
@@ -254,7 +257,8 @@ export async function requestPasswordResetAction(
             return { success: true, message: "If an account with this email exists, a password reset link has been sent." };
         }
     } catch (error: any) {
-        logAudit(null, 'anonymous', 'REQUEST_PASSWORD_RESET', 'FAILURE', 'password_reset', undefined, { email, reason: 'Server error', error: error.message });
+        logAudit(null, 'anonymous', 'REQUEST_PASSWORD_RESET', 'FAILURE', 'password_reset', undefined, { email, reason: 'Server error', error: error.message, stack: error.stack });
+        // In a production system, this error might trigger an alert.
         return { success: false, error: "An error occurred. Please try again." };
     }
 }
@@ -281,7 +285,8 @@ export async function resetPasswordAction(
             return { success: false, error: "Invalid or expired reset token." };
         }
     } catch (error: any) {
-        logAudit(null, 'anonymous', 'RESET_PASSWORD', 'FAILURE', 'password_reset', undefined, { reason: 'Server error', error: error.message });
+        logAudit(null, 'anonymous', 'RESET_PASSWORD', 'FAILURE', 'password_reset', undefined, { reason: 'Server error', error: error.message, stack: error.stack });
+        // In a production system, this error might trigger an alert.
         return { success: false, error: "An error occurred while resetting your password." };
     }
 }
@@ -319,7 +324,8 @@ export async function createCampaignAction(
     return newCampaign;
 
   } catch (error: any) {
-    logAudit(user.id, role, 'CREATE_CAMPAIGN', 'FAILURE', 'campaign', undefined, { reason: 'Server error', error: error.message });
+    logAudit(user.id, role, 'CREATE_CAMPAIGN', 'FAILURE', 'campaign', undefined, { reason: 'Server error', error: error.message, stack: error.stack });
+    // In a production system, this error might trigger an alert.
     throw new Error(error.message || "Server error: Failed to create campaign. Please try again.");
   }
 }
@@ -354,7 +360,8 @@ export async function updateCampaignAction(
         // await sendCampaignUpdateNotification(updatedCampaign, { title: "Campaign Details Updated", summary: "Details for this campaign have been modified." }, { whatsappGroupId: updatedCampaign.whatsAppGroupId });
         return { success: true, campaign: updatedCampaign };
     } catch (error: any) {
-        logAudit(user.id, role, 'UPDATE_CAMPAIGN', 'FAILURE', 'campaign', campaignId, { reason: 'Server error', error: error.message });
+        logAudit(user.id, role, 'UPDATE_CAMPAIGN', 'FAILURE', 'campaign', campaignId, { reason: 'Server error', error: error.message, stack: error.stack });
+        // In a production system, this error might trigger an alert.
         return { success: false, error: error.message || "Failed to update campaign." };
     }
 }
@@ -384,7 +391,8 @@ export async function deleteCampaignAction(
             return { success: false, error: "Campaign not found or delete failed." };
         }
     } catch (error: any) {
-        logAudit(user.id, role, 'DELETE_CAMPAIGN', 'FAILURE', 'campaign', campaignId, { reason: 'Server error', error: error.message });
+        logAudit(user.id, role, 'DELETE_CAMPAIGN', 'FAILURE', 'campaign', campaignId, { reason: 'Server error', error: error.message, stack: error.stack });
+        // In a production system, this error might trigger an alert.
         return { success: false, error: error.message || "Failed to delete campaign." };
     }
 }
@@ -419,6 +427,7 @@ export async function makeDonationAction(
 
     if (!response.ok || !result.success || !result.donation) {
       logAudit(currentUser?.id || rawInput.donorId || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'donation_api_call', result.donation?.transactionId, { campaignId: input.campaignId, reason: 'API call failed or no donation object returned', error: result.error, details: result.details });
+      // In a production system, this error might trigger an alert.
       throw new Error(result.error || `Failed to initiate payment via API. Status: ${response.status}`);
     }
     
@@ -441,7 +450,8 @@ export async function makeDonationAction(
     return savedDonation;
 
   } catch (error: any) {
-    logAudit(currentUser?.id || rawInput.donorId || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'donation_api_call', undefined, { campaignId: input.campaignId, reason: 'Fetch error or unexpected API response', error: error.message });
+    logAudit(currentUser?.id || rawInput.donorId || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'donation_api_call', undefined, { campaignId: input.campaignId, reason: 'Fetch error or unexpected API response', error: error.message, stack: error.stack });
+    // In a production system, this error might trigger an alert.
     throw new Error(`Failed to process donation: ${error.message || 'An unexpected error occurred.'}`);
   }
 }
@@ -451,18 +461,21 @@ export async function makeDonationAction(
 interface GenerateStorySummaryOutput extends Omit<ImpactStory, 'id' | 'date' | 'campaignId' > {}
 
 export async function generateStorySummaryAction(
-  rawInput: GenerateStorySummaryActionInput
+  input: GenerateStorySummaryActionInput
 ): Promise<GenerateStorySummaryOutput> {
   const { user, role } = await getCurrentUserWithRole();
-  logAudit(user?.id || null, role, 'GENERATE_STORY_SUMMARY_ATTEMPT', 'INITIATED', 'impact_story', undefined, { campaignId: rawInput.campaignId, title: rawInput.title });
+  logAudit(user?.id || null, role, 'GENERATE_STORY_SUMMARY_ATTEMPT', 'INITIATED', 'impact_story', undefined, { campaignId: input.campaignId, title: input.title });
 
-  const validationResult = GenerateStorySummaryActionInputSchema.safeParse(rawInput);
+  const validationResult = GenerateStorySummaryActionInputSchema.safeParse(input);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    logAudit(user?.id || null, role, 'GENERATE_STORY_SUMMARY', 'FAILURE', 'impact_story', undefined, { campaignId: rawInput.campaignId, reason: 'Validation failed', errors: errorDetails });
+    logAudit(user?.id || null, role, 'GENERATE_STORY_SUMMARY', 'FAILURE', 'impact_story', undefined, { campaignId: input.campaignId, reason: 'Validation failed', errors: errorDetails });
     throw new Error(`Invalid story data. Errors: ${JSON.stringify(errorDetails)}`);
   }
-  const input = validationResult.data;
+  // No direct 'use server' needed here as it's already in a 'use server' file.
+  console.log("Server Action: Generating story summary for campaign", input.campaignId);
+  
+  let summary = "Impact story summary generated by AI."; // Default
 
   const campaign = await getCampaignByIdService(input.campaignId);
   if (!campaign) {
@@ -474,7 +487,6 @@ export async function generateStorySummaryAction(
     throw new Error("Unauthorized: You cannot add stories to this campaign.");
   }
   
-  let summary = "Impact story summary generated by AI."; 
   try {
     const flowInput = { mediaDataUri: input.mediaDataUri };
     const summaryOutput = await generateImpactStorySummary(flowInput);
@@ -482,7 +494,8 @@ export async function generateStorySummaryAction(
       summary = summaryOutput.summary;
     }
   } catch (aiError: any) {
-    console.error("[GENERATE_STORY_SUMMARY_ACTION_ERROR] Error generating AI story summary:", { errorMessage: aiError.message, campaignId: input.campaignId });
+    console.error("[GENERATE_STORY_SUMMARY_ACTION_ERROR] Error generating AI story summary:", { errorMessage: aiError.message, campaignId: input.campaignId, stack: aiError.stack });
+     // In a production system, this error might trigger an alert.
   }
 
   const storyDataForService: Omit<ImpactStory, 'id' | 'date' | 'campaignId'> = {
@@ -539,7 +552,8 @@ export async function updateUserRoleAction(
             return { success: false, error: "User not found or role update failed." };
         }
     } catch (error: any) {
-        logAudit(adminUser.id, adminRole, 'UPDATE_USER_ROLE', 'FAILURE', 'user_role', userIdToUpdate, { reason: 'Server error', error: error.message });
+        logAudit(adminUser.id, adminRole, 'UPDATE_USER_ROLE', 'FAILURE', 'user_role', userIdToUpdate, { reason: 'Server error', error: error.message, stack: error.stack });
+        // In a production system, this error might trigger an alert.
         return { success: false, error: error.message || "Failed to update user role." };
     }
 }
@@ -663,7 +677,8 @@ export async function runReconciliationAction(
     return {report, updatedDonationStatuses};
 
   } catch (error: any) {
-    logAudit(user.id, role, 'RUN_RECONCILIATION', 'FAILURE', 'reconciliation', input.campaignId, { reason: 'Server error', error: error.message });
+    logAudit(user.id, role, 'RUN_RECONCILIATION', 'FAILURE', 'reconciliation', input.campaignId, { reason: 'Server error', error: error.message, stack: error.stack });
+    // In a production system, this error would trigger an alert.
     throw new Error(`Server error: Reconciliation failed. ${error.message}`);
   }
 }
@@ -717,7 +732,29 @@ export async function triggerReminderAction(
         logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'SUCCESS', reminderType, relatedCampaignId, { recipientUserId: targetUserId });
         return { success: true };
     } catch (error: any) {
-        logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'FAILURE', reminderType, relatedCampaignId, { recipientUserId: targetUserId, error: error.message });
+        logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'FAILURE', reminderType, relatedCampaignId, { recipientUserId: targetUserId, error: error.message, stack: error.stack });
+        // In a production system, this error would trigger an alert.
         return { success: false, error: error.message };
     }
+}
+
+// Action to fetch all users (for admin panel)
+export async function getAllUsersAction(): Promise<UserProfile[]> {
+  const { user, role } = await getCurrentUserWithRole();
+  logAudit(user?.id || null, role, 'GET_ALL_USERS_ATTEMPT', 'INITIATED', 'user_management');
+
+  if (!user || role !== 'admin') {
+    logAudit(user?.id || null, role, 'GET_ALL_USERS', 'FAILURE', 'user_management', undefined, { reason: 'Unauthorized' });
+    throw new Error("Unauthorized: Only admins can view all users.");
+  }
+
+  try {
+    const users = await getAllUsersService();
+    logAudit(user.id, role, 'GET_ALL_USERS', 'SUCCESS', 'user_management', undefined, { count: users.length });
+    return users;
+  } catch (error: any) {
+    logAudit(user.id, role, 'GET_ALL_USERS', 'FAILURE', 'user_management', undefined, { reason: 'Server error', error: error.message, stack: error.stack });
+    // In a production system, this error would trigger an alert.
+    throw new Error("Failed to fetch users.");
+  }
 }

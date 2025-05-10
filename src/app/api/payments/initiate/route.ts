@@ -108,6 +108,7 @@ export async function POST(request: NextRequest) {
     rawInput = await request.json();
   } catch (error) {
     logAuditApi(user?.id || null, role, 'INITIATE_PAYMENT', 'FAILURE', 'payment_initiation', undefined, { reason: 'Invalid JSON body'});
+    // In a production system, this error might trigger an alert via a monitoring system.
     return NextResponse.json({ success: false, error: 'Invalid JSON body' }, { status: 400 });
   }
 
@@ -115,6 +116,7 @@ export async function POST(request: NextRequest) {
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
     logAuditApi(user?.id || null, role, 'INITIATE_PAYMENT', 'FAILURE', 'payment_initiation', undefined, { reason: 'Validation failed', errors: errorDetails });
+    // In a production system, persistent validation failures might trigger an alert.
     return NextResponse.json({ success: false, error: 'Invalid payment data.', details: errorDetails }, { status: 400 });
   }
   const input = validationResult.data;
@@ -140,6 +142,8 @@ export async function POST(request: NextRequest) {
 
     if (!paymentResult.transactionId && donationStatus !== 'failed') {
       logAuditApi(user?.id || null, role, 'INITIATE_PAYMENT', 'FAILURE', 'payment_initiation', input.campaignId, { reason: 'Payment processing failed to return a transaction ID', paymentError: paymentResult.error });
+      // This is a critical error if payment was supposedly successful but no TX ID.
+      // In a production system, this error would trigger an immediate alert.
       return NextResponse.json({ success: false, error: paymentResult.error || 'Payment processing failed to return a transaction ID.' }, { status: 500 });
     }
 
@@ -160,6 +164,7 @@ export async function POST(request: NextRequest) {
         }
       } catch (receiptError: any) {
         console.error("[API_INITIATE_PAYMENT_ERROR] Error generating AI receipt:", { errorMessage: receiptError.message, transactionId: paymentResult.transactionId });
+        // Log this error. Non-critical for payment processing, but should be monitored.
       }
     }
 
@@ -188,6 +193,7 @@ export async function POST(request: NextRequest) {
     const savedDonation = await addDonationToCampaignService(input.campaignId, donationDataForService);
     if (!savedDonation) {
       logAuditApi(user?.id || null, role, 'INITIATE_PAYMENT_DB_SAVE', 'FAILURE', 'donation', undefined, { campaignId: input.campaignId, reason: 'Failed to save donation via service' });
+      // Critical error: Payment processed but donation not saved. Needs immediate alerting.
       return NextResponse.json({ success: false, error: 'Failed to save donation details.' }, { status: 500 });
     }
 
@@ -232,6 +238,7 @@ export async function POST(request: NextRequest) {
           await sendWhatsAppMessage({ phoneNumber: targetCampaign.whatsAppGroupId, message: updateMessage });
         } catch (notificationError: any) {
           console.error(`[API_INITIATE_PAYMENT_ERROR] Failed to send WhatsApp donation update to group ${targetCampaign.whatsAppGroupId}:`, notificationError.message);
+          // Log this error, potentially alert if WhatsApp notifications are critical.
         }
       }
       // Goal reached notification
@@ -260,7 +267,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, donation: savedDonation, paymentResult }, { status: 201 });
 
   } catch (error: any) {
-    logAuditApi(user?.id || null, role, 'INITIATE_PAYMENT', 'FAILURE', 'payment_initiation', input.campaignId, { reason: 'Server error', error: error.message });
+    logAuditApi(user?.id || null, role, 'INITIATE_PAYMENT', 'FAILURE', 'payment_initiation', input.campaignId, { reason: 'Server error', error: error.message, stack: error.stack });
+    // In a production system, this error would trigger an alert via a monitoring system.
     
     // Publish PaymentFailed event
     const paymentFailedEvent = {

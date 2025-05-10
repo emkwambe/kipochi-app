@@ -194,7 +194,7 @@ export async function GET(request: NextRequest) {
 
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    logAuditApi(user.id, role, 'GENERATE_REPORT', 'FAILURE', { reason: 'Validation failed', errors: errorDetails });
+    logAudit(user.id, role, 'GENERATE_REPORT', 'FAILURE', { reason: 'Validation failed', errors: errorDetails });
     return NextResponse.json({ success: false, error: 'Invalid query parameters.', details: errorDetails }, { status: 400 });
   }
   const { format: reportFormat, reportType, campaignId, startDate, endDate } = validationResult.data;
@@ -205,12 +205,12 @@ export async function GET(request: NextRequest) {
       const campaign = await getCampaignByIdService(campaignId);
       if (campaign) {
         if (role === 'organizer' && campaign.creatorId !== user.id) {
-          logAuditApi(user.id, role, 'GENERATE_REPORT', 'FAILURE', { reportType, campaignId, reason: 'Organizer access denied to this campaign' });
+          logAudit(user.id, role, 'GENERATE_REPORT', 'FAILURE', { reportType, campaignId, reason: 'Organizer access denied to this campaign' });
           return NextResponse.json({ success: false, error: 'Access denied to this campaign report.' }, { status: 403 });
         }
         campaignsToProcess = [campaign];
       } else {
-        logAuditApi(user.id, role, 'GENERATE_REPORT', 'FAILURE', { reportType, campaignId, reason: 'Campaign not found' });
+        logAudit(user.id, role, 'GENERATE_REPORT', 'FAILURE', { reportType, campaignId, reason: 'Campaign not found' });
         return NextResponse.json({ success: false, error: 'Campaign not found.' }, { status: 404 });
       }
     } else {
@@ -246,11 +246,11 @@ export async function GET(request: NextRequest) {
         csvContent = campaignsSummaryToCsv(campaignsToProcess);
          filename = `kipochi_campaigns_summary_${new Date().toISOString().split('T')[0]}.csv`;
       } else {
-        logAuditApi(user.id, role, 'GENERATE_REPORT_CSV', 'FAILURE', { reportType, reason: 'Invalid report type for CSV' });
+        logAudit(user.id, role, 'GENERATE_REPORT_CSV', 'FAILURE', { reportType, reason: 'Invalid report type for CSV' });
         return NextResponse.json({ success: false, error: 'Invalid report type for CSV.' }, { status: 400 });
       }
 
-      logAuditApi(user.id, role, 'GENERATE_REPORT_CSV', 'SUCCESS', { reportType, campaignId });
+      logAudit(user.id, role, 'GENERATE_REPORT_CSV', 'SUCCESS', { reportType, campaignId });
       return new NextResponse(csvContent, {
         status: 200,
         headers: {
@@ -268,12 +268,12 @@ export async function GET(request: NextRequest) {
       } else if (reportType === 'campaigns_summary') {
         pdfData = { reportTitle: "Campaigns Summary Report", data: campaignsToProcess };
       } else {
-        logAuditApi(user.id, role, 'GENERATE_REPORT_PDF', 'FAILURE', { reportType, reason: 'Invalid report type for PDF' });
+        logAudit(user.id, role, 'GENERATE_REPORT_PDF', 'FAILURE', { reportType, reason: 'Invalid report type for PDF' });
         return NextResponse.json({ success: false, error: 'Invalid report type for PDF.' }, { status: 400 });
       }
 
       console.log(`[REPORT_SERVICE_INFO] PDF Generation Simulated for ${reportType}. Data:`, JSON.stringify(pdfData, null, 2).substring(0, 500) + "...");
-      logAuditApi(user.id, role, 'GENERATE_REPORT_PDF', 'SUCCESS', { reportType, campaignId, note: 'PDF generation simulated' });
+      logAudit(user.id, role, 'GENERATE_REPORT_PDF', 'SUCCESS', { reportType, campaignId, note: 'PDF generation simulated' });
       return NextResponse.json({
         success: true,
         message: 'PDF generation is simulated. Report data logged to server console.',
@@ -286,7 +286,8 @@ export async function GET(request: NextRequest) {
     }
 
   } catch (error: any) {
-    logAuditApi(user.id, role, 'GENERATE_REPORT', 'FAILURE', { reportType, campaignId, reason: 'Server error', error: error.message });
+    logAuditApi(user.id, role, 'GENERATE_REPORT', 'FAILURE', { reportType, campaignId, reason: 'Server error', error: error.message, stack: error.stack });
+    // In a production system, this error would trigger an alert via a monitoring system.
     return NextResponse.json({ success: false, error: `Server error: ${error.message}` }, { status: 500 });
   }
 }
