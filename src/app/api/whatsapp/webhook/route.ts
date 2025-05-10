@@ -1,4 +1,3 @@
-
 // src/app/api/whatsapp/webhook/route.ts
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
@@ -29,8 +28,48 @@ const logAuditApi = (
 
 
 /**
- * Handles GET requests for WhatsApp webhook verification.
- * @see https://developers.facebook.com/docs/graph-api/webhooks/getting-started#verification-requests
+ * @openapi
+ * /api/whatsapp/webhook:
+ *   get:
+ *     summary: Verify WhatsApp Webhook.
+ *     description: Handles the webhook verification request from Meta (Facebook) for WhatsApp.
+ *     tags:
+ *       - WhatsApp
+ *     parameters:
+ *       - name: hub.mode
+ *         in: query
+ *         required: true
+ *         schema:
+ *           type: string
+ *           enum: [subscribe]
+ *         description: The mode of the subscription. Must be "subscribe".
+ *       - name: hub.verify_token
+ *         in: query
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The verification token set in the App Dashboard.
+ *       - name: hub.challenge
+ *         in: query
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: A random string to be echoed back.
+ *     responses:
+ *       '200':
+ *         description: Webhook verified successfully.
+ *         content:
+ *           text/plain:
+ *             schema:
+ *               type: string
+ *               description: The `hub.challenge` value.
+ *       '403':
+ *         description: Forbidden. Verification failed (e.g., incorrect token).
+ *         content:
+ *           text/plain:
+ *             schema:
+ *               type: string
+ *               example: Forbidden
  */
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
@@ -52,8 +91,80 @@ export async function GET(request: NextRequest) {
 }
 
 /**
- * Handles POST requests with incoming WhatsApp messages.
- * @see https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks/payload-examples#text-messages
+ * @openapi
+ * /api/whatsapp/webhook:
+ *   post:
+ *     summary: Receive WhatsApp Messages & Events.
+ *     description: Receives notifications from WhatsApp when new messages are sent to the business number or other events occur.
+ *     tags:
+ *       - WhatsApp
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/WebhookEvent' # Example schema for WhatsApp event
+ *           examples:
+ *             textMessage:
+ *               summary: Example of a text message payload
+ *               value:
+ *                 object: "whatsapp_business_account"
+ *                 entry: [{
+ *                   id: "WHATSAPP_BUSINESS_ACCOUNT_ID",
+ *                   changes: [{
+ *                     value: {
+ *                       messaging_product: "whatsapp",
+ *                       metadata: { display_phone_number: "YOUR_BUSINESS_PHONE_NUMBER", phone_number_id: "YOUR_PHONE_NUMBER_ID" },
+ *                       contacts: [{ profile: { name: "SENDER_NAME" }, wa_id: "SENDER_WHATSAPP_ID" }],
+ *                       messages: [{
+ *                         from: "SENDER_WHATSAPP_ID", id: "MESSAGE_ID", timestamp: "MESSAGE_TIMESTAMP",
+ *                         text: { body: "MESSAGE_CONTENT" }, type: "text"
+ *                       }]
+ *                     },
+ *                     field: "messages"
+ *                   }]
+ *                 }]
+ *             interactiveMessage:
+ *               summary: Example of an interactive (button reply) message payload
+ *               value:
+ *                 object: "whatsapp_business_account"
+ *                 entry: [{
+ *                   id: "WHATSAPP_BUSINESS_ACCOUNT_ID",
+ *                   changes: [{
+ *                     value: {
+ *                       messaging_product: "whatsapp",
+ *                       metadata: { display_phone_number: "YOUR_BUSINESS_PHONE_NUMBER", phone_number_id: "YOUR_PHONE_NUMBER_ID" },
+ *                       contacts: [{ profile: { name: "SENDER_NAME" }, wa_id: "SENDER_WHATSAPP_ID" }],
+ *                       messages: [{
+ *                         from: "SENDER_WHATSAPP_ID", id: "MESSAGE_ID", timestamp: "MESSAGE_TIMESTAMP", type: "interactive",
+ *                         interactive: { type: "button_reply", button_reply: { id: "BUTTON_PAYLOAD_ID", title: "BUTTON_TITLE" } }
+ *                       }]
+ *                     },
+ *                     field: "messages"
+ *                   }]
+ *                 }]
+ *     responses:
+ *       '200':
+ *         description: Event received and acknowledged.
+ *         content:
+ *           text/plain:
+ *             schema:
+ *               type: string
+ *               example: EVENT_RECEIVED
+ *       '404':
+ *         description: Not a WhatsApp event (e.g., invalid object type).
+ *         content:
+ *           text/plain:
+ *             schema:
+ *               type: string
+ *               example: Not a WhatsApp event
+ *       '500':
+ *         description: Internal server error during event processing.
+ *         content:
+ *           text/plain:
+ *             schema:
+ *               type: string
+ *               example: Internal Server Error
  */
 export async function POST(request: NextRequest) {
   const clientIp = request.ip || request.headers.get('x-forwarded-for') || 'N/A';
@@ -106,4 +217,3 @@ export async function POST(request: NextRequest) {
     return new NextResponse('Internal Server Error', { status: 500 });
   }
 }
-

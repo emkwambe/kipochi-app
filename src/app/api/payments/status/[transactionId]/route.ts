@@ -27,6 +27,53 @@ const logAuditApi = (
   console.info(`[AUDIT_TRAIL_API] ${JSON.stringify(logEntry)}`);
 };
 
+/**
+ * @openapi
+ * /api/payments/status/{transactionId}:
+ *   get:
+ *     summary: Get the status of a specific payment transaction.
+ *     description: Retrieves details for a given transaction ID, including its status, amount, and payment method.
+ *     tags:
+ *       - Payments
+ *     parameters:
+ *       - name: transactionId
+ *         in: path
+ *         required: true
+ *         description: The ID of the transaction to query (can be Kipochi's donation ID or the gateway's transaction ID).
+ *         schema:
+ *           type: string
+ *     responses:
+ *       '200':
+ *         description: Transaction found and status returned.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/PaymentStatusResponse'
+ *       '400':
+ *         description: Transaction ID is required.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '403':
+ *         description: Unauthorized to view this transaction status (if sensitive and user-tied).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '404':
+ *         description: Transaction not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '500':
+ *         description: Server error.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 export async function GET(
   request: NextRequest,
   { params }: { params: { transactionId: string } }

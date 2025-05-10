@@ -18,7 +18,11 @@ For local development, placeholder values can be set in a `.env.local` file (whi
 
 ## API Documentation
 
-API documentation for this project can be found in the `docs/api` directory.
+API documentation for this project can be accessed via the interactive Swagger UI:
 
-- [WhatsApp Webhook API](./docs/api/whatsapp-webhook.md)
-- [Report Generation API](./docs/api/reports.md)
+- **[Kipochi API Documentation (Swagger UI)](/api-docs)**
+
+The API specification is available in OpenAPI 3.0 format at `/api/openapi.json`.
+
+(Previous Markdown documentation in `docs/api/` is now superseded by the Swagger UI.)
+```

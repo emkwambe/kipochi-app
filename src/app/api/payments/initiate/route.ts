@@ -53,7 +53,52 @@ const InitiatePaymentSchema = z.object({
 });
 type InitiatePaymentInput = z.infer<typeof InitiatePaymentSchema>;
 
-
+/**
+ * @openapi
+ * /api/payments/initiate:
+ *   post:
+ *     summary: Initiate a new payment for a campaign.
+ *     description: Processes a payment request, interacts with the payment gateway, records the donation, and sends notifications.
+ *     tags:
+ *       - Payments
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/InitiatePaymentInput'
+ *     responses:
+ *       '201':
+ *         description: Payment successfully initiated and donation recorded.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/InitiatePaymentResponse'
+ *       '400':
+ *         description: Invalid request body or payment data.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '401':
+ *         description: Unauthorized (though this endpoint might be public or semi-public depending on auth strategy for donations).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '404':
+ *         description: Campaign not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '500':
+ *         description: Server error during payment processing or donation recording.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 export async function POST(request: NextRequest) {
   const { user, role } = await getCurrentUserWithRole();
   logAuditApi(user?.id || null, role, 'INITIATE_PAYMENT_ATTEMPT', 'INITIATED', 'payment_initiation');

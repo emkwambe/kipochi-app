@@ -92,6 +92,94 @@ function campaignsSummaryToCsv(campaigns: Campaign[]): string {
   return [headers.join(','), ...rows].join('\n');
 }
 
+/**
+ * @openapi
+ * /api/reports/generate:
+ *   get:
+ *     summary: Generate reports for donations or campaign summaries.
+ *     description: Creates reports in CSV or PDF format. Admins can access all data, organizers access their own campaigns. PDF generation is currently simulated.
+ *     tags:
+ *       - Reports
+ *     parameters:
+ *       - name: format
+ *         in: query
+ *         required: true
+ *         description: The desired format of the report.
+ *         schema:
+ *           type: string
+ *           enum: [csv, pdf]
+ *       - name: reportType
+ *         in: query
+ *         required: true
+ *         description: The type of report to generate.
+ *         schema:
+ *           type: string
+ *           enum: [donations, campaigns_summary]
+ *       - name: campaignId
+ *         in: query
+ *         required: false
+ *         description: The ID of a specific campaign to report on. If omitted, reports on all accessible campaigns.
+ *         schema:
+ *           type: string
+ *       - name: startDate
+ *         in: query
+ *         required: false
+ *         description: The start date for filtering data (YYYY-MM-DD).
+ *         schema:
+ *           type: string
+ *           format: date
+ *       - name: endDate
+ *         in: query
+ *         required: false
+ *         description: The end date for filtering data (YYYY-MM-DD).
+ *         schema:
+ *           type: string
+ *           format: date
+ *     responses:
+ *       '200':
+ *         description: Report generated successfully. Content-Type varies by format.
+ *         content:
+ *           text/csv:
+ *             schema:
+ *               type: string
+ *               description: CSV content for the requested report.
+ *             example: |-
+ *               Donation ID,Campaign ID,Campaign Name,Donor Name,...
+ *               don-xyz,camp-123,School Drive,John Doe,...
+ *           application/json: # Used for PDF simulation response
+ *             schema:
+ *               $ref: '#/components/schemas/ReportGenerationPDFSimulatedResponse'
+ *       '400':
+ *         description: Invalid query parameters.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '401':
+ *         description: Unauthorized. User not logged in.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '403':
+ *         description: Forbidden. User does not have permission.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '404':
+ *         description: Campaign not found (if campaignId provided).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ *       '500':
+ *         description: Server error during report generation.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
+ */
 export async function GET(request: NextRequest) {
   const { user, role } = await getCurrentUserWithRole();
   logAuditApi(user?.id || null, role, 'GENERATE_REPORT_ATTEMPT', 'INITIATED');
