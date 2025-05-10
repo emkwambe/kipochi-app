@@ -6,7 +6,7 @@ import { parseISO, isFuture, isPast } from 'date-fns';
 import { sendKafkaMessage, KAFKA_TOPIC_CAMPAIGN_EVENTS, publishRabbitMQMessage, RABBITMQ_EXCHANGE_MAIN, RABBITMQ_ROUTING_KEY_CAMPAIGN_CREATED } from '@/lib/messageBroker';
 
 // SENSITIVE: In-memory store for campaigns. Replace with a database in production.
-export let campaignsStore: Campaign[] = [];
+let campaignsStore: Campaign[] = [];
 
 // Initialize with some mock data (simplified from RootLayout for backend service)
 const initializeMockCampaigns = () => {

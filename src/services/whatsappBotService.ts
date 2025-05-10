@@ -1,4 +1,3 @@
-
 // src/services/whatsappBotService.ts
 'use server';
 
@@ -8,14 +7,14 @@ import { makeDonationAction } from '@/lib/actions';
 import type { Campaign, Donation, UserProfile } from '@/lib/types'; 
 import { sendDonationReceiptNotification } from './notificationService'; 
 import { findUserById as findUserByIdService, findUserByPhoneNumber } from './userService'; 
-import { campaignsStore } from './campaignService'; // Import the in-memory store
+import { getAllCampaignsService } from './campaignService'; // Import the service function
 
 // This is a placeholder. Ideally, this service should fetch campaign data as needed.
 const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | undefined> => {
   console.info(`[WHATSAPP_BOT_DATA_ACCESS_INFO] Attempting to get campaign by identifier: "${identifier}"`);
     
-  // Use the campaignsStore from campaignService
-  const mockCampaigns: Campaign[] = campaignsStore;
+  // Use the campaignsStore from campaignService by calling the service function
+  const mockCampaigns: Campaign[] = await getAllCampaignsService();
 
   let foundCampaign = mockCampaigns.find(c => 
     c.id.toLowerCase() === identifier.toLowerCase() || 
