@@ -121,7 +121,7 @@ export async function deleteUser(id: string): Promise<boolean> {
   const deletedUser = usersStore.splice(userIndex, 1)[0];
   console.log(`[USER_SERVICE_INFO] User deleted: ${deletedUser.email}`);
   // Simulate cascade delete for campaigns organized by this user
-  clearCampaignsByOrganizer(id);
+  await clearCampaignsByOrganizer(id);
   return true;
 }
 
@@ -151,7 +151,7 @@ export async function requestPasswordReset(email: string): Promise<boolean> {
   return true;
 }
 
-export async function resetPassword(token: string, newPassword PlainTextPassword): Promise<boolean> {
+export async function resetPassword(token: string, newPassword: PlainTextPassword): Promise<boolean> {
   console.warn("[USER_SERVICE_WARN] Mock password reset. In a real app, validate token, find user, hash new password, and update.");
   // TODO: Validate token, find user, hash newPassword, update user's passwordHash
   if (token.startsWith('sim_reset_token_')) {
