@@ -19,7 +19,7 @@ import { Card, CardContent, CardDescription as UiCardDescription, CardHeader, Ca
 import { makeDonationAction } from "@/lib/actions";
 import { useCampaignsContext } from "@/contexts/CampaignsContext";
 import { useToast } from "@/hooks/use-toast";
-import type { Campaign, RecurringDonationDetails } from "@/lib/types";
+import type { Campaign, RecurringDonationDetails, Donation } from "@/lib/types"; // Added Donation
 import React, { useState } from "react";
 import { Loader2, Send, RefreshCw, ShieldAlert } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -30,7 +30,7 @@ import NextLink from "next/link";
 
 
 const donationFormSchema = z.object({
-  donorName: z.string().min(2, "Name must be at least 2 characters long."), // Sensitive PII
+  donorName: z.string().min(2, "Name must be at least 2 characters long."), 
   amount: z.coerce.number().positive("Amount must be a positive number."),
   paymentMethod: z.string().min(3, "Payment method is required.").default("M-Pesa"),
   isRecurring: z.boolean().default(false),
@@ -105,20 +105,20 @@ const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProp
     }
 
     try {
-      const donationInput = {
+      const donationInputForApi = {
         campaignId: campaign.id,
-        campaignName: campaign.name,
         donorName: values.donorName, 
         amount: values.amount,
         currency: campaign.currency || "KES",
         paymentMethod: values.paymentMethod,
         recurringDetails: recurringDetails,
-        campaignInstanceForNotifications: campaign, // Pass the campaign object for notification settings
       };
       
-      const newDonationFromServer = await makeDonationAction(donationInput);
+      // makeDonationAction now calls the API and returns the full Donation object
+      const newDonationFromServer: Donation = await makeDonationAction(donationInputForApi);
 
-      addDonationToContext(campaign.id, newDonationFromServer, newDonationFromServer.receiptImage);
+      // Add the full donation object (which includes ID, receiptImage, status) to context
+      addDonationToContext(campaign.id, newDonationFromServer);
 
 
       toast({

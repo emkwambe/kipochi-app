@@ -17,13 +17,12 @@ const pseudoUuidV4 = () => {
 
 interface CampaignsContextType {
   campaigns: Campaign[];
-  // addCampaign expects the full Campaign object as returned by createCampaignAction
   addCampaign: (campaign: Campaign) => Campaign;
   getCampaignById: (id: string) => Campaign | undefined;
   addDonation: (
     campaignId: string, 
-    donationData: Omit<Donation, 'id'> & { fees?: number; netAmount?: number; status?: Donation['status']; reconciliationStatus?: ReconciliationStatus }, 
-    receiptImage: string 
+    // donationData is now the full Donation object as returned by makeDonationAction (which calls the API)
+    donationDataFromServer: Donation 
   ) => Donation | undefined;
   addImpactStory: (campaignId: string, storyData: Omit<ImpactStory, 'id' | 'date'>) => ImpactStory | undefined;
   updateDonationReconciliationStatus: (campaignId: string, donationId: string, status: ReconciliationStatus, gatewayTimestamp?: string) => void;
@@ -44,8 +43,6 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
   useEffect(() => {
     if (!initialData && campaigns.length === 0) {
       setIsLoading(true);
-      // In a real app, you might fetch initial data here if not provided
-      // For now, if initialData is ever provided later, it will update.
       if (initialData) {
         setCampaigns(initialData); 
         setIsLoading(false);
@@ -54,15 +51,12 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
         setCampaigns(initialData); 
         setIsLoading(false);
     } else if (!initialData && campaigns.length > 0) {
-      // If campaigns are already populated (e.g. by actions) and no initial data was ever passed
       setIsLoading(false);
     }
   }, [initialData, campaigns.length]);
 
 
   const addCampaign = useCallback((newCampaignFromAction: Campaign) => {
-    // The action already created the full campaign object, including ID and status.
-    // The context just needs to add it to its state.
     setCampaigns(prev => [newCampaignFromAction, ...prev]);
     return newCampaignFromAction;
   }, []);
@@ -71,37 +65,35 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
 
   const addDonation = useCallback((
     campaignId: string, 
-    donationData: Omit<Donation, 'id'> & { fees?: number; netAmount?: number; status?: Donation['status']; reconciliationStatus?: ReconciliationStatus }, 
-    receiptImage: string 
+    newDonationFromServer: Donation // This now receives the full Donation object
   ) => {
-    let newDonationEntry : Donation | undefined = undefined;
+    let updatedDonationEntry : Donation | undefined = undefined;
     setCampaigns(prevCampaigns => prevCampaigns.map(campaign => {
       if (campaign.id === campaignId) {
-        const netAmount = donationData.netAmount ?? (donationData.amount - (donationData.fees || 0));
-        
-        newDonationEntry = {
-          id: pseudoUuidV4(), 
-          ...donationData,
-          campaignId: campaignId, // Ensure campaignId is part of the donation object
-          netAmount: netAmount, 
-          status: donationData.status || 'succeeded', 
-          receiptImage: receiptImage, 
-          reconciliationStatus: donationData.reconciliationStatus || 'unreconciled',
-        };
+        // newDonationFromServer already has id, receiptImage, status, etc.
+        updatedDonationEntry = newDonationFromServer;
 
-        const updatedCurrentAmount = (newDonationEntry.status === 'succeeded')
-          ? campaign.currentAmount + (newDonationEntry.netAmount || 0)
+        // Ensure netAmount is considered for currentAmount update
+        const netAmountForUpdate = updatedDonationEntry.netAmount ?? 
+                                  (updatedDonationEntry.amount - (updatedDonationEntry.fees || 0));
+
+        const updatedCurrentAmount = (updatedDonationEntry.status === 'succeeded')
+          ? campaign.currentAmount + netAmountForUpdate
           : campaign.currentAmount;
+        
+        // Prepend the new donation to the list
+        const updatedDonations = [updatedDonationEntry, ...campaign.donations];
 
         return {
           ...campaign,
           currentAmount: updatedCurrentAmount,
-          donations: [newDonationEntry, ...campaign.donations],
+          donations: updatedDonations,
+          updatedAt: new Date().toISOString(), // Also update campaign's updatedAt
         };
       }
       return campaign;
     }));
-    return newDonationEntry;
+    return updatedDonationEntry;
   }, []);
 
   const addImpactStory = useCallback((campaignId: string, storyData: Omit<ImpactStory, 'id' | 'date'>) => {
@@ -171,3 +163,4 @@ export const useCampaignsContext = () => {
   }
   return context;
 };
+

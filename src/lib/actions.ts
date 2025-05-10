@@ -6,14 +6,14 @@ import { generateAutomatedReceipt } from "@/ai/flows/generate-receipt";
 import { generateImpactStorySummary } from "@/ai/flows/generate-impact-summary";
 import { sendWhatsAppMessage } from "@/ai/flows/send-whatsapp-message";
 import type { SendWhatsAppMessageOutput } from "@/ai/types/whatsapp-message-types";
-import { processPayment, type PaymentResult } from "@/services/paymentService";
+// import { processPayment, type PaymentResult } from "@/services/paymentService"; // No longer directly called here
 import { reconcileTransactions } from "@/services/reconciliationService";
 import { 
   createCampaignService, 
   getCampaignByIdService, 
   updateCampaignService, 
   deleteCampaignService,
-  addDonationToCampaignService,
+  // addDonationToCampaignService, // No longer directly called here for new donations
   addImpactStoryToCampaignService
 } from "@/services/campaignService";
 import { 
@@ -73,7 +73,6 @@ const CreateCampaignActionInputSchema = z.object({
   name: z.string().min(3, "Campaign name must be at least 3 characters."),
   description: z.string().min(10, "Description must be at least 10 characters."),
   goalAmount: z.number().positive("Goal amount must be positive."),
-  // creatorName: z.string().min(2, "Creator name must be at least 2 characters."), // Will be derived from logged-in user
   currency: z.string().length(3, "Currency code must be 3 characters.").optional().default("KES"),
   category: z.string().min(3, "Category is required.").optional().default("General"),
   startDate: z.string().refine(val => !val || !isNaN(Date.parse(val)), {
@@ -106,14 +105,15 @@ const RecurringDonationDetailsSchema = z.object({
   status: z.enum(["active", "paused", "cancelled", "completed"]).optional(),
 }).optional();
 
+// This schema is for the client-side action calling the orchestrator API
 const MakeDonationActionInputSchema = z.object({
   campaignId: z.string().min(1, "Campaign ID is required."),
-  // campaignName: z.string().min(1, "Campaign name is required."), // Will fetch from campaignId
   donorName: z.string().min(2, "Donor name must be at least 2 characters."), 
   amount: z.number().positive("Amount must be positive."),
   currency: z.string().length(3, "Currency code must be 3 characters."),
   paymentMethod: z.string().min(3, "Payment method is required."),
   recurringDetails: RecurringDonationDetailsSchema,
+  // campaignInstanceForNotifications is no longer needed here, as API will handle it
 });
 type MakeDonationActionInput = z.infer<typeof MakeDonationActionInputSchema>;
 
@@ -215,7 +215,7 @@ export async function loginUserAction(
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { passwordHash, ...userProfile } = user;
     
-    await setMockSession(userProfile, token); // Set mock session
+    await setMockSession(userProfile, token); 
 
     logAudit(user.id, user.role, 'LOGIN_USER', 'SUCCESS', 'user_session', user.id);
     return { success: true, user: userProfile, token };
@@ -228,7 +228,7 @@ export async function loginUserAction(
 export async function logoutUserAction(): Promise<void> {
   const { user, role } = await getCurrentUserWithRole();
   logAudit(user?.id || null, role, 'LOGOUT_USER', 'INITIATED', 'user_session', user?.id);
-  await clearMockSession(); // Clear mock session
+  await clearMockSession(); 
   logAudit(user?.id || null, role, 'LOGOUT_USER', 'SUCCESS', 'user_session', user?.id);
 }
 
@@ -246,7 +246,6 @@ export async function requestPasswordResetAction(
             logAudit(null, 'anonymous', 'REQUEST_PASSWORD_RESET', 'SUCCESS', 'password_reset', undefined, { email });
             return { success: true, message: "If an account with this email exists, a password reset link has been sent." };
         } else {
-            // Still return success to prevent email enumeration
             logAudit(null, 'anonymous', 'REQUEST_PASSWORD_RESET', 'SUCCESS', 'password_reset', undefined, { email, note: "User not found or other issue, but pretending success." });
             return { success: true, message: "If an account with this email exists, a password reset link has been sent." };
         }
@@ -305,11 +304,7 @@ export async function createCampaignAction(
   const data = validationResult.data;
 
   try {
-    const campaignDataForService = {
-        ...data,
-        // creatorName is now part of the service call, using logged-in user's name
-    };
-    // Pass user.id and user.name to the service
+    const campaignDataForService = { ...data };
     const newCampaign = await createCampaignService(campaignDataForService, user.id, user.name);
     
     logAudit(user.id, role, 'CREATE_CAMPAIGN', 'SUCCESS', 'campaign', newCampaign.id, { name: newCampaign.name, status: newCampaign.status });
@@ -364,7 +359,7 @@ export async function deleteCampaignAction(
         logAudit(null, 'anonymous', 'DELETE_CAMPAIGN', 'FAILURE', 'campaign', campaignId, { reason: 'Unauthorized - Not logged in' });
         return { success: false, error: "Unauthorized: You must be logged in." };
     }
-     if (role !== 'admin' && role !== 'organizer') { // Basic check, service does fine-grained
+     if (role !== 'admin' && role !== 'organizer') { 
         logAudit(user.id, role, 'DELETE_CAMPAIGN', 'FAILURE', 'campaign', campaignId, { reason: 'Unauthorized - Insufficient role' });
         return { success: false, error: "Unauthorized: Insufficient permissions." };
     }
@@ -386,125 +381,53 @@ export async function deleteCampaignAction(
 
 
 // --- Donation Actions ---
-interface MakeDonationOutput extends Omit<Donation, 'id' | 'date' | 'campaignId'> { // campaignId added back by service
-  date: string;
-  receiptImage: string;
-  recurringDetails?: RecurringDonationDetails;
-  fees?: number;
-  netAmount?: number;
-  status: Donation['status'];
-  reconciliationStatus?: ReconciliationStatus;
-  campaignId: string;
-}
-
+// This is the client-facing action that calls the payment orchestrator API.
+// The actual donation processing logic now resides in /api/payments/initiate/route.ts
 export async function makeDonationAction(
   rawInput: MakeDonationActionInput
-): Promise<MakeDonationOutput> {
-  const { user, role } = await getCurrentUserWithRole(); 
-  logAudit(user?.id || null, role, 'MAKE_DONATION_ATTEMPT', 'INITIATED', 'donation', undefined, { campaignId: rawInput.campaignId, amount: rawInput.amount });
+): Promise<Donation> { // Return type updated to just Donation
+  const { user, role } = await getCurrentUserWithRole();
+  logAudit(user?.id || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'INITIATED', 'donation_api_call', undefined, { campaignId: rawInput.campaignId, amount: rawInput.amount });
 
   const validationResult = MakeDonationActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    logAudit(user?.id || null, role, 'MAKE_DONATION', 'FAILURE', 'donation', undefined, { campaignId: rawInput.campaignId, reason: 'Validation failed', errors: errorDetails });
-    throw new Error(`Invalid donation data. Errors: ${JSON.stringify(errorDetails)}`);
+    logAudit(user?.id || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'donation_api_call', undefined, { campaignId: rawInput.campaignId, reason: 'Validation failed', errors: errorDetails });
+    throw new Error(`Invalid donation data for API call. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const input = validationResult.data;
 
-  const targetCampaign = await getCampaignByIdService(input.campaignId);
-  if (!targetCampaign) {
-    logAudit(user?.id || null, role, 'MAKE_DONATION', 'FAILURE', 'donation', undefined, { campaignId: input.campaignId, reason: 'Campaign not found' });
-    throw new Error("Campaign not found.");
-  }
-  
   try {
-    const paymentResult: PaymentResult = await processPayment(
-      input.paymentMethod,
-      input.amount,
-      input.currency,
-      input.donorName, 
-      targetCampaign.name, // Use fetched campaign name
-      undefined, 
-      !!input.recurringDetails
-    );
+    // TODO: Get the full application URL dynamically for fetch
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:9002';
+    const response = await fetch(`${appUrl}/api/payments/initiate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        // Add Authorization header if your API needs it (e.g., JWT from session)
+        // 'Authorization': `Bearer ${sessionToken}`
+      },
+      body: JSON.stringify(input),
+    });
 
-    const donationStatus = paymentResult.success ? (paymentResult.message?.toLowerCase().includes("waiting for confirmation") || paymentResult.message?.toLowerCase().includes("prompt has been sent") ? 'pending' : 'succeeded') : 'failed';
+    const result = await response.json();
 
-    if (!paymentResult.transactionId && donationStatus !== 'failed') {
-      logAudit(user?.id || null, role, 'MAKE_DONATION', 'FAILURE', 'donation', undefined, { campaignId: input.campaignId, reason: 'Payment processing failed to return a transaction ID', paymentError: paymentResult.error });
-      throw new Error(paymentResult.error || "Payment processing failed to return a transaction ID.");
-    }
-
-    const donationDate = new Date();
-    let receiptImage = "https://picsum.photos/seed/defaultreceipt/300/450"; 
-    if (donationStatus === 'succeeded') {
-        try {
-          const receiptInputGen = {
-            donorName: input.donorName,
-            amount: input.amount,
-            campaignName: targetCampaign.name,
-            transactionId: paymentResult.transactionId || 'N/A',
-            date: donationDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
-          };
-          const receiptOutput = await generateAutomatedReceipt(receiptInputGen);
-          if (receiptOutput.receiptImage) {
-            receiptImage = receiptOutput.receiptImage;
-          }
-        } catch (receiptError:any) {
-          console.error("[MAKE_DONATION_ACTION_ERROR] Error generating AI receipt:", { errorMessage: receiptError.message, transactionId: paymentResult.transactionId });
-        }
+    if (!response.ok || !result.success) {
+      logAudit(user?.id || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'donation_api_call', result.donation?.transactionId, { campaignId: input.campaignId, reason: 'API call failed', error: result.error, details: result.details });
+      throw new Error(result.error || `Failed to initiate payment via API. Status: ${response.status}`);
     }
     
-    const fees = paymentResult.fees !== undefined && paymentResult.fees !== null ? paymentResult.fees : Math.round(input.amount * 0.025); 
-    const netAmount = input.amount - fees;
-
-    const donationDataForService: Omit<Donation, 'id' | 'campaignId'> = {
-      donorId: user?.id, // If user is logged in
-      donorName: input.donorName, 
-      amount: input.amount,
-      fees: fees,
-      netAmount: netAmount,
-      status: donationStatus, 
-      transactionId: paymentResult.transactionId || `FAILED_${Date.now()}`,
-      paymentMethod: input.paymentMethod,
-      date: donationDate.toISOString(),
-      receiptImage: receiptImage,
-      currency: input.currency,
-      paymentGatewayReference: paymentResult.paymentGatewayReference,
-      recurringDetails: input.recurringDetails,
-      reconciliationStatus: donationStatus === 'succeeded' ? 'unreconciled' : undefined,
-    };
-
-    const savedDonation = await addDonationToCampaignService(input.campaignId, donationDataForService);
-    if (!savedDonation) {
-      logAudit(user?.id || null, role, 'MAKE_DONATION', 'FAILURE', 'donation', undefined, { campaignId: input.campaignId, reason: 'Failed to save donation via service' });
-      throw new Error("Failed to save donation details.");
-    }
-    
-    const donationOutput: MakeDonationOutput = { ...savedDonation, campaignId: input.campaignId };
-
-    logAudit(user?.id || null, role, 'MAKE_DONATION', donationStatus === 'succeeded' || donationStatus === 'pending' ? 'SUCCESS' : 'FAILURE', 'donation', donationOutput.transactionId, { campaignId: input.campaignId, amount: input.amount, finalStatus: donationStatus });
-
-    // WhatsApp Notifications (logic remains similar but uses `targetCampaign`)
-    if (targetCampaign && donationStatus === 'succeeded') {
-      if (targetCampaign.isGroupOnly && targetCampaign.whatsAppGroupId && targetCampaign.sendDonationUpdatesToGroup) {
-        const updateMessage = `🎉 New donation for "${targetCampaign.name}"!\nAmount: ${input.amount} ${input.currency}\nFrom: ${input.donorName}\nThank you for your support! 🙏`;
-        try {
-          // ... (sendWhatsAppMessage call)
-        } catch (notificationError: any) {
-           // ... (logging)
-        }
-      }
-      // ... (goal reached notification logic)
-    }
-    // ... (recurring donation reminder logic)
-    return donationOutput;
+    logAudit(user?.id || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'SUCCESS', 'donation_api_call', result.donation.transactionId, { campaignId: input.campaignId, amount: input.amount });
+    // The API now returns the full donation object including the ID and receiptImage.
+    return result.donation as Donation;
 
   } catch (error: any) {
-    logAudit(user?.id || null, role, 'MAKE_DONATION', 'FAILURE', 'donation', undefined, { campaignId: input.campaignId, reason: 'Server error', error: error.message });
-    throw new Error(`Server error: Failed to process donation. ${error.message}`);
+    logAudit(user?.id || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'donation_api_call', undefined, { campaignId: input.campaignId, reason: 'Fetch error or unexpected API response', error: error.message });
+    // Ensure a generic error is thrown if the specific one is not useful
+    throw new Error(`Failed to process donation: ${error.message || 'An unexpected error occurred.'}`);
   }
 }
+
 
 // --- Impact Story Actions ---
 interface GenerateStorySummaryOutput extends Omit<ImpactStory, 'id' | 'date' | 'campaignId' > {}
@@ -523,7 +446,6 @@ export async function generateStorySummaryAction(
   }
   const input = validationResult.data;
 
-  // Permission check: only campaign organizer or admin can add stories
   const campaign = await getCampaignByIdService(input.campaignId);
   if (!campaign) {
     logAudit(user?.id || null, role, 'GENERATE_STORY_SUMMARY', 'FAILURE', 'impact_story', undefined, { campaignId: input.campaignId, reason: 'Campaign not found' });
@@ -592,10 +514,6 @@ export async function updateUserRoleAction(
         return { success: false, error: error.message || "Failed to update user role." };
     }
 }
-
-
-// --- Other existing actions (notifyWhatsAppGroupAboutStoryAction, etc.) remain largely the same ---
-// They might need to fetch campaign/user details using the new services if not passed directly.
 
 export async function notifyWhatsAppGroupAboutStoryAction(
   rawInput: NotifyWhatsAppGroupActionInput
@@ -702,8 +620,6 @@ export async function runReconciliationAction(
   }
 
   try {
-    // Assuming reconcileTransactions can fetch its own campaign data using campaignService if needed,
-    // or allCampaignsForSim is correctly populated for the simulation.
     const report = await reconcileTransactions(
       input.campaignId,
       input.allCampaignsForSim as Campaign[], 
@@ -741,3 +657,4 @@ export async function runReconciliationAction(
     throw new Error(`Server error: Reconciliation failed. ${error.message}`);
   }
 }
+
