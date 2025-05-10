@@ -49,6 +49,7 @@ async function getInitialCampaignsData(): Promise<Campaign[]> {
       coverImage: 'https://picsum.photos/seed/kibera-school/600/400',
       isGroupOnly: false,
       allowsRecurringDonations: true,
+      sendDonationUpdatesToGroup: false, // Default for non-group campaign
       donations: [
         { id: pseudoUuidV4(), donorName: 'John Doe', amount: 5000, transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), date: new Date(2024, 5, 15, 10, 30).toISOString(), currency: 'KES', receiptImage: 'https://picsum.photos/seed/receipt1/300/450', paymentMethod: 'M-Pesa' },
         { 
@@ -85,6 +86,7 @@ async function getInitialCampaignsData(): Promise<Campaign[]> {
       isGroupOnly: true,
       whatsAppGroupId: 'XYZ123GROUPID456',
       allowsRecurringDonations: false,
+      sendDonationUpdatesToGroup: true, // Example: this group campaign has updates ON
       donations: [
          { id: pseudoUuidV4(), donorName: 'Global Charity Fund', amount: 150000, transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), date: new Date(2024, 6, 10, 9,0).toISOString(), currency: 'KES', receiptImage: 'https://picsum.photos/seed/receipt3/300/450', paymentMethod: 'WorldRemit'  },
       ],

@@ -73,6 +73,7 @@ const CreateCampaignActionInputSchema = z.object({
   whatsAppGroupId: z.string().optional().or(z.literal('')), // Potentially sensitive if group is private
   whatsAppGroupInviteLink: z.string().url("Must be a valid URL for WhatsApp group invite link").optional().or(z.literal('')),
   allowsRecurringDonations: z.boolean().optional().default(true),
+  sendDonationUpdatesToGroup: z.boolean().optional().default(true),
 });
 type CreateCampaignActionInput = z.infer<typeof CreateCampaignActionInputSchema>;
 
@@ -92,6 +93,8 @@ const MakeDonationActionInputSchema = z.object({
   currency: z.string().length(3, "Currency code must be 3 characters."),
   paymentMethod: z.string().min(3, "Payment method is required."),
   recurringDetails: RecurringDonationDetailsSchema,
+  // For fetching campaign specific settings for notifications
+  campaignInstanceForNotifications: z.custom<Campaign>((val) => typeof val === 'object' && val !== null && 'id' in val).optional(),
 });
 type MakeDonationActionInput = z.infer<typeof MakeDonationActionInputSchema>;
 
@@ -110,6 +113,7 @@ const NotifyWhatsAppGroupActionInputSchema = z.object({
   storyTitle: z.string().optional(), 
   storySummary: z.string().optional(),
   mediaDataUri: z.string().startsWith("data:", "Media must be a valid data URI.").optional(),
+  customMessage: z.string().optional(), // For generic notifications
 });
 type NotifyWhatsAppGroupActionInput = z.infer<typeof NotifyWhatsAppGroupActionInputSchema>;
 
@@ -156,6 +160,7 @@ export async function createCampaignAction(
       startDate: new Date().toISOString(),
       whatsAppGroupInviteLink: data.isGroupOnly ? data.whatsAppGroupInviteLink : undefined,
       allowsRecurringDonations: data.allowsRecurringDonations,
+      sendDonationUpdatesToGroup: data.isGroupOnly ? data.sendDonationUpdatesToGroup : false,
     };
     
     await new Promise(resolve => setTimeout(resolve, 500)); 
@@ -182,7 +187,7 @@ interface MakeDonationOutput extends Omit<Donation, 'id' | 'date'> {
 export async function makeDonationAction(
   rawInput: MakeDonationActionInput
 ): Promise<MakeDonationOutput> {
-  const user = await getCurrentUser(); // Assuming donor might be identifiable
+  const user = await getCurrentUser(); 
   logAudit(user.id, user.role, 'MAKE_DONATION_ATTEMPT', 'INITIATED', 'donation', undefined, { campaignId: rawInput.campaignId, amount: rawInput.amount });
 
   const validationResult = MakeDonationActionInputSchema.safeParse(rawInput);
@@ -225,10 +230,9 @@ export async function makeDonationAction(
       }
     } catch (receiptError:any) {
       console.error("[MAKE_DONATION_ACTION_ERROR] Error generating AI receipt:", { errorMessage: receiptError.message, transactionId: paymentResult.transactionId });
-      // Non-fatal, proceed with placeholder receipt
     }
     
-    const fees = paymentResult.fees !== undefined && paymentResult.fees !== null ? paymentResult.fees : Math.round(input.amount * 0.025); // Default 2.5% fee if not provided
+    const fees = paymentResult.fees !== undefined && paymentResult.fees !== null ? paymentResult.fees : Math.round(input.amount * 0.025); 
     const netAmount = input.amount - fees;
 
     const donationOutput: MakeDonationOutput = {
@@ -247,6 +251,28 @@ export async function makeDonationAction(
       reconciliationStatus: 'unreconciled', 
     };
     logAudit(user.id, user.role, 'MAKE_DONATION', 'SUCCESS', 'donation', paymentResult.transactionId, { campaignId: input.campaignId, amount: input.amount });
+
+    // Send update to WhatsApp group if configured
+    const campaignForNotification = input.campaignInstanceForNotifications;
+    if (campaignForNotification?.isGroupOnly && campaignForNotification.whatsAppGroupId && campaignForNotification.sendDonationUpdatesToGroup) {
+      const updateMessage = `🎉 New donation for "${campaignForNotification.name}"!\nAmount: ${input.amount} ${input.currency}\nFrom: ${input.donorName}\nThank you for your support! 🙏`;
+      try {
+        const notificationResult = await sendWhatsAppMessage({
+          phoneNumber: campaignForNotification.whatsAppGroupId,
+          message: updateMessage,
+        });
+        if (notificationResult.success) {
+          logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_DONATION_UPDATE', 'SUCCESS', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId, donationId: paymentResult.transactionId });
+        } else {
+          logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_DONATION_UPDATE', 'FAILURE', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId, error: notificationResult.error });
+          console.warn(`[MAKE_DONATION_ACTION_WARN] Failed to send donation update to WhatsApp group ${campaignForNotification.whatsAppGroupId}: ${notificationResult.error}`);
+        }
+      } catch (notificationError: any) {
+         logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_DONATION_UPDATE', 'FAILURE', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId, error: notificationError.message });
+         console.error(`[MAKE_DONATION_ACTION_ERROR] Error sending WhatsApp donation update for campaign ${input.campaignId}: ${notificationError.message}`);
+      }
+    }
+
     return donationOutput;
 
   } catch (error: any) {
@@ -281,7 +307,6 @@ export async function generateStorySummaryAction(
     }
   } catch (aiError: any) {
     console.error("[GENERATE_STORY_SUMMARY_ACTION_ERROR] Error generating AI story summary:", { errorMessage: aiError.message, campaignId: input.campaignId });
-    // Non-fatal, use default summary
   }
 
   await new Promise(resolve => setTimeout(resolve, 1500));
@@ -299,7 +324,7 @@ export async function generateStorySummaryAction(
 export async function notifyWhatsAppGroupAboutStoryAction(
   rawInput: NotifyWhatsAppGroupActionInput
 ): Promise<SendWhatsAppMessageOutput> {
-  const user = await getCurrentUser(); // Could be 'system' if triggered programmatically
+  const user = await getCurrentUser(); 
   logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_STORY_ATTEMPT', 'INITIATED', 'notification', rawInput.groupId, { campaignName: rawInput.campaignName });
 
   const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput);
@@ -310,8 +335,8 @@ export async function notifyWhatsAppGroupAboutStoryAction(
   }
   const input = validationResult.data;
   
-  let message = `📣 New Impact Story for "${input.campaignName}"!\n\nTitle: ${input.storyTitle || 'Update'}\n${input.storySummary ? `Summary: ${input.storySummary}\n` : ''}\nCheck out the campaign page for more details.`;
-  if (input.mediaDataUri) {
+  let message = input.customMessage || `📣 New Impact Story for "${input.campaignName}"!\n\nTitle: ${input.storyTitle || 'Update'}\n${input.storySummary ? `Summary: ${input.storySummary}\n` : ''}\nCheck out the campaign page for more details.`;
+  if (input.mediaDataUri && !input.customMessage) { // Avoid double mention if custom message already includes media info
     message += `\n(Includes an image/video update)`;
   }
 
@@ -323,13 +348,13 @@ export async function notifyWhatsAppGroupAboutStoryAction(
     };
     const result = await sendWhatsAppMessage(flowInput);
     if (result.success) {
-      logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_STORY', 'SUCCESS', 'notification', input.groupId, { messageId: result.messageId });
+      logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_STORY_OR_GENERIC', 'SUCCESS', 'notification', input.groupId, { messageId: result.messageId });
     } else {
-      logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_STORY', 'FAILURE', 'notification', input.groupId, { error: result.error });
+      logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_STORY_OR_GENERIC', 'FAILURE', 'notification', input.groupId, { error: result.error });
     }
     return result;
   } catch (error: any) {
-    logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_STORY', 'FAILURE', 'notification', input.groupId, { reason: 'Server error', error: error.message });
+    logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_STORY_OR_GENERIC', 'FAILURE', 'notification', input.groupId, { reason: 'Server error', error: error.message });
     return {
       success: false,
       error: "Server error: Failed to send WhatsApp notification due to an internal error.",
@@ -341,7 +366,7 @@ export async function notifyWhatsAppGroupAboutStoryAction(
 export async function notifyGroupCampaignCreatedAction(
   rawInput: NotifyWhatsAppGroupActionInput 
 ): Promise<SendWhatsAppMessageOutput> {
-  const user = await getCurrentUser(); // 'system' if triggered by campaign creation logic
+  const user = await getCurrentUser(); 
   logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED_ATTEMPT', 'INITIATED', 'notification', rawInput.groupId, { campaignName: rawInput.campaignName });
 
    const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput); 
@@ -352,7 +377,7 @@ export async function notifyGroupCampaignCreatedAction(
   }
   const input = validationResult.data;
 
-  const message = `Salaam! A new Kipochi fundraising campaign "${input.campaignName}" has been set up for this group. Let's make it a success! 🎉`;
+  const message = input.customMessage || `Salaam! A new Kipochi fundraising campaign "${input.campaignName}" has been set up for this group. Let's make it a success! 🎉`;
 
   try {
     const flowInput = {
@@ -423,7 +448,7 @@ export async function runReconciliationAction(
     
     const auditDetails = {
         gateway: input.gatewayName,
-        period: `${input.startDate}-${input.endDate}`,
+        period: `${input.startDate}-${rawInput.endDate}`,
         matched: report.matchedTransactions.length,
         unmatchedGateway: report.unmatchedGatewayTransactions.length,
         unmatchedInternal: report.unmatchedInternalDonations.length,
@@ -438,4 +463,3 @@ export async function runReconciliationAction(
     throw new Error(`Server error: Reconciliation failed. ${error.message}`);
   }
 }
-

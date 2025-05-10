@@ -43,6 +43,7 @@ export interface Campaign {
   whatsAppGroupId?: string; // Optional ID of the WhatsApp group
   whatsAppGroupInviteLink?: string; // Optional invite link for the WhatsApp group
   allowsRecurringDonations?: boolean; // Flag to indicate if campaign accepts recurring donations
+  sendDonationUpdatesToGroup?: boolean; // New field: Control for sending individual donation updates to group
 }
 
 export interface ImpactStory {
@@ -92,4 +93,22 @@ export interface ReconciliationReport {
     totalDiscrepancyAmountInternal: number;
     totalDiscrepancyAmountGateway: number;
   };
+}
+
+// User profile information
+export interface UserProfile {
+  id: string;
+  name?: string;
+  email?: string; // Sensitive PII
+  phoneNumber?: string; // Sensitive PII
+  avatarUrl?: string;
+  // We can add preferences or roles here later
+  // For example:
+  // role: 'admin' | 'organizer' | 'donor';
+  // notificationPreferences?: {
+  //   email?: boolean;
+  //   sms?: boolean;
+  //   whatsapp?: boolean;
+  // };
+  // geograficalLocation?: string; // Based on user input or IP (with consent) - PII
 }

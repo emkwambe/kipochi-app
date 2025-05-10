@@ -26,7 +26,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
-import Link from "next/link";
+import NextLink from "next/link";
 
 
 const donationFormSchema = z.object({
@@ -35,9 +35,9 @@ const donationFormSchema = z.object({
   paymentMethod: z.string().min(3, "Payment method is required.").default("M-Pesa"),
   isRecurring: z.boolean().default(false),
   recurringFrequency: z.enum(["weekly", "monthly"]).optional(),
-  agreedToTerms: z.boolean().refine(val => val === true, { // Placeholder for consent
+  agreedToTerms: z.boolean().refine(val => val === true, { 
     message: "You must agree to the terms and privacy policy to make a donation."
-  }).optional(),
+  }), 
 }).refine(data => {
   if (data.isRecurring && !data.recurringFrequency) {
     return false;
@@ -79,7 +79,7 @@ const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProp
       paymentMethod: "M-Pesa",
       isRecurring: false,
       recurringFrequency: undefined,
-      agreedToTerms: false, // Default consent to false
+      agreedToTerms: false, 
     },
   });
 
@@ -88,7 +88,6 @@ const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProp
   async function onSubmit(values: DonationFormValues) {
     setIsSubmitting(true);
     console.log("[FORM_KYC_NOTE] Donor details for donation are minimal. Payment gateways and backend services handle more detailed checks.");
-    // [COMPLIANCE_NOTE] Log attempt to make donation, including form values (excluding sensitive PII like full name if possible, or log hashed PII).
 
     let recurringDetails: RecurringDonationDetails | undefined = undefined;
     if (values.isRecurring && values.recurringFrequency) {
@@ -109,11 +108,12 @@ const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProp
       const donationInput = {
         campaignId: campaign.id,
         campaignName: campaign.name,
-        donorName: values.donorName, // PII - Handled by server action for encryption if needed
+        donorName: values.donorName, 
         amount: values.amount,
         currency: campaign.currency || "KES",
         paymentMethod: values.paymentMethod,
         recurringDetails: recurringDetails,
+        campaignInstanceForNotifications: campaign, // Pass the campaign object for notification settings
       };
       
       const newDonationFromServer = await makeDonationAction(donationInput);
@@ -267,7 +267,7 @@ const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProp
                   </FormControl>
                   <div className="space-y-1 leading-none">
                     <Label htmlFor="agreedToTermsDonation" className="cursor-pointer">
-                      I agree to the Kipochi <Link href="/terms" className="underline hover:text-primary">Terms of Service</Link> and <Link href="/privacy" className="underline hover:text-primary">Privacy Policy</Link>.
+                      I agree to the Kipochi <NextLink href="/terms" className="underline hover:text-primary">Terms of Service</NextLink> and <NextLink href="/privacy" className="underline hover:text-primary">Privacy Policy</NextLink>.
                     </Label>
                     <FormDescription>
                      You must agree to our terms and conditions before making a donation.
