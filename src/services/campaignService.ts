@@ -3,6 +3,7 @@
 
 import type { Campaign, Donation, ImpactStory, Role, CampaignStatus } from '@/lib/types';
 import { parseISO, isFuture, isPast } from 'date-fns';
+import { sendKafkaMessage, KAFKA_TOPIC_CAMPAIGN_EVENTS, publishRabbitMQMessage, RABBITMQ_EXCHANGE_MAIN, RABBITMQ_ROUTING_KEY_CAMPAIGN_CREATED } from '@/lib/messageBroker';
 
 // SENSITIVE: In-memory store for campaigns. Replace with a database in production.
 export let campaignsStore: Campaign[] = [];
@@ -97,8 +98,8 @@ export async function createCampaignService(
     currentAmount: 0,
     donations: [],
     impactStories: [],
-    creatorId: creatorId, // Ensure creatorId is set
-    creatorName: creatorName, // Store creatorName
+    creatorId: creatorId, 
+    creatorName: creatorName, 
     startDate: campaignStartDateISO,
     status,
     createdAt: new Date().toISOString(),
@@ -106,6 +107,28 @@ export async function createCampaignService(
   };
   campaignsStore.push(newCampaign);
   console.log(`[CAMPAIGN_SERVICE_INFO] Campaign created: ${newCampaign.name} by ${creatorName}`);
+
+  // Publish CampaignCreated event
+  const campaignCreatedEvent = {
+    eventType: 'CampaignCreated',
+    timestamp: new Date().toISOString(),
+    payload: {
+      campaignId: newCampaign.id,
+      campaignName: newCampaign.name,
+      creatorId: newCampaign.creatorId,
+      creatorName: newCampaign.creatorName,
+      goalAmount: newCampaign.goalAmount,
+      currency: newCampaign.currency,
+      category: newCampaign.category,
+      startDate: newCampaign.startDate,
+      endDate: newCampaign.endDate,
+      isGroupOnly: newCampaign.isGroupOnly,
+      whatsAppGroupId: newCampaign.whatsAppGroupId,
+    }
+  };
+  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(campaignCreatedEvent) }]);
+  await publishRabbitMQMessage(RABBITMQ_EXCHANGE_MAIN, RABBITMQ_ROUTING_KEY_CAMPAIGN_CREATED, campaignCreatedEvent);
+
   return newCampaign;
 }
 
@@ -114,8 +137,7 @@ export async function getCampaignByIdService(id: string): Promise<Campaign | und
 }
 
 export async function getAllCampaignsService(): Promise<Campaign[]> {
-  // In a real app, add pagination, filtering, sorting
-  return [...campaignsStore]; // Return a copy
+  return [...campaignsStore]; 
 }
 
 export async function updateCampaignService(
@@ -135,7 +157,6 @@ export async function updateCampaignService(
     throw new Error("Unauthorized: You can only update your own campaigns.");
   }
 
-  // Recalculate status if dates change
   let newStatus = campaign.status;
   const newStartDate = data.startDate ? new Date(data.startDate) : new Date(campaign.startDate);
   const newEndDate = data.endDate ? new Date(data.endDate) : (campaign.endDate ? new Date(campaign.endDate) : null);
@@ -145,10 +166,13 @@ export async function updateCampaignService(
   } else if (isFuture(newStartDate)) {
     newStatus = 'upcoming';
   } else {
-    newStatus = 'active'; // Default to active if not ended or upcoming
+    newStatus = campaign.status === 'draft' && data.status !== 'draft' ? 'active' : campaign.status; // Preserve draft status unless explicitly changed
+    if (data.status && data.status !== 'draft' && newStatus === 'draft') newStatus = 'active'; // If status is being set and it was draft, make active
+    else if (data.status) newStatus = data.status; // Allow direct status update
   }
 
-  campaignsStore[campaignIndex] = {
+
+  const updatedCampaign = {
     ...campaign,
     ...data,
     startDate: newStartDate.toISOString(),
@@ -156,8 +180,23 @@ export async function updateCampaignService(
     status: newStatus,
     updatedAt: new Date().toISOString(),
   };
-  console.log(`[CAMPAIGN_SERVICE_INFO] Campaign updated: ${campaignsStore[campaignIndex].name}`);
-  return campaignsStore[campaignIndex];
+  campaignsStore[campaignIndex] = updatedCampaign;
+  console.log(`[CAMPAIGN_SERVICE_INFO] Campaign updated: ${updatedCampaign.name}`);
+
+  // Publish CampaignUpdated event
+  const campaignUpdatedEvent = {
+    eventType: 'CampaignUpdated',
+    timestamp: new Date().toISOString(),
+    payload: {
+      campaignId: updatedCampaign.id,
+      updatedFields: Object.keys(data), // List of fields that were part of the update request
+      newData: updatedCampaign, // Send the full updated campaign object
+    }
+  };
+  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(campaignUpdatedEvent) }]);
+  // await publishRabbitMQMessage(RABBITMQ_EXCHANGE_MAIN, 'campaign.updated', campaignUpdatedEvent);
+
+  return updatedCampaign;
 }
 
 export async function deleteCampaignService(id: string, currentUserId: string, userRole: Role): Promise<boolean> {
@@ -174,6 +213,20 @@ export async function deleteCampaignService(id: string, currentUserId: string, u
 
   const deletedCampaign = campaignsStore.splice(campaignIndex, 1)[0];
   console.log(`[CAMPAIGN_SERVICE_INFO] Campaign deleted: ${deletedCampaign.name}`);
+
+  // Publish CampaignDeleted event
+  const campaignDeletedEvent = {
+    eventType: 'CampaignDeleted',
+    timestamp: new Date().toISOString(),
+    payload: {
+      campaignId: deletedCampaign.id,
+      campaignName: deletedCampaign.name,
+      deleterId: currentUserId,
+    }
+  };
+  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(campaignDeletedEvent) }]);
+  // await publishRabbitMQMessage(RABBITMQ_EXCHANGE_MAIN, 'campaign.deleted', campaignDeletedEvent);
+
   return true;
 }
 
@@ -190,12 +243,13 @@ export async function addDonationToCampaignService(
   const newDonation: Donation = {
     ...donationData,
     id: pseudoUuidV4(),
-    date: donationData.date || new Date().toISOString(), // Ensure date is set
+    date: donationData.date || new Date().toISOString(), 
   };
 
   campaignsStore[campaignIndex].donations.push(newDonation);
-  if (newDonation.status === 'succeeded' && newDonation.netAmount) {
-    campaignsStore[campaignIndex].currentAmount += newDonation.netAmount;
+  if (newDonation.status === 'succeeded') {
+    const netAmountToAdd = newDonation.netAmount ?? (newDonation.amount - (newDonation.fees || 0));
+    campaignsStore[campaignIndex].currentAmount += netAmountToAdd;
   }
   campaignsStore[campaignIndex].updatedAt = new Date().toISOString();
   console.log(`[CAMPAIGN_SERVICE_INFO] Donation of ${newDonation.amount} added to campaign ${campaignsStore[campaignIndex].name}`);
@@ -222,10 +276,27 @@ export async function addImpactStoryToCampaignService(
   campaignsStore[campaignIndex].impactStories.push(newStory);
   campaignsStore[campaignIndex].updatedAt = new Date().toISOString();
   console.log(`[CAMPAIGN_SERVICE_INFO] Impact story "${newStory.title}" added to campaign ${campaignsStore[campaignIndex].name}`);
+
+  // Publish ImpactStoryAdded event
+  const impactStoryAddedEvent = {
+    eventType: 'ImpactStoryAdded',
+    timestamp: new Date().toISOString(),
+    payload: {
+      storyId: newStory.id,
+      campaignId: newStory.campaignId,
+      title: newStory.title,
+      summary: newStory.summary,
+      mediaUrl: newStory.mediaUrl, // or mediaDataUri if preferred for event
+      postedBy: newStory.postedBy,
+    }
+  };
+  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(impactStoryAddedEvent) }]);
+  // await publishRabbitMQMessage(RABBITMQ_EXCHANGE_MAIN, 'campaign.impact_story.added', impactStoryAddedEvent);
+
+
   return newStory;
 }
 
-// Used by userService to simulate cascade delete
 export function clearCampaignsByOrganizer(organizerId: string) {
     const initialLength = campaignsStore.length;
     campaignsStore = campaignsStore.filter(c => c.creatorId !== organizerId);

@@ -7,6 +7,10 @@ import { addDonationToCampaignService, getCampaignByIdService } from '@/services
 import { generateAutomatedReceipt } from '@/ai/flows/generate-receipt';
 import { sendWhatsAppMessage } from '@/ai/flows/send-whatsapp-message';
 import type { Donation, RecurringDonationDetails } from '@/lib/types';
+import { sendKafkaMessage, KAFKA_TOPIC_PAYMENT_EVENTS, publishRabbitMQMessage, RABBITMQ_EXCHANGE_MAIN, RABBITMQ_ROUTING_KEY_PAYMENT_CONFIRMED } from '@/lib/messageBroker';
+import { sendDonationReceiptNotification } from '@/services/notificationService';
+import { findUserByIdService } from '@/services/userService';
+
 
 const logAuditApi = (
   actorId: string | null,
@@ -45,6 +49,7 @@ const InitiatePaymentSchema = z.object({
   currency: z.string().length(3, "Currency code must be 3 characters."),
   paymentMethod: z.string().min(3, "Payment method is required."),
   recurringDetails: RecurringDonationDetailsSchema,
+  donorId: z.string().optional(), // Added donorId for registered users
 });
 type InitiatePaymentInput = z.infer<typeof InitiatePaymentSchema>;
 
@@ -82,7 +87,7 @@ export async function POST(request: NextRequest) {
       input.currency,
       input.donorName,
       targetCampaign.name,
-      undefined, // Assuming phone number isn't passed directly to this generic endpoint
+      undefined, 
       !!input.recurringDetails
     );
 
@@ -116,8 +121,8 @@ export async function POST(request: NextRequest) {
     const fees = paymentResult.fees !== undefined && paymentResult.fees !== null ? paymentResult.fees : Math.round(input.amount * 0.025);
     const netAmount = input.amount - fees;
 
-    const donationDataForService: Omit<Donation, 'id' | 'campaignId'> = {
-      donorId: user?.id,
+    const donationDataForService: Omit<Donation, 'id'> = { // campaignId will be added by the service
+      donorId: input.donorId || user?.id, // Use input.donorId if provided, else logged-in user
       donorName: input.donorName,
       amount: input.amount,
       fees: fees,
@@ -131,6 +136,7 @@ export async function POST(request: NextRequest) {
       paymentGatewayReference: paymentResult.paymentGatewayReference,
       recurringDetails: input.recurringDetails,
       reconciliationStatus: donationStatus === 'succeeded' ? 'unreconciled' : undefined,
+      campaignId: input.campaignId, // Pass campaignId to service
     };
 
     const savedDonation = await addDonationToCampaignService(input.campaignId, donationDataForService);
@@ -139,8 +145,40 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Failed to save donation details.' }, { status: 500 });
     }
 
-    // Handle WhatsApp notifications if applicable (copied from makeDonationAction)
-    if (targetCampaign && donationStatus === 'succeeded') {
+    // Publish payment event
+    const eventType = savedDonation.status === 'succeeded' ? 'PaymentSucceeded' :
+                      savedDonation.status === 'pending' ? 'PaymentPending' : 'PaymentFailed';
+    const paymentEventPayload = {
+      eventType,
+      timestamp: new Date().toISOString(),
+      payload: {
+        donationId: savedDonation.id,
+        campaignId: savedDonation.campaignId,
+        donorId: savedDonation.donorId,
+        donorName: savedDonation.donorName,
+        amount: savedDonation.amount,
+        netAmount: savedDonation.netAmount,
+        currency: savedDonation.currency,
+        paymentMethod: savedDonation.paymentMethod,
+        transactionId: savedDonation.transactionId,
+        status: savedDonation.status,
+        paymentResult, // Include original payment gateway result for more context
+      }
+    };
+    // Send to Kafka
+    await sendKafkaMessage(KAFKA_TOPIC_PAYMENT_EVENTS, [{ value: JSON.stringify(paymentEventPayload) }]);
+    // Send to RabbitMQ (example, choose one or both based on architecture)
+    await publishRabbitMQMessage(RABBITMQ_EXCHANGE_MAIN, RABBITMQ_ROUTING_KEY_PAYMENT_CONFIRMED, paymentEventPayload);
+
+
+    if (savedDonation.status === 'succeeded') {
+        const donorProfile = savedDonation.donorId ? await findUserByIdService(savedDonation.donorId) : null;
+        await sendDonationReceiptNotification(savedDonation, targetCampaign, donorProfile);
+    }
+    
+    // Handle WhatsApp notifications if applicable (copied from makeDonationAction - should be refactored to be event-driven if using message queue fully)
+    // For now, direct call remains for immediate user feedback
+    if (donationStatus === 'succeeded') {
       if (targetCampaign.isGroupOnly && targetCampaign.whatsAppGroupId && targetCampaign.sendDonationUpdatesToGroup) {
         const updateMessage = `🎉 New donation for "${targetCampaign.name}"!\nAmount: ${input.amount} ${input.currency}\nFrom: ${input.donorName}\nThank you for your support! 🙏`;
         try {
@@ -149,7 +187,9 @@ export async function POST(request: NextRequest) {
           console.error(`[API_INITIATE_PAYMENT_ERROR] Failed to send WhatsApp donation update to group ${targetCampaign.whatsAppGroupId}:`, notificationError.message);
         }
       }
-      if (targetCampaign.currentAmount + netAmount >= targetCampaign.goalAmount && targetCampaign.currentAmount < targetCampaign.goalAmount) {
+      // Goal reached notification
+      const updatedCampaignAfterDonation = await getCampaignByIdService(input.campaignId); // Fetch latest state
+      if (updatedCampaignAfterDonation && updatedCampaignAfterDonation.currentAmount >= updatedCampaignAfterDonation.goalAmount && (updatedCampaignAfterDonation.currentAmount - netAmount) < updatedCampaignAfterDonation.goalAmount) {
         if (targetCampaign.isGroupOnly && targetCampaign.whatsAppGroupId) {
           const goalMessage = `🎉🎉 Goal Reached for "${targetCampaign.name}"! 🎉🎉\nAmazing news! The campaign has reached its fundraising goal of ${targetCampaign.goalAmount} ${targetCampaign.currency}. Thank you to everyone who contributed!`;
           try {
@@ -163,8 +203,6 @@ export async function POST(request: NextRequest) {
      // Handle recurring donation creation notification (simplified)
     if (savedDonation.recurringDetails && savedDonation.recurringDetails.status === 'active') {
         const donorMessage = `Thank you for setting up a ${savedDonation.recurringDetails.frequency} recurring donation of ${savedDonation.amount} ${savedDonation.currency} to "${targetCampaign.name}". Your next donation is scheduled for ${new Date(savedDonation.recurringDetails.nextDonationDate!).toLocaleDateString()}.`;
-        // In a real app, you'd send this via email or a more persistent channel. For WhatsApp, ensure user has opted in.
-        // await sendWhatsAppMessage({ phoneNumber: user?.phoneNumber || input.donorPhoneNumber, message: donorMessage }); // Requires donor phone
         console.log(`[API_INITIATE_PAYMENT_INFO] Recurring donation setup notification (simulated): ${donorMessage}`);
     }
 
@@ -174,6 +212,24 @@ export async function POST(request: NextRequest) {
 
   } catch (error: any) {
     logAuditApi(user?.id || null, role, 'INITIATE_PAYMENT', 'FAILURE', 'payment_initiation', input.campaignId, { reason: 'Server error', error: error.message });
+    
+    // Publish PaymentFailed event
+    const paymentFailedEvent = {
+      eventType: 'PaymentFailedGlobal',
+      timestamp: new Date().toISOString(),
+      payload: {
+        campaignId: input.campaignId,
+        donorName: input.donorName,
+        amount: input.amount,
+        currency: input.currency,
+        paymentMethod: input.paymentMethod,
+        error: error.message,
+      }
+    };
+    await sendKafkaMessage(KAFKA_TOPIC_PAYMENT_EVENTS, [{ value: JSON.stringify(paymentFailedEvent) }]);
+    // await publishRabbitMQMessage(RABBITMQ_EXCHANGE_MAIN, 'payment.failed', paymentFailedEvent);
+
+
     return NextResponse.json({ success: false, error: `Server error: ${error.message}` }, { status: 500 });
   }
 }

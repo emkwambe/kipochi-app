@@ -1,111 +1,73 @@
 // src/lib/messageBroker.ts
-import { Kafka, logLevel as KafkaLogLevel } from 'kafkajs';
-import amqp from 'amqplib';
+import { Kafka, logLevel as KafkaLogLevel, type Producer, type Consumer, type EachMessageHandler } from 'kafkajs';
+import amqp, { type Connection, type Channel } from 'amqplib';
 
 // --- Kafka Configuration ---
-let kafkaProducer: Kafka['producer'] | undefined;
-let kafkaConsumer: Kafka['consumer'] | undefined;
+let kafkaProducerInstance: Producer | undefined;
+let kafkaConsumerInstance: Consumer | undefined; // For centralized consumer management if needed
+let kafkaConnected = false;
 
-const kafkaBroker = process.env.KAFKA_BROKER; // e.g., "localhost:9092" or "broker1:9092,broker2:9092"
+const kafkaBroker = process.env.KAFKA_BROKER; // e.g., "localhost:9092"
 const kafkaClientId = process.env.KAFKA_CLIENT_ID || 'kipochi-app';
 const kafkaGroupId = process.env.KAFKA_GROUP_ID || 'kipochi-group';
 
-if (kafkaBroker) {
+// Define Kafka Topics
+export const KAFKA_TOPIC_PAYMENT_EVENTS = 'kipochi_payment_events';
+export const KAFKA_TOPIC_CAMPAIGN_EVENTS = 'kipochi_campaign_events';
+export const KAFKA_TOPIC_NOTIFICATION_REQUESTS = 'kipochi_notification_requests';
+
+const initializeKafka = async () => {
+  if (!kafkaBroker) {
+    console.warn('KAFKA_BROKER environment variable is not set. Kafka client will not be initialized.');
+    return;
+  }
+  if (kafkaConnected && kafkaProducerInstance) return;
+
   try {
     const kafka = new Kafka({
       clientId: kafkaClientId,
       brokers: kafkaBroker.split(','),
-      logLevel: KafkaLogLevel.WARN, // Adjust as needed (ERROR, WARN, INFO, DEBUG)
-      // Add SSL/SASL configuration here if your Kafka broker requires it
-      // ssl: true,
-      // sasl: { mechanism: 'plain', username: 'xxx', password: 'yyy' }
+      logLevel: KafkaLogLevel.WARN,
     });
 
-    kafkaProducer = kafka.producer({
-      allowAutoTopicCreation: true, // Set to false in production if topics should be pre-created
+    const producer = kafka.producer({ allowAutoTopicCreation: true });
+    await producer.connect();
+    kafkaProducerInstance = producer;
+    kafkaConnected = true;
+    console.info('Kafka Producer connected successfully.');
+
+    producer.on('disconnect', () => {
+      console.warn('Kafka Producer disconnected.');
+      kafkaConnected = false;
+      kafkaProducerInstance = undefined;
+      // Optional: Implement reconnection logic
     });
-    // kafkaProducer.connect() // Connect when needed or at app startup
-
-    kafkaConsumer = kafka.consumer({ groupId: kafkaGroupId });
-    // kafkaConsumer.connect() // Connect when needed or at app startup
-    // kafkaConsumer.subscribe({ topic: 'some-topic', fromBeginning: true }) // Subscribe to topics
-
-    console.info('Kafka client configured. Producer and Consumer initialized (not yet connected).');
-
-    kafkaProducer.on('connect', () => console.info('Kafka Producer connected successfully.'));
-    kafkaProducer.on('disconnect', () => console.warn('Kafka Producer disconnected.'));
-    kafkaConsumer.on('connect', () => console.info('Kafka Consumer connected successfully.'));
-    kafkaConsumer.on('disconnect', () => console.warn('Kafka Consumer disconnected.'));
-    // Handle other Kafka events like 'producer.network.request_timeout', 'consumer.crash', etc.
-
   } catch (error) {
-    console.error('Failed to initialize Kafka client:', error);
+    console.error('Failed to initialize or connect Kafka client:', error);
+    kafkaConnected = false;
+    kafkaProducerInstance = undefined;
   }
-} else {
-  console.warn(
-    'KAFKA_BROKER environment variable is not set. Kafka client will not be initialized.'
-  );
-}
+};
 
-// --- RabbitMQ Configuration ---
-let rabbitMQChannel: amqp.Channel | undefined;
-let rabbitMQConnection: amqp.Connection | undefined;
+// Call initializeKafka at startup (e.g., in a global setup file or when first needed)
+// For Next.js server-side, this might be tricky due to module caching. Lazy connection in send/consume is safer.
 
-const rabbitMQUrl = process.env.RABBITMQ_URL; // e.g., "amqp://localhost" or "amqp://user:pass@host:port/vhost"
+export const getKafkaProducer = async (): Promise<Producer | undefined> => {
+  if (!kafkaProducerInstance || !kafkaConnected) {
+    await initializeKafka();
+  }
+  return kafkaProducerInstance;
+};
 
-if (rabbitMQUrl) {
-  // Function to connect and create channel, can be called at startup or on demand
-  const connectRabbitMQ = async () => {
-    try {
-      rabbitMQConnection = await amqp.connect(rabbitMQUrl);
-      rabbitMQChannel = await rabbitMQConnection.createChannel();
-      console.info('RabbitMQ connected and channel created successfully.');
-
-      rabbitMQConnection.on('error', (err) => {
-        console.error('RabbitMQ connection error:', err.message);
-        // Implement reconnection logic if needed
-      });
-      rabbitMQConnection.on('close', () => {
-        console.warn('RabbitMQ connection closed. Attempting to reconnect...');
-        // Implement reconnection logic if needed
-        // setTimeout(connectRabbitMQ, 5000); // Example simple reconnect
-      });
-
-      // You can assert exchanges and queues here if needed
-      // await rabbitMQChannel.assertExchange('kipochi_exchange', 'direct', { durable: true });
-      // await rabbitMQChannel.assertQueue('kipochi_queue', { durable: true });
-      // await rabbitMQChannel.bindQueue('kipochi_queue', 'kipochi_exchange', 'routing_key');
-
-    } catch (error) {
-      console.error('Failed to connect to RabbitMQ or create channel:', error);
-      // Handle error, possibly retry connection
-    }
-  };
-  // connectRabbitMQ(); // Optionally connect at startup
-  console.info('RabbitMQ client configured (not yet connected). Call connectRabbitMQ() to establish connection.');
-
-} else {
-  console.warn(
-    'RABBITMQ_URL environment variable is not set. RabbitMQ client will not be initialized.'
-  );
-}
-
-
-// Placeholder functions for interacting with the message brokers
-// These would be expanded with actual message sending/receiving logic
-
-// Kafka Producer Example
-export const sendKafkaMessage = async (topic: string, messages: Array<{ key?: string; value: string }>) => {
-  if (!kafkaProducer) {
-    console.warn('Kafka producer is not initialized. Message not sent.');
+export const sendKafkaMessage = async (topic: string, messages: Array<{ key?: string; value: string }>): Promise<boolean> => {
+  const producer = await getKafkaProducer();
+  if (!producer) {
+    console.warn(`Kafka producer is not available. Message to topic "${topic}" not sent.`);
     return false;
   }
   try {
-    if (!kafkaProducer.events.CONNECT) { // Simple check, real check might be more robust
-        await kafkaProducer.connect();
-    }
-    await kafkaProducer.send({ topic, messages });
-    console.info(`Message sent to Kafka topic "${topic}"`);
+    await producer.send({ topic, messages });
+    console.info(`Message sent to Kafka topic "${topic}". Count: ${messages.length}`);
     return true;
   } catch (error) {
     console.error(`Error sending message to Kafka topic "${topic}":`, error);
@@ -113,72 +75,156 @@ export const sendKafkaMessage = async (topic: string, messages: Array<{ key?: st
   }
 };
 
-// Kafka Consumer Example (conceptual, actual consumption is more complex)
-// export const consumeKafkaMessages = async (topic: string, eachMessageCallback: (payload: { topic: string, partition: number, message: any }) => Promise<void>) => {
-//   if (!kafkaConsumer) {
-//     console.warn('Kafka consumer is not initialized.');
-//     return;
+// Conceptual Kafka Consumer Setup (typically runs as a separate service or worker)
+export const createKafkaConsumer = async (groupId: string = kafkaGroupId): Promise<Consumer | undefined> => {
+   if (!kafkaBroker) {
+    console.warn('KAFKA_BROKER environment variable is not set. Kafka consumer cannot be created.');
+    return undefined;
+  }
+  try {
+    const kafka = new Kafka({ clientId: `${kafkaClientId}-consumer-${groupId}`, brokers: kafkaBroker.split(','), logLevel: KafkaLogLevel.WARN });
+    const consumer = kafka.consumer({ groupId });
+    await consumer.connect();
+    console.info(`Kafka Consumer for group "${groupId}" connected.`);
+    
+    consumer.on('disconnect', () => console.warn(`Kafka Consumer for group "${groupId}" disconnected.`));
+    consumer.on('crash', (e) => console.error(`Kafka Consumer for group "${groupId}" crashed.`, e));
+    // Handle other events
+    return consumer;
+  } catch (error) {
+    console.error(`Failed to create or connect Kafka consumer for group "${groupId}":`, error);
+    return undefined;
+  }
+};
+
+// Example of how a service would use the consumer
+// async function setupPaymentEventsConsumer(handler: EachMessageHandler) {
+//   const consumer = await createKafkaConsumer('payment-events-consumer-group');
+//   if (consumer) {
+//     await consumer.subscribe({ topic: KAFKA_TOPIC_PAYMENT_EVENTS, fromBeginning: true });
+//     await consumer.run({ eachMessage: handler });
 //   }
-//   try {
-//     await kafkaConsumer.subscribe({ topic, fromBeginning: true });
-//     await kafkaConsumer.run({
-//       eachMessage: eachMessageCallback,
-//     });
-//   } catch (error) {
-//     console.error(`Error consuming messages from Kafka topic "${topic}":`, error);
-//   }
-// };
+// }
 
 
-// RabbitMQ Publish Example
-export const publishRabbitMQMessage = async (exchange: string, routingKey: string, content: Buffer | string | object) => {
-  if (!rabbitMQChannel) {
-    console.warn('RabbitMQ channel is not initialized. Message not published.');
-    // Optionally try to connect here if lazy loading
-    // await connectRabbitMQ();
-    // if (!rabbitMQChannel) return false;
+// --- RabbitMQ Configuration ---
+let rabbitMQConnectionInstance: Connection | undefined;
+let rabbitMQChannelInstance: Channel | undefined;
+let rabbitMQConnected = false;
+
+const rabbitMQUrl = process.env.RABBITMQ_URL;
+
+// Define RabbitMQ Exchanges and Queues (examples)
+export const RABBITMQ_EXCHANGE_MAIN = 'kipochi_main_exchange';
+export const RABBITMQ_QUEUE_PAYMENT_NOTIFICATIONS = 'kipochi_payment_notifications_queue';
+export const RABBITMQ_ROUTING_KEY_PAYMENT_CONFIRMED = 'payment.confirmed';
+export const RABBITMQ_ROUTING_KEY_CAMPAIGN_CREATED = 'campaign.created';
+
+
+const initializeRabbitMQ = async () => {
+  if (!rabbitMQUrl) {
+    console.warn('RABBITMQ_URL environment variable is not set. RabbitMQ client will not be initialized.');
+    return;
+  }
+  if (rabbitMQConnected && rabbitMQChannelInstance) return;
+
+  try {
+    rabbitMQConnectionInstance = await amqp.connect(rabbitMQUrl);
+    rabbitMQChannelInstance = await rabbitMQConnectionInstance.createChannel();
+    rabbitMQConnected = true;
+    console.info('RabbitMQ connected and channel created successfully.');
+
+    // Assert exchange (idempotent)
+    await rabbitMQChannelInstance.assertExchange(RABBITMQ_EXCHANGE_MAIN, 'direct', { durable: true });
+
+    rabbitMQConnectionInstance.on('error', (err) => {
+      console.error('RabbitMQ connection error:', err.message);
+      rabbitMQConnected = false;
+      rabbitMQChannelInstance = undefined;
+      rabbitMQConnectionInstance = undefined;
+    });
+    rabbitMQConnectionInstance.on('close', () => {
+      console.warn('RabbitMQ connection closed.');
+      rabbitMQConnected = false;
+      rabbitMQChannelInstance = undefined;
+      rabbitMQConnectionInstance = undefined;
+    });
+  } catch (error) {
+    console.error('Failed to connect to RabbitMQ or create channel:', error);
+    rabbitMQConnected = false;
+  }
+};
+
+export const getRabbitMQChannel = async (): Promise<Channel | undefined> => {
+  if (!rabbitMQChannelInstance || !rabbitMQConnected) {
+    await initializeRabbitMQ();
+  }
+  return rabbitMQChannelInstance;
+};
+
+export const publishRabbitMQMessage = async (exchange: string, routingKey: string, content: object): Promise<boolean> => {
+  const channel = await getRabbitMQChannel();
+  if (!channel) {
+    console.warn(`RabbitMQ channel is not available. Message to exchange "${exchange}", routing key "${routingKey}" not published.`);
     return false;
   }
   try {
-    const message = Buffer.isBuffer(content) ? content : Buffer.from(typeof content === 'object' ? JSON.stringify(content) : content);
-    rabbitMQChannel.publish(exchange, routingKey, message, { persistent: true });
+    const message = Buffer.from(JSON.stringify(content));
+    channel.publish(exchange, routingKey, message, { persistent: true });
     console.info(`Message published to RabbitMQ exchange "${exchange}" with routing key "${routingKey}"`);
     return true;
   } catch (error) {
-    console.error(`Error publishing message to RabbitMQ exchange "${exchange}":`, error);
-    // Handle channel/connection errors and potentially try to republish
+    console.error(`Error publishing message to RabbitMQ exchange "${exchange}", routing key "${routingKey}":`, error);
     return false;
   }
 };
 
-// RabbitMQ Consume Example (conceptual)
-// export const consumeRabbitMQMessages = async (queueName: string, onMessageCallback: (msg: amqp.ConsumeMessage | null) => void) => {
-//   if (!rabbitMQChannel) {
-//     console.warn('RabbitMQ channel is not initialized.');
-//     return;
-//   }
-//   try {
-//     await rabbitMQChannel.consume(queueName, (msg) => {
-//       onMessageCallback(msg);
+// Conceptual RabbitMQ Consumer Setup
+// async function setupPaymentNotificationsConsumer(handler: (msg: amqp.ConsumeMessage | null) => void) {
+//   const channel = await getRabbitMQChannel();
+//   if (channel) {
+//     await channel.assertQueue(RABBITMQ_QUEUE_PAYMENT_NOTIFICATIONS, { durable: true });
+//     await channel.bindQueue(RABBITMQ_QUEUE_PAYMENT_NOTIFICATIONS, RABBITMQ_EXCHANGE_MAIN, RABBITMQ_ROUTING_KEY_PAYMENT_CONFIRMED);
+//     channel.consume(RABBITMQ_QUEUE_PAYMENT_NOTIFICATIONS, (msg) => {
 //       if (msg) {
-//         // rabbitMQChannel.ack(msg); // Acknowledge message after processing
+//         handler(msg);
+//         // channel.ack(msg); // Acknowledge after processing
 //       }
 //     });
-//     console.info(`Consuming messages from RabbitMQ queue "${queueName}"`);
-//   } catch (error) {
-//     console.error(`Error consuming messages from RabbitMQ queue "${queueName}":`, error);
+//     console.info(`Consuming messages from RabbitMQ queue "${RABBITMQ_QUEUE_PAYMENT_NOTIFICATIONS}"`);
 //   }
-// };
+// }
 
 
-// Graceful shutdown (conceptual, depends on server lifecycle)
-// export const disconnectMessageBrokers = async () => {
-//   if (kafkaProducer) await kafkaProducer.disconnect();
-//   if (kafkaConsumer) await kafkaConsumer.disconnect();
-//   if (rabbitMQChannel) await rabbitMQChannel.close();
-//   if (rabbitMQConnection) await rabbitMQConnection.close();
-//   console.info('Disconnected from message brokers.');
-// };
+// Optional: Graceful shutdown
+export const disconnectMessageBrokers = async () => {
+  if (kafkaProducerInstance) {
+    try {
+      await kafkaProducerInstance.disconnect();
+      console.info('Kafka Producer disconnected.');
+    } catch (e) { console.error("Error disconnecting Kafka producer", e); }
+  }
+  // Disconnect consumers if managed centrally - usually consumers run in separate processes
+  // if (kafkaConsumerInstance) await kafkaConsumerInstance.disconnect();
 
-// Export clients if direct access is needed, though prefer service functions
-export { kafkaProducer, kafkaConsumer, rabbitMQChannel, rabbitMQConnection };
+  if (rabbitMQChannelInstance) {
+    try {
+      await rabbitMQChannelInstance.close();
+      console.info('RabbitMQ Channel closed.');
+    } catch (e) { console.error("Error closing RabbitMQ channel", e); }
+  }
+  if (rabbitMQConnectionInstance) {
+    try {
+      await rabbitMQConnectionInstance.close();
+      console.info('RabbitMQ Connection closed.');
+    } catch (e) { console.error("Error closing RabbitMQ connection", e); }
+  }
+  kafkaConnected = false;
+  rabbitMQConnected = false;
+};
+
+// Initialize on load (optional, depends on deployment strategy)
+// initializeKafka();
+// initializeRabbitMQ();
+
+export { kafkaProducerInstance as kafkaProducer, kafkaConsumerInstance as kafkaConsumer, rabbitMQChannelInstance as rabbitMQChannel };

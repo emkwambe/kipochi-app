@@ -5,11 +5,14 @@ import type { Campaign, Donation, ImpactStory, UserProfile } from '@/lib/types';
 import { sendWhatsAppMessage } from '@/ai/flows/send-whatsapp-message';
 import { sendSms } from './smsService'; // Mocked
 import { sendEmail } from './emailService'; // Mocked
-import { findUserById } from './userService'; // To get contact details
+import { findUserById, findUserByPhoneNumber } from './userService'; 
+import { getCampaignByIdService } from './campaignService';
+import { KAFKA_TOPIC_PAYMENT_EVENTS, KAFKA_TOPIC_CAMPAIGN_EVENTS, createKafkaConsumer } from '@/lib/messageBroker';
+import type { EachMessageHandler } from 'kafkajs';
 
 const logNotificationServiceAudit = (
   action: string,
-  status: 'SUCCESS' | 'FAILURE' | 'ATTEMPTED' | 'SKIPPED',
+  status: 'SUCCESS' | 'FAILURE' | 'ATTEMPTED' | 'SKIPPED' | 'PROCESSING',
   details?: object
 ) => {
   const logEntry = {
@@ -24,18 +27,15 @@ const logNotificationServiceAudit = (
 };
 
 interface RecipientContactDetails {
-  whatsapp?: string; // Phone number for WhatsApp
+  whatsapp?: string; 
   email?: string;
-  sms?: string; // Phone number for SMS
+  sms?: string; 
 }
 
-/**
- * Sends a donation receipt notification through available channels.
- */
 export async function sendDonationReceiptNotification(
   donation: Donation,
   campaign: Campaign,
-  user?: UserProfile | null // Registered user, if available
+  user?: UserProfile | null 
 ): Promise<void> {
   const actionDetails = {
     donationId: donation.id,
@@ -50,44 +50,41 @@ export async function sendDonationReceiptNotification(
   if (user) {
     recipientDetails.email = user.email;
     recipientDetails.sms = user.phoneNumber;
-    // Assuming WhatsApp number is same as registered phone number for simplicity
-    // In a real app, user might have a separate WhatsApp number or opt-in preference
     recipientDetails.whatsapp = user.phoneNumber;
-  } else {
-    // If anonymous donor, we might only have WhatsApp if donation came via bot
-    // Or, if web form collected a WA number explicitly for receipt
-    // For now, if no user, we rely on donation.donorId if it implies a WA number (e.g. from bot)
-    // This logic needs refinement based on how donor contact info is captured for anonymous web donations.
-    if (donation.paymentMethod?.toLowerCase().includes('whatsapp') && donation.donorId) { // donorId might be the WhatsApp sender ID
-         recipientDetails.whatsapp = donation.donorId;
-    }
+  } else if (donation.donorId) { // If donation has a donorId (could be WA phone number from bot context)
+      const potentialUserByPhone = await findUserByPhoneNumber(donation.donorId);
+      if(potentialUserByPhone) {
+        recipientDetails.email = potentialUserByPhone.email;
+        recipientDetails.sms = potentialUserByPhone.phoneNumber;
+        recipientDetails.whatsapp = potentialUserByPhone.phoneNumber;
+      } else {
+        // Assume donorId IS the WhatsApp number if no user profile is found
+        recipientDetails.whatsapp = donation.donorId;
+      }
   }
+
 
   const baseMessage = `Thank you, ${donation.donorName}, for your generous donation of ${donation.amount} ${donation.currency || 'KES'} to "${campaign.name}"! Your Transaction ID: ${donation.transactionId}.`;
 
-  // Send via WhatsApp
   if (recipientDetails.whatsapp) {
     let whatsappMessage = `${baseMessage}\n\nWe've attached your receipt.`;
     if (donation.recurringDetails && donation.recurringDetails.status === 'active') {
       whatsappMessage += `\nThis is the first of your ${donation.recurringDetails.frequency} recurring donations. Next one is on ${new Date(donation.recurringDetails.nextDonationDate || Date.now()).toLocaleDateString()}.`;
     }
-
     const whatsAppSent = await sendWhatsAppMessage({
       phoneNumber: recipientDetails.whatsapp,
       message: whatsappMessage,
-      mediaDataUri: donation.receiptImage, // Send receipt image if available
+      mediaDataUri: donation.receiptImage, 
     });
     logNotificationServiceAudit('SEND_DONATION_RECEIPT_WHATSAPP', whatsAppSent.success ? 'SUCCESS' : 'FAILURE', { ...actionDetails, recipient: recipientDetails.whatsapp, error: whatsAppSent.error });
   } else {
     logNotificationServiceAudit('SEND_DONATION_RECEIPT_WHATSAPP', 'SKIPPED', { ...actionDetails, reason: 'No WhatsApp contact' });
   }
 
-  // Send via Email (Mocked)
   if (recipientDetails.email) {
     const emailSubject = `Your Donation Receipt for ${campaign.name}`;
     let emailBody = `<p>${baseMessage}</p><p>Thank you for your support!</p>`;
     if (donation.receiptImage) {
-      // In a real email, you might attach the image or link to it.
       emailBody += `<p>Your receipt image is being processed (simulated attachment/link).</p><img src="${donation.receiptImage}" alt="Donation Receipt" style="max-width: 300px;" />`;
     }
      if (donation.recurringDetails && donation.recurringDetails.status === 'active') {
@@ -99,9 +96,8 @@ export async function sendDonationReceiptNotification(
     logNotificationServiceAudit('SEND_DONATION_RECEIPT_EMAIL', 'SKIPPED', { ...actionDetails, reason: 'No Email contact' });
   }
 
-  // Send via SMS (Mocked)
   if (recipientDetails.sms) {
-    let smsMessage = `${baseMessage.substring(0, 120)}... Details sent to other channels. Kipochi.`; // Keep SMS brief
+    let smsMessage = `${baseMessage.substring(0, 120)}... Details sent to other channels. Kipochi.`; 
     const smsSent = await sendSms(recipientDetails.sms, smsMessage);
     logNotificationServiceAudit('SEND_DONATION_RECEIPT_SMS', smsSent.success ? 'SUCCESS' : 'FAILURE', { ...actionDetails, recipient: recipientDetails.sms, error: smsSent.error });
   } else {
@@ -109,13 +105,10 @@ export async function sendDonationReceiptNotification(
   }
 }
 
-/**
- * Sends a campaign update notification.
- */
 export async function sendCampaignUpdateNotification(
   campaign: Campaign,
   updateDetails: { title: string; summary?: string; mediaDataUri?: string },
-  target: { whatsappGroupId?: string; /* emailList?: string[]; smsList?: string[] */ } // Future: target specific user lists
+  target: { whatsappGroupId?: string; } 
 ): Promise<void> {
   const actionDetails = { campaignId: campaign.id, updateTitle: updateDetails.title, target };
   logNotificationServiceAudit('SEND_CAMPAIGN_UPDATE_ATTEMPT', 'ATTEMPTED', actionDetails);
@@ -129,7 +122,6 @@ export async function sendCampaignUpdateNotification(
   }
   message += `\n\nCheck the campaign page for more details!`;
 
-  // Send to WhatsApp Group
   if (target.whatsappGroupId) {
     const result = await sendWhatsAppMessage({
       phoneNumber: target.whatsappGroupId,
@@ -140,22 +132,8 @@ export async function sendCampaignUpdateNotification(
   } else {
      logNotificationServiceAudit('SEND_CAMPAIGN_UPDATE_WHATSAPP_GROUP', 'SKIPPED', { ...actionDetails, reason: 'No WhatsApp Group ID' });
   }
-
-  // Placeholder for Email list sending
-  // if (target.emailList && target.emailList.length > 0) {
-  //   logNotificationServiceAudit('SEND_CAMPAIGN_UPDATE_EMAIL_LIST', 'SKIPPED', { ...actionDetails, reason: 'Email list sending not implemented' });
-  // }
-
-  // Placeholder for SMS list sending
-  // if (target.smsList && target.smsList.length > 0) {
-  //   logNotificationServiceAudit('SEND_CAMPAIGN_UPDATE_SMS_LIST', 'SKIPPED', { ...actionDetails, reason: 'SMS list sending not implemented' });
-  // }
 }
 
-/**
- * Sends a reminder notification.
- * This is a placeholder; actual reminder logic (scheduling, triggers) is complex.
- */
 export async function sendReminderNotification(
   reminderType: 'recurring_donation_due' | 'campaign_ending_soon',
   details: { campaignName: string; donorName?: string; amount?: number; currency?: string; nextDonationDate?: string; campaignEndDate?: string; },
@@ -192,9 +170,6 @@ export async function sendReminderNotification(
   }
 }
 
-/**
- * Sends a notification when a new campaign is created, primarily to a WhatsApp group if configured.
- */
 export async function sendNewCampaignNotification(
   campaign: Campaign
 ): Promise<void> {
@@ -212,7 +187,115 @@ export async function sendNewCampaignNotification(
   } else {
     logNotificationServiceAudit('SEND_NEW_CAMPAIGN_NOTIFICATION_WHATSAPP', 'SKIPPED', { ...actionDetails, reason: 'Not a group-only campaign or no WhatsApp Group ID' });
   }
-
-  // Potentially send email to admin/organizer or a mailing list
-  // logNotificationServiceAudit('SEND_NEW_CAMPAIGN_NOTIFICATION_EMAIL', 'SKIPPED', { ...actionDetails, reason: 'Email notification for new campaign not implemented' });
 }
+
+
+// --- Event Consumers (Conceptual) ---
+
+// Handler for Payment Events
+const handlePaymentEvent: EachMessageHandler = async ({ topic, partition, message }) => {
+  logNotificationServiceAudit('KAFKA_PAYMENT_EVENT_RECEIVED', 'PROCESSING', { topic, partition, offset: message.offset });
+  try {
+    if (!message.value) {
+        logNotificationServiceAudit('KAFKA_PAYMENT_EVENT_HANDLER', 'FAILURE', { reason: 'Empty message value' });
+        return;
+    }
+    const eventData = JSON.parse(message.value.toString());
+    logNotificationServiceAudit('KAFKA_PAYMENT_EVENT_PARSED', 'PROCESSING', { eventType: eventData.eventType, donationId: eventData.payload?.donationId });
+
+    if (eventData.eventType === 'PaymentSucceeded' || eventData.eventType === 'PaymentConfirmed') {
+      const { donationId, campaignId, donorId } = eventData.payload;
+      const donationDetails = eventData.payload as Donation; // Assuming payload structure matches Donation
+      
+      if (!donationId || !campaignId) {
+         logNotificationServiceAudit('KAFKA_PAYMENT_EVENT_HANDLER', 'FAILURE', { eventType: eventData.eventType, reason: 'Missing donationId or campaignId' });
+         return;
+      }
+
+      const campaign = await getCampaignByIdService(campaignId);
+      if (!campaign) {
+        logNotificationServiceAudit('KAFKA_PAYMENT_EVENT_HANDLER', 'FAILURE', { eventType: eventData.eventType, donationId, campaignId, reason: 'Campaign not found for notification' });
+        return;
+      }
+
+      let userProfile: UserProfile | null = null;
+      if (donorId) {
+        userProfile = await findUserById(donorId);
+      }
+      
+      await sendDonationReceiptNotification(donationDetails, campaign, userProfile);
+      logNotificationServiceAudit('KAFKA_PAYMENT_EVENT_HANDLER', 'SUCCESS', { eventType: eventData.eventType, donationId });
+    }
+    // Handle other payment event types if needed (e.g., PaymentFailed, RefundProcessed)
+  } catch (error: any) {
+    logNotificationServiceAudit('KAFKA_PAYMENT_EVENT_HANDLER', 'FAILURE', { error: error.message, originalMessage: message.value?.toString() });
+  }
+};
+
+// Handler for Campaign Events
+const handleCampaignEvent: EachMessageHandler = async ({ topic, partition, message }) => {
+  logNotificationServiceAudit('KAFKA_CAMPAIGN_EVENT_RECEIVED', 'PROCESSING', { topic, partition, offset: message.offset });
+   try {
+    if (!message.value) {
+        logNotificationServiceAudit('KAFKA_CAMPAIGN_EVENT_HANDLER', 'FAILURE', { reason: 'Empty message value' });
+        return;
+    }
+    const eventData = JSON.parse(message.value.toString());
+    logNotificationServiceAudit('KAFKA_CAMPAIGN_EVENT_PARSED', 'PROCESSING', { eventType: eventData.eventType, campaignId: eventData.payload?.campaignId });
+
+    if (eventData.eventType === 'CampaignCreated') {
+      const campaignDetails = eventData.payload as Campaign; // Assuming payload matches Campaign structure
+      if (!campaignDetails || !campaignDetails.id) {
+        logNotificationServiceAudit('KAFKA_CAMPAIGN_EVENT_HANDLER', 'FAILURE', {eventType: eventData.eventType, reason: 'Missing campaignDetails or campaignId'});
+        return;
+      }
+      await sendNewCampaignNotification(campaignDetails);
+      logNotificationServiceAudit('KAFKA_CAMPAIGN_EVENT_HANDLER', 'SUCCESS', { eventType: eventData.eventType, campaignId: campaignDetails.id });
+    } else if (eventData.eventType === 'ImpactStoryAdded') {
+      const { campaignId, title, summary, mediaUrl } = eventData.payload;
+       const mediaDataUri = eventData.payload.mediaDataUri || mediaUrl; // Prefer data URI if present
+      if (!campaignId || !title) {
+          logNotificationServiceAudit('KAFKA_CAMPAIGN_EVENT_HANDLER', 'FAILURE', {eventType: eventData.eventType, reason: 'Missing campaignId or title for impact story'});
+          return;
+      }
+      const campaign = await getCampaignByIdService(campaignId);
+      if (campaign && campaign.isGroupOnly && campaign.whatsAppGroupId) {
+        await sendCampaignUpdateNotification(
+          campaign,
+          { title, summary, mediaDataUri },
+          { whatsappGroupId: campaign.whatsAppGroupId }
+        );
+      }
+       logNotificationServiceAudit('KAFKA_CAMPAIGN_EVENT_HANDLER', 'SUCCESS', { eventType: eventData.eventType, campaignId });
+    }
+    // Handle other campaign event types (CampaignUpdated, CampaignGoalReached, etc.)
+  } catch (error: any) {
+    logNotificationServiceAudit('KAFKA_CAMPAIGN_EVENT_HANDLER', 'FAILURE', { error: error.message, originalMessage: message.value?.toString() });
+  }
+};
+
+
+// Initialize Consumers (conceptual - this would run in a worker process)
+// async function startNotificationConsumers() {
+//   console.log("[NOTIFICATION_SERVICE_INFO] Initializing Kafka consumers for notifications...");
+//   const paymentConsumer = await createKafkaConsumer('notification-service-payments-group');
+//   if (paymentConsumer) {
+//     await paymentConsumer.subscribe({ topic: KAFKA_TOPIC_PAYMENT_EVENTS, fromBeginning: false }); // false: only new messages
+//     await paymentConsumer.run({ eachMessage: handlePaymentEvent });
+//   } else {
+//      console.error("[NOTIFICATION_SERVICE_ERROR] Failed to start Kafka consumer for payment events.");
+//   }
+
+//   const campaignConsumer = await createKafkaConsumer('notification-service-campaigns-group');
+//   if (campaignConsumer) {
+//     await campaignConsumer.subscribe({ topic: KAFKA_TOPIC_CAMPAIGN_EVENTS, fromBeginning: false });
+//     await campaignConsumer.run({ eachMessage: handleCampaignEvent });
+//   } else {
+//     console.error("[NOTIFICATION_SERVICE_ERROR] Failed to start Kafka consumer for campaign events.");
+//   }
+// }
+
+// // Call this function when your application/worker starts
+// if (process.env.RUN_KAFKA_CONSUMERS === 'true') { // Control via env var
+//    startNotificationConsumers().catch(console.error);
+// }
