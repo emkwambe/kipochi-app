@@ -13,6 +13,9 @@ export interface PaymentResult {
   message?: string; // User-friendly message
 }
 
+// Define FX Buffer Percentage
+const FX_BUFFER_PERCENTAGE = 0.05; // 5% buffer
+
 /**
  * Simulates processing a payment through a specified payment gateway.
  * In a real application, this would involve API calls to the respective payment providers.
@@ -46,17 +49,19 @@ export async function processPayment(
     case 'm-pesa':
     case 'airtel money':
       // Simulate a higher chance of success for mobile money
-      if (Math.random() > 0.1) { // 90% success rate
+      if (Math.random() > 0.1) { // 90% success rate for direct API
         paymentGatewayResult = {
           success: true,
           transactionId: `SIM_MP_${Date.now()}${Math.random().toString(36).substring(2, 8)}`,
           paymentGatewayReference: `REF_MOB_${Date.now()}`,
           message: `Payment of ${currency} ${amount} via ${method} for "${campaignName}" initiated successfully. Waiting for confirmation.`,
         };
-      } else {
+      } else { // 10% failure - simulate USSD fallback
+        console.log(`[PAYMENT_SERVICE_INFO] Direct API for ${method} failed. Simulating USSD push fallback to user ${donorName} (phone: ${phoneNumber || 'N/A'}) for amount ${amount} ${currency}.`);
         paymentGatewayResult = {
-          success: false,
-          error: 'Simulated mobile money transaction failure (e.g., insufficient funds, timeout).',
+          success: false, // The direct API call failed
+          error: `Simulated ${method} API failure. A USSD prompt would be sent to your phone to complete the payment of ${amount} ${currency}. Please check your phone.`,
+          // In a real system, we might have a status like 'PENDING_USSD_CONFIRMATION'
         };
       }
       break;
@@ -80,11 +85,17 @@ export async function processPayment(
     case 'worldremit':
     case 'nala':
     case 'sendwave':
-       paymentGatewayResult = { // Assume these are more manual or always successful in simulation
+       const originalAmount = amount;
+       const bufferedAmount = originalAmount * (1 + FX_BUFFER_PERCENTAGE);
+       console.log(`[PAYMENT_SERVICE_INFO] International payment via ${method}. Original amount: ${originalAmount} ${currency}. FX Buffer: ${FX_BUFFER_PERCENTAGE*100}%. Buffered amount for processing: ${bufferedAmount.toFixed(2)} ${currency}.`);
+       
+       // For simulation, the success message will reflect the original amount for user clarity,
+       // while acknowledging the internal buffer application.
+       paymentGatewayResult = {
           success: true,
           transactionId: `SIM_INTL_${Date.now()}${Math.random().toString(36).substring(2, 8)}`,
           paymentGatewayReference: `REF_INTL_${Date.now()}`,
-          message: `International payment via ${method} for "${campaignName}" of ${currency} ${amount} acknowledged.`,
+          message: `International payment via ${method} for "${campaignName}" of ${currency} ${originalAmount} acknowledged. An FX buffer was applied for processing.`,
         };
         break;
     default:
@@ -108,3 +119,4 @@ export async function processPayment(
 
   return paymentGatewayResult;
 }
+
