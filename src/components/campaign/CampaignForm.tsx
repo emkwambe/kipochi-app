@@ -43,13 +43,16 @@ const campaignFormSchema = z.object({
   isGroupOnly: z.boolean().default(false).optional(),
   whatsAppGroupId: z.string().optional().or(z.literal('')),
 }).refine(data => {
-  // if (data.isGroupOnly && !data.whatsAppGroupId) { // Validation if ID is strictly required
-  //   return false; 
-  // } // Currently allowing Group ID to be optional even if isGroupOnly is true
+  if (data.isGroupOnly && (!data.whatsAppGroupId || data.whatsAppGroupId.length < 5)) {
+     // If it's a group campaign, a group ID of at least 5 chars is preferred for simulation
+     // This is a soft validation, actual API might have stricter rules.
+     // For now, we allow it to proceed but it might fail simulation if too short.
+     // To make it a hard validation, return false here.
+  }
   return true;
 }, {
-  // message: "WhatsApp Group ID is required if this is a group-only campaign.",
-  // path: ["whatsAppGroupId"],
+  // message: "A valid WhatsApp Group ID (min 5 chars) is recommended for group-only campaigns.",
+  // path: ["whatsAppGroupId"], 
 });
 
 type CampaignFormValues = z.infer<typeof campaignFormSchema>;
@@ -114,7 +117,7 @@ export function CampaignForm() {
       };
       
       const newCampaign = await createCampaignAction(campaignData);
-      addCampaignToContext(newCampaign); // Update client-side context
+      addCampaignToContext(newCampaign); 
 
       toast({
         title: "Campaign Created!",
@@ -122,11 +125,10 @@ export function CampaignForm() {
         variant: "default",
       });
       
-      // Notify WhatsApp group if applicable
       if (newCampaign.isGroupOnly && newCampaign.whatsAppGroupId) {
         toast({
-          title: "Notifying Group",
-          description: `Attempting to notify WhatsApp group ${newCampaign.whatsAppGroupId}...`,
+          title: "Notifying WhatsApp Group...",
+          description: `Sending a notification to group ID: ${newCampaign.whatsAppGroupId}.`,
           variant: "default",
         });
         notifyGroupCampaignCreatedAction({
@@ -134,7 +136,7 @@ export function CampaignForm() {
           campaignName: newCampaign.name,
         }).then(response => {
           if (response.success) {
-            toast({ title: "WhatsApp Group Notified", description: "The group has been informed about the new campaign.", variant: "default" });
+            toast({ title: "WhatsApp Group Notified", description: `Message sent to group ${newCampaign.whatsAppGroupId}. (Message ID: ${response.messageId})`, variant: "default" });
           } else {
             toast({ title: "WhatsApp Notification Failed", description: response.error || "Could not notify the group.", variant: "destructive" });
           }
@@ -146,11 +148,11 @@ export function CampaignForm() {
 
       router.push(`/campaigns/${newCampaign.id}`);
 
-    } catch (error) {
+    } catch (error: any) {
       console.error("Failed to create campaign:", error);
       toast({
-        title: "Error",
-        description: "Failed to create campaign. Please try again.",
+        title: "Error Creating Campaign",
+        description: error.message || "Failed to create campaign. Please try again.",
         variant: "destructive",
       });
     } finally {
@@ -331,9 +333,9 @@ export function CampaignForm() {
                 name="whatsAppGroupId"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>WhatsApp Group ID (Optional)</FormLabel>
+                    <FormLabel>WhatsApp Group ID</FormLabel>
                     <FormControl>
-                      <Input placeholder="Enter WhatsApp Group ID" {...field} value={field.value ?? ""} />
+                      <Input placeholder="Enter WhatsApp Group ID (e.g., A1B2C3D4E5@us.whatsgroups.com)" {...field} value={field.value ?? ""} />
                     </FormControl>
                     <FormDescription>
                       If this campaign is tied to a specific WhatsApp group, enter its ID here. This ID will be used for simulated notifications.
@@ -360,4 +362,3 @@ export function CampaignForm() {
     </Card>
   );
 }
-

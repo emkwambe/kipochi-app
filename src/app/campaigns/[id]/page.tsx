@@ -55,22 +55,19 @@ const ImpactStoryForm = ({ campaignId, campaignName, isGroupCampaign, whatsAppGr
       reader.onloadend = async () => {
         const mediaDataUri = reader.result as string;
         
-        // Call the server action to generate summary and "save" the story
         const summaryResult = await generateStorySummaryAction({
           campaignId,
           title,
           mediaDataUri,
         });
 
-        // Prepare story data for context update based on server action response
         const storyDataForContext: Omit<ImpactStory, 'id' | 'date'> = {
           campaignId,
-          title: summaryResult.title, // Use title from input or potentially from server if it can change
+          title: summaryResult.title, 
           summary: summaryResult.summary,
-          mediaDataUri: summaryResult.mediaDataUri, // Use mediaDataUri from server action if it could be processed/changed
+          mediaDataUri: summaryResult.mediaDataUri, 
         };
         
-        // Add to client-side context
         const addedStory = addImpactStory(campaignId, storyDataForContext);
 
 
@@ -78,6 +75,11 @@ const ImpactStoryForm = ({ campaignId, campaignName, isGroupCampaign, whatsAppGr
              toast({ title: "Impact Story Added", description: `"${addedStory.title}" has been posted.`, variant: "default" });
              
              if (isGroupCampaign && whatsAppGroupId) {
+                toast({
+                    title: "Notifying WhatsApp Group...",
+                    description: `Sending a notification about "${addedStory.title}" to group ID: ${whatsAppGroupId}.`,
+                    variant: "default",
+                });
                 notifyWhatsAppGroupAboutStoryAction({
                     groupId: whatsAppGroupId,
                     campaignName: campaignName,
@@ -85,13 +87,13 @@ const ImpactStoryForm = ({ campaignId, campaignName, isGroupCampaign, whatsAppGr
                     storySummary: addedStory.summary,
                 }).then(response => {
                     if (response.success) {
-                        toast({ title: "WhatsApp Notification", description: "Group notified about the new story.", variant: "default" });
+                        toast({ title: "WhatsApp Group Notified", description: `Message sent to group ${whatsAppGroupId}. (Message ID: ${response.messageId})`, variant: "default" });
                     } else {
                         toast({ title: "WhatsApp Notification Failed", description: response.error || "Could not notify group.", variant: "destructive" });
                     }
                 }).catch(err => {
-                    console.error("Error calling notify action:", err);
-                    toast({ title: "WhatsApp Notification Error", description: "An unexpected error occurred.", variant: "destructive"})
+                    console.error("Error calling notifyWhatsAppGroupAboutStoryAction:", err);
+                    toast({ title: "WhatsApp Notification Error", description: "An unexpected error occurred while trying to notify the group.", variant: "destructive"})
                 });
              }
              
@@ -101,7 +103,7 @@ const ImpactStoryForm = ({ campaignId, campaignName, isGroupCampaign, whatsAppGr
              const fileInput = document.getElementById('impact-media-file') as HTMLInputElement;
              if(fileInput) fileInput.value = "";
         } else {
-             toast({ title: "Error", description: "Failed to add impact story to context.", variant: "destructive" });
+             toast({ title: "Error Adding Story", description: "Failed to add impact story to context.", variant: "destructive" });
         }
       };
       reader.onerror = (error) => {
@@ -110,9 +112,9 @@ const ImpactStoryForm = ({ campaignId, campaignName, isGroupCampaign, whatsAppGr
         setIsSubmitting(false); 
       };
 
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error creating impact story:", error);
-      toast({ title: "Error", description: "Failed to create impact story. Please try again.", variant: "destructive" });
+      toast({ title: "Error Creating Story", description: error.message || "Failed to create impact story. Please try again.", variant: "destructive" });
     } finally {
       setIsSubmitting(false);
     }
@@ -159,22 +161,21 @@ export default function CampaignDetailPage() {
   const [campaign, setCampaign] = useState<CampaignType | undefined>(undefined);
 
   useEffect(() => {
-    if (!isLoadingCampaigns) { // Only try to find campaign if data is loaded
+    if (!isLoadingCampaigns) { 
         const foundCampaign = getCampaignById(params.id as string);
         setCampaign(foundCampaign);
     }
   }, [params.id, getCampaignById, allCampaigns, isLoadingCampaigns]);
 
   const handleDonationSuccess = () => {
-    // Data will be updated via context from the makeDonationAction,
-    // and useEffect above will re-fetch the campaign if allCampaigns changes.
+    // Context updates trigger re-evaluation if allCampaigns changes
   };
 
   const handleStoryAdded = (newStory: ImpactStory) => {
-     // Similar to donations, context updates trigger re-evaluation.
+     // Context updates trigger re-evaluation if allCampaigns changes
   };
   
-  if (isLoadingCampaigns) { // Use context's isLoading state
+  if (isLoadingCampaigns) { 
      return (
       <AppLayout>
         <PageHeader title="Loading Campaign..." />
@@ -186,7 +187,7 @@ export default function CampaignDetailPage() {
     );
   }
 
-  if (!campaign && !isLoadingCampaigns) { // If not loading and campaign still not found
+  if (!campaign && !isLoadingCampaigns) { 
     return (
       <AppLayout>
         <PageHeader title="Campaign Not Found" />
@@ -199,7 +200,7 @@ export default function CampaignDetailPage() {
     );
   }
   
-  if(!campaign) { // Fallback if campaign is still undefined after loading logic
+  if(!campaign) { 
     return (
        <AppLayout>
         <PageHeader title="Error" />

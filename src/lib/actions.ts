@@ -60,9 +60,9 @@ type GenerateStorySummaryActionInput = z.infer<typeof GenerateStorySummaryAction
 
 
 const NotifyWhatsAppGroupActionInputSchema = z.object({
-  groupId: z.string().min(5, "WhatsApp Group ID must be valid."), // Basic validation
+  groupId: z.string().min(5, "WhatsApp Group ID must be valid."), // Basic validation for group ID
   campaignName: z.string().min(1, "Campaign name is required."),
-  storyTitle: z.string().optional(), // Optional for general campaign creation notification
+  storyTitle: z.string().optional(), 
   storySummary: z.string().optional(),
 });
 type NotifyWhatsAppGroupActionInput = z.infer<typeof NotifyWhatsAppGroupActionInputSchema>;
@@ -88,9 +88,6 @@ export async function createCampaignAction(
     donations: [],
     impactStories: [],
     startDate: new Date().toISOString(),
-    // currency is already handled by schema default
-    // isGroupOnly is already handled by schema default
-    // whatsAppGroupId is already handled by schema
   };
   
   await new Promise(resolve => setTimeout(resolve, 500)); 
@@ -205,8 +202,9 @@ export async function notifyWhatsAppGroupAboutStoryAction(
 ): Promise<SendWhatsAppMessageOutput> {
   const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
-    console.error("Server Action: Notify WhatsApp group (story) validation failed", validationResult.error.flatten());
-    throw new Error(`Invalid notification data: ${validationResult.error.flatten().fieldErrors}`);
+    const flatErrors = validationResult.error.flatten();
+    console.error("Server Action: Notify WhatsApp group (story) validation failed", flatErrors);
+    throw new Error(`Invalid notification data. Errors: ${JSON.stringify(flatErrors.fieldErrors)}`);
   }
   const input = validationResult.data;
 
@@ -214,6 +212,7 @@ export async function notifyWhatsAppGroupAboutStoryAction(
   const message = `📣 New Impact Story for "${input.campaignName}"!\n\nTitle: ${input.storyTitle}\n${input.storySummary ? `Summary: ${input.storySummary}\n` : ''}\nCheck out the campaign page for more details.`;
 
   try {
+    // The groupId from input is used as phoneNumber for the sendWhatsAppMessage flow
     const result = await sendWhatsAppMessage({
       phoneNumber: input.groupId, 
       message: message,
@@ -230,12 +229,13 @@ export async function notifyWhatsAppGroupAboutStoryAction(
 
 
 export async function notifyGroupCampaignCreatedAction(
-  rawInput: NotifyWhatsAppGroupActionInput // Reusing the schema, as it fits
+  rawInput: NotifyWhatsAppGroupActionInput 
 ): Promise<SendWhatsAppMessageOutput> {
   const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput);
    if (!validationResult.success) {
-    console.error("Server Action: Notify WhatsApp group (campaign creation) validation failed", validationResult.error.flatten());
-    throw new Error(`Invalid notification data: ${validationResult.error.flatten().fieldErrors}`);
+    const flatErrors = validationResult.error.flatten();
+    console.error("Server Action: Notify WhatsApp group (campaign creation) validation failed", flatErrors);
+    throw new Error(`Invalid notification data. Errors: ${JSON.stringify(flatErrors.fieldErrors)}`);
   }
   const input = validationResult.data;
 
@@ -243,6 +243,7 @@ export async function notifyGroupCampaignCreatedAction(
   const message = `Salaam! A new Kipochi fundraising campaign "${input.campaignName}" has been set up for this group. Let's make it a success! 🎉`;
 
   try {
+    // The groupId from input is used as phoneNumber for the sendWhatsAppMessage flow
     const result = await sendWhatsAppMessage({
       phoneNumber: input.groupId, 
       message: message,
@@ -256,3 +257,4 @@ export async function notifyGroupCampaignCreatedAction(
     };
   }
 }
+

@@ -11,7 +11,7 @@ import {ai} from '@/ai/genkit';
 import {z} from 'genkit';
 
 const SendWhatsAppMessageInputSchema = z.object({
-  phoneNumber: z.string().describe('The recipient\'s phone number in E.164 format (e.g., +12223334444).'),
+  phoneNumber: z.string().describe('The recipient\'s phone number or Group ID in a recognizable format (e.g., +12223334444 or a group identifier).'),
   message: z.string().describe('The text message content to send.'),
 });
 export type SendWhatsAppMessageInput = z.infer<typeof SendWhatsAppMessageInputSchema>;
@@ -28,24 +28,24 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
 }
 
 // This is a placeholder for an actual WhatsApp sending service.
-// In a real application, this would interact with the WhatsApp Business API.
-async function simulateSendWhatsAppMessage(phoneNumber: string, message: string): Promise<{success: boolean, messageId?: string, error?: string}> {
-  console.log(`Simulating sending WhatsApp message to ${phoneNumber}: "${message}"`);
+// In a real application, this would interact with the WhatsApp Business API via the WhatsApp Cloud API.
+async function simulateSendWhatsAppMessageToGroup(groupId: string, message: string): Promise<{success: boolean, messageId?: string, error?: string}> {
+  console.log(`Simulating sending WhatsApp message to Group ID ${groupId}: "${message}"`);
   // Simulate a successful send after a short delay
-  await new Promise(resolve => setTimeout(resolve, 500));
+  await new Promise(resolve => setTimeout(resolve, 500 + Math.random() * 500));
   
   // Simulate potential errors based on input for demonstration
-  if (!phoneNumber.startsWith('+')) {
-    return { success: false, error: "Invalid phone number format. Must be E.164." };
+  if (!groupId || groupId.length < 5) { // Basic check for a group ID
+    return { success: false, error: "Invalid Group ID format." };
   }
   if (message.length === 0) {
     return { success: false, error: "Message cannot be empty." };
   }
-  if (message.toLowerCase().includes("error_trigger")) { // for testing failure
-    return { success: false, error: "Simulated API error during send."};
+  if (message.toLowerCase().includes("error_trigger_whatsapp")) { // for testing failure
+    return { success: false, error: "Simulated WhatsApp API error during send."};
   }
 
-  return { success: true, messageId: `sim-${Date.now()}-${Math.random().toString(36).substring(7)}` };
+  return { success: true, messageId: `sim-group-${Date.now()}-${Math.random().toString(36).substring(7)}` };
 }
 
 
@@ -56,12 +56,9 @@ const sendWhatsAppMessageFlow = ai.defineFlow(
     outputSchema: SendWhatsAppMessageOutputSchema,
   },
   async (input) => {
-    // In a real application, you would integrate with a WhatsApp service here.
-    // For now, we'll use a simulation.
-    // Example: const whatsAppService = new WhatsAppService(process.env.WHATSAPP_API_KEY);
-    // const result = await whatsAppService.sendMessage(input.phoneNumber, input.message);
-    
-    const result = await simulateSendWhatsAppMessage(input.phoneNumber, input.message);
+    // When input.phoneNumber is a Group ID, we use the group simulation logic.
+    // This flow is generic, but the calling actions determine if it's for a group.
+    const result = await simulateSendWhatsAppMessageToGroup(input.phoneNumber, input.message);
 
     if (result.success) {
       return {
@@ -71,8 +68,9 @@ const sendWhatsAppMessageFlow = ai.defineFlow(
     } else {
       return {
         success: false,
-        error: result.error || 'An unknown error occurred while sending the message.',
+        error: result.error || 'An unknown error occurred while sending the WhatsApp message.',
       };
     }
   }
 );
+
