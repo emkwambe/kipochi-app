@@ -18,8 +18,8 @@ import {
     Settings,
     BarChart4,
     Banknote,
-    Link as LinkIcon, // Added LinkIcon
-    ShieldCheck, // Added ShieldCheck for admin controls note
+    Link as LinkIcon, 
+    ShieldCheck, 
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -37,6 +37,7 @@ import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import Link from 'next/link';
+import { CampaignAnalyticsDashboard } from '@/components/analytics/CampaignAnalyticsDashboard';
 
 
 interface User {
@@ -47,14 +48,14 @@ interface User {
 }
 
 
-const mockUser: User = { // This user can be replaced with actual auth user
+const mockUser: User = { 
     id: 'user-mchanga-admin',
     name: 'Mchanga Admin',
     phoneNumber: '+254700000000',
     role: 'admin',
 };
 
-const mockUsers: User[] = [ // Keep for the Users tab demonstration
+const mockUsers: User[] = [ 
     mockUser,
     { id: 'user2', name: 'Alice Smith', phoneNumber: '+254722111222', role: 'organizer' },
     { id: 'user3', name: 'Bob Johnson', phoneNumber: '+254733444555', role: 'donor' },
@@ -342,7 +343,7 @@ export default function FundraisingAppPage() {
         category: string;
         isGroupOnly: boolean;
         whatsAppGroupId?: string;
-        whatsAppGroupInviteLink?: string; // Added
+        whatsAppGroupInviteLink?: string; 
         coverImage?: string;
     }
     const initialNewCampaignState: NewCampaignFormState = {
@@ -354,7 +355,7 @@ export default function FundraisingAppPage() {
         category: 'General',
         isGroupOnly: false,
         whatsAppGroupId: '',
-        whatsAppGroupInviteLink: '', // Added
+        whatsAppGroupInviteLink: '', 
         coverImage: '',
     };
     const [newCampaign, setNewCampaign] = useState<NewCampaignFormState>(initialNewCampaignState);
@@ -393,7 +394,7 @@ export default function FundraisingAppPage() {
             category: newCampaign.category,
             isGroupOnly: newCampaign.isGroupOnly,
             whatsAppGroupId: newCampaign.isGroupOnly ? newCampaign.whatsAppGroupId : undefined,
-            whatsAppGroupInviteLink: newCampaign.isGroupOnly ? newCampaign.whatsAppGroupInviteLink : undefined, // Added
+            whatsAppGroupInviteLink: newCampaign.isGroupOnly ? newCampaign.whatsAppGroupInviteLink : undefined, 
             coverImage: newCampaign.coverImage || `https://picsum.photos/seed/${newCampaign.name.replace(/\s+/g, '-')}/600/400`,
         };
         
@@ -547,7 +548,7 @@ export default function FundraisingAppPage() {
                                                 placeholder="End Date (Optional)"
                                                 value={newCampaign.endDate ? newCampaign.endDate.toISOString().split('T')[0] : ''}
                                                 onChange={(e) => setNewCampaign({ ...newCampaign, endDate: e.target.value ? new Date(e.target.value) : undefined })}
-                                                min={new Date(Date.now() + 86400000).toISOString().split('T')[0]} // Tomorrow
+                                                min={new Date(Date.now() + 86400000).toISOString().split('T')[0]} 
                                                 disabled={isCreatingCampaign}
                                             />
                                             <Select value={newCampaign.category} onValueChange={(value) => setNewCampaign({ ...newCampaign, category: value })} disabled={isCreatingCampaign}>
@@ -697,25 +698,7 @@ export default function FundraisingAppPage() {
                     </>
                  )}
                 <TabsContent value="reports">
-                    <Card className="shadow-lg">
-                        <CardHeader>
-                            <CardTitle className="text-primary">Campaign Reports</CardTitle>
-                            <CardDescription>Generate and view reports on fundraising activities.</CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <p className="text-muted-foreground">This section will allow users to generate various reports, such as:</p>
-                             <ul className="list-disc list-inside space-y-1 text-sm text-muted-foreground">
-                                <li>Overall fundraising performance</li>
-                                <li>Donations per campaign</li>
-                                <li>Donor lists and contribution history</li>
-                                <li>Payout summaries</li>
-                                <li>Campaign engagement metrics</li>
-                            </ul>
-                            <Button disabled className="bg-accent text-accent-foreground hover:bg-accent/90">
-                                <BarChart4 className="mr-2 h-4 w-4" /> Generate Sample Report (Coming Soon)
-                            </Button>
-                        </CardContent>
-                    </Card>
+                   <CampaignAnalyticsDashboard campaigns={contextCampaigns} />
                 </TabsContent>
             </Tabs>
         </div>
