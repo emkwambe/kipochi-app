@@ -21,3 +21,4 @@ For local development, placeholder values can be set in a `.env.local` file (whi
 API documentation for this project can be found in the `docs/api` directory.
 
 - [WhatsApp Webhook API](./docs/api/whatsapp-webhook.md)
+- [Report Generation API](./docs/api/reports.md)
