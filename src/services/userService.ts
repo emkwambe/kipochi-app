@@ -20,12 +20,28 @@ const initializeMockAdmin = async () => {
     passwordHash: adminPasswordHash,
     name: 'Kipochi Admin',
     role: 'admin',
-    phoneNumber: '+254000000000',
+    phoneNumber: '+254000000000', // Ensure mock admin has a phone number
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
   usersStore.push(adminUser);
-  console.log('[USER_SERVICE_INFO] Mock admin user initialized.');
+
+  // Add a mock donor user with a phone number for testing WhatsApp notifications
+  if (!usersStore.find(u => u.email === 'donor@kipochi.app')) {
+    const donorPasswordHash = await hashPassword('DonorPassword123!');
+    const donorUser: User = {
+      id: 'donor-user-002',
+      email: 'donor@kipochi.app',
+      passwordHash: donorPasswordHash,
+      name: 'Test Donor',
+      role: 'donor',
+      phoneNumber: '+254712345678', // Example phone number
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    usersStore.push(donorUser);
+  }
+  console.log('[USER_SERVICE_INFO] Mock admin and donor users initialized.');
 };
 initializeMockAdmin();
 
@@ -42,11 +58,28 @@ export async function findUserByEmail(email: string): Promise<User | undefined> 
   return usersStore.find(u => u.email.toLowerCase() === email.toLowerCase());
 }
 
+export async function findUserByPhoneNumber(phoneNumber: string): Promise<UserProfile | undefined> {
+  // Normalize phone number if necessary (e.g., remove '+', spaces)
+  const normalizedPhoneNumber = phoneNumber.replace(/\D/g, ''); // Simple normalization: remove non-digits
+  const user = usersStore.find(u => u.phoneNumber && u.phoneNumber.replace(/\D/g, '') === normalizedPhoneNumber);
+  if (!user) return undefined;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { passwordHash, ...userProfile } = user;
+  return userProfile;
+}
+
 export async function createUser(data: Omit<User, 'id' | 'createdAt' | 'updatedAt' | 'role'> & { role?: Role }): Promise<UserProfile> {
   const existingUser = await findUserByEmail(data.email);
   if (existingUser) {
     throw new Error('User with this email already exists.');
   }
+  if (data.phoneNumber) {
+    const existingPhoneUser = await findUserByPhoneNumber(data.phoneNumber);
+    if (existingPhoneUser) {
+      throw new Error('User with this phone number already exists.');
+    }
+  }
+
 
   const pseudoUuidV4 = () => 'user-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
 
@@ -122,7 +155,10 @@ export async function resetPassword(token: string, newPassword PlainTextPassword
   console.warn("[USER_SERVICE_WARN] Mock password reset. In a real app, validate token, find user, hash new password, and update.");
   // TODO: Validate token, find user, hash newPassword, update user's passwordHash
   if (token.startsWith('sim_reset_token_')) {
-      const userToUpdate = usersStore[0]; // Just for simulation, update first user
+      // Find user by some means (e.g., if token was stored with user ID)
+      // For simulation, let's assume token implies a user whose email was used for reset request
+      // This is highly insecure and for mock purposes only.
+      const userToUpdate = usersStore.find(u => u.email.startsWith('admin')); // Example: find admin
       if (userToUpdate) {
           userToUpdate.passwordHash = await hashPassword(newPassword);
           userToUpdate.updatedAt = new Date().toISOString();

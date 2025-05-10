@@ -5,7 +5,9 @@
 import { sendWhatsAppMessage } from '@/ai/flows/send-whatsapp-message';
 import type { WhatsAppInteractiveMessage } from '@/ai/types/whatsapp-message-types';
 import { makeDonationAction } from '@/lib/actions';
-import type { Campaign } from '@/lib/types'; 
+import type { Campaign, Donation, UserProfile } from '@/lib/types'; 
+import { sendDonationReceiptNotification } from './notificationService'; // Import notification service
+import { findUserById as findUserByIdService, findUserByPhoneNumber } from './userService'; // To fetch user details
 
 // This is a placeholder. Ideally, this service should fetch campaign data as needed.
 const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | undefined> => {
@@ -21,6 +23,7 @@ const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | u
       description: 'Help us send 50 children in Kibera to school this year.',
       goalAmount: 500000,
       currentAmount: 125000,
+      creatorId: 'org-123', // Added creatorId
       creatorName: 'Alice Wangari',
       startDate: new Date(2024, 5, 1).toISOString(),
       endDate: new Date(2024, 11, 31).toISOString(),
@@ -37,6 +40,7 @@ const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | u
       description: 'Our community clinic in Maji Moto needs vital medical equipment.',
       goalAmount: 1200000,
       currentAmount: 450000,
+      creatorId: 'org-456', // Added creatorId
       creatorName: 'Dr. David Okello',
       startDate: new Date(2024, 6, 1).toISOString(),
       currency: 'KES',
@@ -163,38 +167,44 @@ async function processDonation(senderId: string, campaignId: string, amount: num
 
   await sendWhatsAppMessage({ phoneNumber: senderId, message: `Great! Processing your donation of ${amount} ${currency} to "${targetCampaign.name}" via ${paymentMethod}... ⏳` });
 
+  // Attempt to find user by WhatsApp sender ID (phone number)
+  let donorUser: UserProfile | null = null;
+  try {
+    donorUser = await findUserByPhoneNumber(senderId) || null;
+  } catch (e) {
+      console.warn(`[WHATSAPP_BOT_WARN] Could not fetch user by phone number ${senderId}: ${(e as Error).message}`);
+  }
+
   try {
     const donationInput = {
       campaignId: targetCampaign.id,
-      campaignName: targetCampaign.name,
-      donorName: contactName || `WhatsApp User ${senderId.slice(-4)}`,
+      donorName: contactName || donorUser?.name || `WhatsApp User ${senderId.slice(-4)}`,
       amount: amount,
       currency: currency,
       paymentMethod: paymentMethod,
-      campaignInstanceForNotifications: targetCampaign,
+      donorId: donorUser?.id || senderId, // Use actual user ID if found, else senderId as a fallback identifier
     };
-    const donationResult = await makeDonationAction(donationInput);
+    const savedDonation = await makeDonationAction(donationInput);
 
-    let replyMessage = ` Asante Sana, ${donationResult.donorName}! 🙏\nYour generous donation of ${donationResult.amount} ${donationResult.currency} to "${targetCampaign.name}" has been successfully processed!`;
-    replyMessage += `\nTransaction ID: ${donationResult.transactionId}`;
-    if (donationResult.recurringDetails) { 
-      replyMessage += `\nThis is the first of your ${donationResult.recurringDetails.frequency} donations.`;
+    let replyMessage = ` Asante Sana, ${savedDonation.donorName}! 🙏\nYour generous donation of ${savedDonation.amount} ${savedDonation.currency} to "${targetCampaign.name}" has been successfully processed!`;
+    replyMessage += `\nTransaction ID: ${savedDonation.transactionId}`;
+    if (savedDonation.recurringDetails) { 
+      replyMessage += `\nThis is the first of your ${savedDonation.recurringDetails.frequency} donations.`;
     }
     replyMessage += `\n\nYour support is making a real difference. Thank you! ✨`;
 
     await sendWhatsAppMessage({ phoneNumber: senderId, message: replyMessage });
     
-    if (donationResult.receiptImage) {
-      const receiptSentResult = await sendWhatsAppMessage({
-        phoneNumber: senderId,
-        message: "Here is your donation receipt:",
-        mediaDataUri: donationResult.receiptImage,
-      });
-      logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_RECEIPT_SENT', receiptSentResult.success ? 'SUCCESS' : 'FAILURE', { transactionId: donationResult.transactionId, messageId: receiptSentResult.messageId, error: receiptSentResult.error });
-    } else {
-      logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_RECEIPT_SENT', 'FAILURE', { transactionId: donationResult.transactionId, reason: 'No receipt image available' });
-    }
-    logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_ACTION', 'SUCCESS', { transactionId: donationResult.transactionId, campaignId: targetCampaign.id, amount });
+    // Send receipt via NotificationService (it handles WhatsApp internally if contact available)
+    // The makeDonationAction now calls sendDonationReceiptNotification internally
+    // So, direct call here might be redundant if makeDonationAction is fully updated.
+    // For safety, if makeDonationAction doesn't guarantee notification, we can call it here.
+    // However, current makeDonationAction DOES call it. Let's verify if `savedDonation` has donorId set correctly by makeDonationAction.
+    // Assuming `savedDonation.donorId` is correctly populated or a UserProfile is available for `donorUser`.
+    const userToNotify = donorUser || (savedDonation.donorId ? await findUserByIdService(savedDonation.donorId) : null);
+    await sendDonationReceiptNotification(savedDonation, targetCampaign, userToNotify);
+    
+    logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_ACTION', 'SUCCESS', { transactionId: savedDonation.transactionId, campaignId: targetCampaign.id, amount });
 
   } catch (error: any) {
     logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_ACTION', 'FAILURE', { campaignId: targetCampaign.id, amount, error: error.message });

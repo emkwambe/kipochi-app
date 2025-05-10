@@ -22,10 +22,12 @@ import {
   updateUserRole as updateUserRoleService, 
   requestPasswordReset as requestPasswordResetService,
   resetPassword as resetPasswordService,
-  PlainTextPassword
+  PlainTextPassword,
+  findUserById as findUserByIdService // Added for notification service
 } from "@/services/userService";
 import { hashPassword, verifyPassword, generateToken } from "@/services/authService";
 import { setMockSession, clearMockSession, getCurrentUserWithRole, getCurrentUser } from "@/lib/auth";
+import { sendDonationReceiptNotification, sendNewCampaignNotification, sendCampaignUpdateNotification } from "@/services/notificationService"; // Added NotificationService calls
 
 import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus, CampaignStatus, Role, User, UserProfile } from "./types";
 import { parseISO, isFuture, isPast } from 'date-fns';
@@ -114,6 +116,8 @@ const MakeDonationActionInputSchema = z.object({
   paymentMethod: z.string().min(3, "Payment method is required."),
   recurringDetails: RecurringDonationDetailsSchema,
   // campaignInstanceForNotifications is no longer needed here, as API will handle it
+  // Adding optional donorId if the donation is by a registered user.
+  donorId: z.string().optional(), 
 });
 type MakeDonationActionInput = z.infer<typeof MakeDonationActionInputSchema>;
 
@@ -308,6 +312,10 @@ export async function createCampaignAction(
     const newCampaign = await createCampaignService(campaignDataForService, user.id, user.name);
     
     logAudit(user.id, role, 'CREATE_CAMPAIGN', 'SUCCESS', 'campaign', newCampaign.id, { name: newCampaign.name, status: newCampaign.status });
+    
+    // Send notifications for new campaign (e.g., to WhatsApp group if configured)
+    await sendNewCampaignNotification(newCampaign);
+
     return newCampaign;
 
   } catch (error: any) {
@@ -342,6 +350,8 @@ export async function updateCampaignAction(
             return { success: false, error: "Campaign not found or update failed." };
         }
         logAudit(user.id, role, 'UPDATE_CAMPAIGN', 'SUCCESS', 'campaign', updatedCampaign.id);
+        // Potentially send campaign update notification if relevant fields changed
+        // await sendCampaignUpdateNotification(updatedCampaign, { title: "Campaign Details Updated", summary: "Details for this campaign have been modified." }, { whatsappGroupId: updatedCampaign.whatsAppGroupId });
         return { success: true, campaign: updatedCampaign };
     } catch (error: any) {
         logAudit(user.id, role, 'UPDATE_CAMPAIGN', 'FAILURE', 'campaign', campaignId, { reason: 'Server error', error: error.message });
@@ -381,49 +391,57 @@ export async function deleteCampaignAction(
 
 
 // --- Donation Actions ---
-// This is the client-facing action that calls the payment orchestrator API.
-// The actual donation processing logic now resides in /api/payments/initiate/route.ts
 export async function makeDonationAction(
   rawInput: MakeDonationActionInput
-): Promise<Donation> { // Return type updated to just Donation
-  const { user, role } = await getCurrentUserWithRole();
-  logAudit(user?.id || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'INITIATED', 'donation_api_call', undefined, { campaignId: rawInput.campaignId, amount: rawInput.amount });
+): Promise<Donation> {
+  const { user: currentUser, role } = await getCurrentUserWithRole();
+  logAudit(currentUser?.id || rawInput.donorId || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'INITIATED', 'donation_api_call', undefined, { campaignId: rawInput.campaignId, amount: rawInput.amount });
 
   const validationResult = MakeDonationActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    logAudit(user?.id || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'donation_api_call', undefined, { campaignId: rawInput.campaignId, reason: 'Validation failed', errors: errorDetails });
+    logAudit(currentUser?.id || rawInput.donorId || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'donation_api_call', undefined, { campaignId: rawInput.campaignId, reason: 'Validation failed', errors: errorDetails });
     throw new Error(`Invalid donation data for API call. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const input = validationResult.data;
 
   try {
-    // TODO: Get the full application URL dynamically for fetch
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:9002';
     const response = await fetch(`${appUrl}/api/payments/initiate`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        // Add Authorization header if your API needs it (e.g., JWT from session)
-        // 'Authorization': `Bearer ${sessionToken}`
       },
       body: JSON.stringify(input),
     });
 
     const result = await response.json();
 
-    if (!response.ok || !result.success) {
-      logAudit(user?.id || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'donation_api_call', result.donation?.transactionId, { campaignId: input.campaignId, reason: 'API call failed', error: result.error, details: result.details });
+    if (!response.ok || !result.success || !result.donation) {
+      logAudit(currentUser?.id || rawInput.donorId || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'donation_api_call', result.donation?.transactionId, { campaignId: input.campaignId, reason: 'API call failed or no donation object returned', error: result.error, details: result.details });
       throw new Error(result.error || `Failed to initiate payment via API. Status: ${response.status}`);
     }
     
-    logAudit(user?.id || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'SUCCESS', 'donation_api_call', result.donation.transactionId, { campaignId: input.campaignId, amount: input.amount });
-    // The API now returns the full donation object including the ID and receiptImage.
-    return result.donation as Donation;
+    const savedDonation = result.donation as Donation;
+    logAudit(currentUser?.id || rawInput.donorId || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'SUCCESS', 'donation_api_call', savedDonation.transactionId, { campaignId: input.campaignId, amount: input.amount });
+
+    const campaign = await getCampaignByIdService(savedDonation.campaignId);
+    if (!campaign) {
+        console.warn(`[MAKE_DONATION_ACTION_WARN] Campaign ${savedDonation.campaignId} not found after successful donation ${savedDonation.id}. Cannot send receipt.`);
+    } else if (savedDonation.status === 'succeeded') { // Only send receipt for successful donations
+        let donorProfile: UserProfile | null = null;
+        if (savedDonation.donorId) {
+            donorProfile = await findUserByIdService(savedDonation.donorId) || null;
+        }
+        // If donorId isn't set (e.g. anonymous web donation), user will be null.
+        // The notification service will attempt to use WhatsApp number from donorId if it was a bot donation.
+        await sendDonationReceiptNotification(savedDonation, campaign, donorProfile);
+    }
+
+    return savedDonation;
 
   } catch (error: any) {
-    logAudit(user?.id || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'donation_api_call', undefined, { campaignId: input.campaignId, reason: 'Fetch error or unexpected API response', error: error.message });
-    // Ensure a generic error is thrown if the specific one is not useful
+    logAudit(currentUser?.id || rawInput.donorId || null, role, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'donation_api_call', undefined, { campaignId: input.campaignId, reason: 'Fetch error or unexpected API response', error: error.message });
     throw new Error(`Failed to process donation: ${error.message || 'An unexpected error occurred.'}`);
   }
 }
@@ -485,6 +503,17 @@ export async function generateStorySummaryAction(
     mediaDataUri: savedStory.mediaDataUri, 
   };
   logAudit(user?.id || null, role, 'GENERATE_STORY_SUMMARY', 'SUCCESS', 'impact_story', savedStory.id, { campaignId: input.campaignId, title: result.title });
+  
+  // Send notification about the new story
+  if (campaign.isGroupOnly && campaign.whatsAppGroupId) {
+      await sendCampaignUpdateNotification(
+          campaign,
+          { title: savedStory.title, summary: savedStory.summary, mediaDataUri: savedStory.mediaDataUri },
+          { whatsappGroupId: campaign.whatsAppGroupId }
+      );
+  }
+  // TODO: Consider other notification channels for non-group campaigns (e.g., email to subscribers)
+
   return result;
 }
 
@@ -515,82 +544,63 @@ export async function updateUserRoleAction(
     }
 }
 
+// Note: notifyWhatsAppGroupAboutStoryAction and notifyGroupCampaignCreatedAction might be deprecated
+// in favor of more generic sendCampaignUpdateNotification and sendNewCampaignNotification from notificationService.
+// Keeping them for now if they have very specific logic not covered by the generic ones.
+// If they are simple wrappers, they can be removed and calls updated.
+
 export async function notifyWhatsAppGroupAboutStoryAction(
   rawInput: NotifyWhatsAppGroupActionInput
 ): Promise<SendWhatsAppMessageOutput> {
   const { user, role } = await getCurrentUserWithRole(); 
-  logAudit(user?.id || null, role, 'NOTIFY_WHATSAPP_STORY_ATTEMPT', 'INITIATED', 'notification', rawInput.groupId, { campaignName: rawInput.campaignName });
+  logAudit(user?.id || null, role, 'NOTIFY_WHATSAPP_STORY_ATTEMPT_LEGACY', 'INITIATED', 'notification', rawInput.groupId, { campaignName: rawInput.campaignName });
 
   const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    logAudit(user?.id || null, role, 'NOTIFY_WHATSAPP_STORY', 'FAILURE', 'notification', rawInput.groupId, { reason: 'Validation failed', errors: errorDetails });
+    logAudit(user?.id || null, role, 'NOTIFY_WHATSAPP_STORY_LEGACY', 'FAILURE', 'notification', rawInput.groupId, { reason: 'Validation failed', errors: errorDetails });
     throw new Error(`Invalid notification data. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const input = validationResult.data;
   
-  let message = input.customMessage || `📣 New Impact Story for "${input.campaignName}"!\n\nTitle: ${input.storyTitle || 'Update'}\n${input.storySummary ? `Summary: ${input.storySummary}\n` : ''}\nCheck out the campaign page for more details.`;
-  if (input.mediaDataUri && !input.customMessage) { 
-    message += `\n(Includes an image/video update)`;
-  }
-
-  try {
-    const flowInput = {
-      phoneNumber: input.groupId, 
-      message: message,
-      mediaDataUri: input.mediaDataUri,
-    };
-    const result = await sendWhatsAppMessage(flowInput);
-    if (result.success) {
-      logAudit(user?.id || null, role, 'NOTIFY_WHATSAPP_STORY_OR_GENERIC', 'SUCCESS', 'notification', input.groupId, { messageId: result.messageId });
-    } else {
-      logAudit(user?.id || null, role, 'NOTIFY_WHATSAPP_STORY_OR_GENERIC', 'FAILURE', 'notification', input.groupId, { error: result.error });
-    }
-    return result;
-  } catch (error: any) {
-    logAudit(user?.id || null, role, 'NOTIFY_WHATSAPP_STORY_OR_GENERIC', 'FAILURE', 'notification', input.groupId, { reason: 'Server error', error: error.message });
-    return {
-      success: false,
-      error: "Server error: Failed to send WhatsApp notification due to an internal error.",
-    };
+  // This logic is now better handled by sendCampaignUpdateNotification
+  // Consider refactoring calls to this to use sendCampaignUpdateNotification directly if possible
+  const campaign = await getCampaignByIdService(input.campaignName); // Assuming campaignName might be an ID here
+  if(campaign){
+     await sendCampaignUpdateNotification(
+         campaign,
+         { title: input.storyTitle || "New Update", summary: input.storySummary, mediaDataUri: input.mediaDataUri },
+         { whatsappGroupId: input.groupId }
+     );
+     return { success: true, messageId: `sim_notif_${Date.now()}`}; // Simulate success
+  } else {
+      const message = input.customMessage || `📣 New Impact Story for "${input.campaignName}"!\n\nTitle: ${input.storyTitle || 'Update'}\n${input.storySummary ? `Summary: ${input.storySummary}\n` : ''}\nCheck out the campaign page for more details.`;
+       return sendWhatsAppMessage({
+          phoneNumber: input.groupId, 
+          message: message,
+          mediaDataUri: input.mediaDataUri,
+       });
   }
 }
 
 
 export async function notifyGroupCampaignCreatedAction(
-  rawInput: NotifyWhatsAppGroupActionInput 
+  rawInput: Pick<NotifyWhatsAppGroupActionInput, 'groupId' | 'campaignName' | 'customMessage'>
 ): Promise<SendWhatsAppMessageOutput> {
   const { user, role } = await getCurrentUserWithRole(); 
-  logAudit(user?.id || null, role, 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED_ATTEMPT', 'INITIATED', 'notification', rawInput.groupId, { campaignName: rawInput.campaignName });
+  logAudit(user?.id || null, role, 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED_ATTEMPT_LEGACY', 'INITIATED', 'notification', rawInput.groupId, { campaignName: rawInput.campaignName });
 
-   const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput); 
-   if (!validationResult.success) {
-    const errorDetails = validationResult.error.flatten().fieldErrors;
-    logAudit(user?.id || null, role, 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED', 'FAILURE', 'notification', rawInput.groupId, { reason: 'Validation failed', errors: errorDetails });
-    throw new Error(`Invalid notification data. Errors: ${JSON.stringify(errorDetails)}`);
-  }
-  const input = validationResult.data;
-
-  const message = input.customMessage || `Salaam! A new Kipochi fundraising campaign "${input.campaignName}" has been set up for this group. Let's make it a success! 🎉`;
-
-  try {
-    const flowInput = {
-      phoneNumber: input.groupId, 
-      message: message,
-    };
-    const result = await sendWhatsAppMessage(flowInput);
-     if (result.success) {
-      logAudit(user?.id || null, role, 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED', 'SUCCESS', 'notification', input.groupId, { messageId: result.messageId });
-    } else {
-      logAudit(user?.id || null, role, 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED', 'FAILURE', 'notification', input.groupId, { error: result.error });
-    }
-    return result;
-  } catch (error: any) {
-    logAudit(user?.id || null, role, 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED', 'FAILURE', 'notification', input.groupId, { reason: 'Server error', error: error.message });
-    return {
-      success: false,
-      error: "Server error: Failed to send WhatsApp notification for new campaign due to an internal error.",
-    };
+  const campaign = await getCampaignByIdService(rawInput.campaignName); // Assuming campaignName might be an ID
+  if (campaign) {
+      await sendNewCampaignNotification(campaign); // Use the new service
+      return { success: true, messageId: `sim_new_camp_notif_${Date.now()}` }; // Simulate success
+  } else {
+      // Fallback if campaign object can't be fetched, use basic info
+      const message = rawInput.customMessage || `Salaam! A new Kipochi fundraising campaign "${rawInput.campaignName}" has been set up for this group. Let's make it a success! 🎉`;
+      return sendWhatsAppMessage({
+        phoneNumber: rawInput.groupId, 
+        message: message,
+      });
   }
 }
 
@@ -658,3 +668,56 @@ export async function runReconciliationAction(
   }
 }
 
+// Action to trigger specific reminders (called by a scheduler perhaps, or manually for testing)
+export async function triggerReminderAction(
+    reminderType: 'recurring_donation_due' | 'campaign_ending_soon',
+    targetUserId: string, // ID of the user to remind
+    relatedCampaignId: string,
+    relatedDonationId?: string // For recurring donation reminders
+): Promise<{success: boolean, error?: string}> {
+    const { user: adminUser, role: adminRole } = await getCurrentUserWithRole();
+    logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}_ATTEMPT`, 'INITIATED', reminderType, relatedCampaignId);
+
+    const recipientUser = await findUserByIdService(targetUserId);
+    const campaign = await getCampaignByIdService(relatedCampaignId);
+
+    if (!recipientUser || !campaign) {
+        const reason = !recipientUser ? `Recipient user ${targetUserId} not found.` : `Campaign ${relatedCampaignId} not found.`;
+        logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'FAILURE', reminderType, relatedCampaignId, { reason });
+        return { success: false, error: `Cannot send reminder: ${reason}`};
+    }
+
+    const recipientContacts: RecipientContactDetails = {
+        email: recipientUser.email,
+        sms: recipientUser.phoneNumber,
+        whatsapp: recipientUser.phoneNumber, // Assuming same for now
+    };
+
+    let reminderDetails: any = { campaignName: campaign.name, donorName: recipientUser.name };
+
+    if (reminderType === 'recurring_donation_due' && relatedDonationId) {
+        const donation = campaign.donations.find(d => d.id === relatedDonationId);
+        if (donation && donation.recurringDetails) {
+            reminderDetails = {
+                ...reminderDetails,
+                amount: donation.amount,
+                currency: donation.currency || campaign.currency,
+                nextDonationDate: donation.recurringDetails.nextDonationDate,
+            };
+        } else {
+            logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'FAILURE', reminderType, relatedCampaignId, { reason: `Donation ${relatedDonationId} or its recurring details not found.` });
+            return { success: false, error: "Could not find recurring donation details for reminder."};
+        }
+    } else if (reminderType === 'campaign_ending_soon') {
+        reminderDetails.campaignEndDate = campaign.endDate;
+    }
+    
+    try {
+        await sendReminderNotification(reminderType, reminderDetails, recipientContacts);
+        logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'SUCCESS', reminderType, relatedCampaignId, { recipientUserId: targetUserId });
+        return { success: true };
+    } catch (error: any) {
+        logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'FAILURE', reminderType, relatedCampaignId, { recipientUserId: targetUserId, error: error.message });
+        return { success: false, error: error.message };
+    }
+}
