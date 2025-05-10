@@ -8,7 +8,7 @@ import type { PlainTextPassword } from '@/lib/types'; // Import from types.ts
 
 // SENSITIVE: In-memory store for users. Replace with a database in production.
 // Ensure passwords are never stored in plaintext.
-export let usersStore: User[] = [];
+let usersStore: User[] = []; // MODIFIED: Removed 'export'
 
 // Initialize with a mock admin user if the store is empty
 const initializeMockAdmin = async () => {
