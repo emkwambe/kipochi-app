@@ -17,7 +17,8 @@ const pseudoUuidV4 = () => {
 
 interface CampaignsContextType {
   campaigns: Campaign[];
-  addCampaign: (campaignData: Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'startDate'>) => Campaign;
+  // addCampaign expects the full Campaign object as returned by createCampaignAction
+  addCampaign: (campaign: Campaign) => Campaign;
   getCampaignById: (id: string) => Campaign | undefined;
   addDonation: (
     campaignId: string, 
@@ -43,6 +44,8 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
   useEffect(() => {
     if (!initialData && campaigns.length === 0) {
       setIsLoading(true);
+      // In a real app, you might fetch initial data here if not provided
+      // For now, if initialData is ever provided later, it will update.
       if (initialData) {
         setCampaigns(initialData); 
         setIsLoading(false);
@@ -50,14 +53,16 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
     } else if (initialData && campaigns.length === 0 && initialData.length > 0) {
         setCampaigns(initialData); 
         setIsLoading(false);
-    } else if (!initialData) {
-      setIsLoading(false); 
+    } else if (!initialData && campaigns.length > 0) {
+      // If campaigns are already populated (e.g. by actions) and no initial data was ever passed
+      setIsLoading(false);
     }
   }, [initialData, campaigns.length]);
 
 
-  const addCampaign = useCallback((campaignData: Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'startDate'>) => {
-    const newCampaignFromAction = campaignData as Campaign; 
+  const addCampaign = useCallback((newCampaignFromAction: Campaign) => {
+    // The action already created the full campaign object, including ID and status.
+    // The context just needs to add it to its state.
     setCampaigns(prev => [newCampaignFromAction, ...prev]);
     return newCampaignFromAction;
   }, []);
@@ -77,6 +82,7 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
         newDonationEntry = {
           id: pseudoUuidV4(), 
           ...donationData,
+          campaignId: campaignId, // Ensure campaignId is part of the donation object
           netAmount: netAmount, 
           status: donationData.status || 'succeeded', 
           receiptImage: receiptImage, 

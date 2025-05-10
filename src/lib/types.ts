@@ -1,3 +1,19 @@
+export type Role = 'admin' | 'organizer' | 'donor' | 'anonymous';
+
+export interface User {
+  id: string;
+  email: string; // Sensitive PII
+  passwordHash: string; // Never send to client
+  name: string;
+  role: Role;
+  phoneNumber?: string; // Sensitive PII
+  avatarUrl?: string;
+  createdAt: string; // ISO date string
+  updatedAt: string; // ISO date string
+  // campaignsOrganized?: Campaign[]; // Campaigns this user created
+  // donationsMade?: Donation[]; // Donations this user made
+}
+
 export interface RecurringDonationDetails {
   frequency: 'weekly' | 'monthly';
   nextDonationDate?: string; // ISO date string for the next scheduled payment
@@ -9,7 +25,9 @@ export type ReconciliationStatus = 'unreconciled' | 'pending_gateway' | 'pending
 
 export interface Donation {
   id: string;
-  donorName: string;
+  donorId?: string; // Link to User ID if donor is registered
+  donorName: string; // Name provided at donation time (could be different from registered user)
+  campaignId: string;
   amount: number; // Gross amount donated by the user
   fees?: number; // Transaction fees charged by the payment gateway
   netAmount?: number; // Amount received by the campaign after fees (amount - fees)
@@ -33,7 +51,8 @@ export interface Campaign {
   description: string;
   goalAmount: number;
   currentAmount: number; // This will represent the sum of netAmounts from successful donations
-  creatorName: string;
+  creatorId: string; // User ID of the organizer
+  creatorName: string; // Organizer's name (denormalized for display)
   startDate: string; // ISO date string
   endDate?: string; // ISO date string
   donations: Donation[];
@@ -47,6 +66,8 @@ export interface Campaign {
   whatsAppGroupInviteLink?: string; // Optional invite link for the WhatsApp group
   allowsRecurringDonations?: boolean; // Flag to indicate if campaign accepts recurring donations
   sendDonationUpdatesToGroup?: boolean; // New field: Control for sending individual donation updates to group
+  createdAt?: string; // ISO date string
+  updatedAt?: string; // ISO date string
 }
 
 export interface ImpactStory {
@@ -57,6 +78,7 @@ export interface ImpactStory {
   mediaUrl?: string; // URL of uploaded image/video if stored remotely
   mediaDataUri?: string; // Data URI for AI processing
   date: string; // ISO date string
+  postedBy?: string; // User ID of who posted it
 }
 
 // Types for Reconciliation
@@ -98,20 +120,12 @@ export interface ReconciliationReport {
   };
 }
 
-// User profile information
-export interface UserProfile {
-  id: string;
-  name?: string;
-  email?: string; // Sensitive PII
-  phoneNumber?: string; // Sensitive PII
-  avatarUrl?: string;
-  // We can add preferences or roles here later
-  // For example:
-  // role: 'admin' | 'organizer' | 'donor';
-  // notificationPreferences?: {
-  //   email?: boolean;
-  //   sms?: boolean;
-  //   whatsapp?: boolean;
-  // };
-  // geograficalLocation?: string; // Based on user input or IP (with consent) - PII
+// User profile information - Same as User but can be used for client-side display
+export interface UserProfile extends Omit<User, 'passwordHash'> {}
+
+// Auth related types
+export interface AuthSession {
+  user: UserProfile;
+  token: string; // Simulated JWT
+  expiresAt: string; // ISO Date string
 }
