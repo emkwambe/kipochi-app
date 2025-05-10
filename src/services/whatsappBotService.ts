@@ -2,7 +2,8 @@
 // src/services/whatsappBotService.ts
 'use server';
 
-import { sendWhatsAppMessage, type WhatsAppInteractiveMessage } from '@/ai/flows/send-whatsapp-message';
+import { sendWhatsAppMessage } from '@/ai/flows/send-whatsapp-message';
+import type { WhatsAppInteractiveMessage } from '@/ai/types/whatsapp-message-types';
 import { makeDonationAction } from '@/lib/actions';
 import type { Campaign } from '@/lib/types'; 
 
@@ -276,4 +277,3 @@ export async function processIncomingWhatsAppMessage(message: any, metadata: any
   }
   logWhatsAppBotAudit(from, 'PROCESS_INCOMING_MESSAGE_END', 'SUCCESS', { messageId });
 }
-

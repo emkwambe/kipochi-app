@@ -1,10 +1,12 @@
+
 // src/lib/actions.ts
 "use server";
 
 import { z } from "zod";
 import { generateAutomatedReceipt } from "@/ai/flows/generate-receipt";
 import { generateImpactStorySummary } from "@/ai/flows/generate-impact-summary";
-import { sendWhatsAppMessage, type SendWhatsAppMessageOutput } from "@/ai/flows/send-whatsapp-message";
+import { sendWhatsAppMessage } from "@/ai/flows/send-whatsapp-message";
+import type { SendWhatsAppMessageOutput } from "@/ai/types/whatsapp-message-types";
 import { processPayment, type PaymentResult } from "@/services/paymentService";
 import { reconcileTransactions } from "@/services/reconciliationService";
 import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus } from "./types";
