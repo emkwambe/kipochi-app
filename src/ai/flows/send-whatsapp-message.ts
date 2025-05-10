@@ -24,28 +24,32 @@ const SendWhatsAppMessageOutputSchema = z.object({
 export type SendWhatsAppMessageOutput = z.infer<typeof SendWhatsAppMessageOutputSchema>;
 
 export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Promise<SendWhatsAppMessageOutput> {
+  console.info('[SEND_WHATSAPP_MESSAGE_FLOW_INFO] Called sendWhatsAppMessage for recipient:', input.phoneNumber);
   return sendWhatsAppMessageFlow(input);
 }
 
 // This is a placeholder for an actual WhatsApp sending service.
-// In a real application, this would interact with the WhatsApp Business API via the WhatsApp Cloud API.
 async function simulateSendWhatsAppMessageToGroup(groupId: string, message: string): Promise<{success: boolean, messageId?: string, error?: string}> {
-  console.log(`Simulating sending WhatsApp message to Group ID ${groupId}: "${message}"`);
-  // Simulate a successful send after a short delay
+  console.log(`[SIMULATE_WHATSAPP_INFO] Simulating sending WhatsApp message to Group ID ${groupId}: "${message.substring(0, 50)}..."`);
+  
   await new Promise(resolve => setTimeout(resolve, 500 + Math.random() * 500));
   
-  // Simulate potential errors based on input for demonstration
-  if (!groupId || groupId.length < 5) { // Basic check for a group ID
+  if (!groupId || groupId.length < 5) {
+    console.warn(`[SIMULATE_WHATSAPP_WARN] Invalid Group ID format for ID: ${groupId}`);
     return { success: false, error: "Invalid Group ID format." };
   }
   if (message.length === 0) {
+    console.warn(`[SIMULATE_WHATSAPP_WARN] Message cannot be empty for Group ID: ${groupId}`);
     return { success: false, error: "Message cannot be empty." };
   }
-  if (message.toLowerCase().includes("error_trigger_whatsapp")) { // for testing failure
+  if (message.toLowerCase().includes("error_trigger_whatsapp")) { 
+    console.warn(`[SIMULATE_WHATSAPP_WARN] Simulated WhatsApp API error trigger for Group ID: ${groupId}`);
     return { success: false, error: "Simulated WhatsApp API error during send."};
   }
 
-  return { success: true, messageId: `sim-group-${Date.now()}-${Math.random().toString(36).substring(7)}` };
+  const messageId = `sim-group-${Date.now()}-${Math.random().toString(36).substring(7)}`;
+  console.log(`[SIMULATE_WHATSAPP_SUCCESS] Successfully simulated sending message. ID: ${messageId} to Group ID: ${groupId}`);
+  return { success: true, messageId };
 }
 
 
@@ -56,21 +60,29 @@ const sendWhatsAppMessageFlow = ai.defineFlow(
     outputSchema: SendWhatsAppMessageOutputSchema,
   },
   async (input) => {
-    // When input.phoneNumber is a Group ID, we use the group simulation logic.
-    // This flow is generic, but the calling actions determine if it's for a group.
-    const result = await simulateSendWhatsAppMessageToGroup(input.phoneNumber, input.message);
+    console.info('[SEND_WHATSAPP_MESSAGE_FLOW_INFO] Starting flow for recipient:', input.phoneNumber);
+    try {
+      const result = await simulateSendWhatsAppMessageToGroup(input.phoneNumber, input.message);
 
-    if (result.success) {
-      return {
-        success: true,
-        messageId: result.messageId,
-      };
-    } else {
-      return {
-        success: false,
-        error: result.error || 'An unknown error occurred while sending the WhatsApp message.',
-      };
+      if (result.success) {
+        console.info('[SEND_WHATSAPP_MESSAGE_FLOW_SUCCESS] Simulated WhatsApp message sent. ID:', result.messageId, 'To:', input.phoneNumber);
+        return {
+          success: true,
+          messageId: result.messageId,
+        };
+      } else {
+        console.error('[SEND_WHATSAPP_MESSAGE_FLOW_FAILURE] Failed to send simulated WhatsApp message. Error:', result.error, 'To:', input.phoneNumber);
+        return {
+          success: false,
+          error: result.error || 'An unknown error occurred while sending the WhatsApp message.',
+        };
+      }
+    } catch (error: any) {
+       console.error('[SEND_WHATSAPP_MESSAGE_FLOW_ERROR] Unexpected error in sendWhatsAppMessageFlow:', {errorMessage: error.message, errorStack: error.stack, inputRecipient: input.phoneNumber});
+       return {
+         success: false,
+         error: `An unexpected internal error occurred: ${error.message}`,
+       };
     }
   }
 );
-

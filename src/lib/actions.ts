@@ -60,7 +60,7 @@ type GenerateStorySummaryActionInput = z.infer<typeof GenerateStorySummaryAction
 
 
 const NotifyWhatsAppGroupActionInputSchema = z.object({
-  groupId: z.string().min(5, "WhatsApp Group ID must be valid."), // Basic validation for group ID
+  groupId: z.string().min(5, "WhatsApp Group ID must be valid."),
   campaignName: z.string().min(1, "Campaign name is required."),
   storyTitle: z.string().optional(), 
   storySummary: z.string().optional(),
@@ -75,24 +75,33 @@ export async function createCampaignAction(
 ): Promise<Campaign> {
   const validationResult = CreateCampaignActionInputSchema.safeParse(rawData);
   if (!validationResult.success) {
-    console.error("Server Action: Create campaign validation failed", validationResult.error.flatten());
-    throw new Error(`Invalid campaign data: ${validationResult.error.flatten().fieldErrors}`);
+    const errorMessage = `Invalid campaign data: ${JSON.stringify(validationResult.error.flatten().fieldErrors)}`;
+    console.error("[CREATE_CAMPAIGN_ACTION_ERROR] Validation Failed:", errorMessage, validationResult.error.format());
+    throw new Error(errorMessage);
   }
   const data = validationResult.data;
-  console.log("Server Action: Creating campaign", data);
+  console.info("[CREATE_CAMPAIGN_ACTION_INFO] Attempting to create campaign:", { name: data.name, creator: data.creatorName });
 
-  const newCampaign: Campaign = {
-    ...data,
-    id: data.name.toLowerCase().replace(/\s+/g, '-') + '-' + pseudoUuidV4().slice(0,4),
-    currentAmount: 0,
-    donations: [],
-    impactStories: [],
-    startDate: new Date().toISOString(),
-  };
-  
-  await new Promise(resolve => setTimeout(resolve, 500)); 
-  
-  return newCampaign;
+  try {
+    const newCampaign: Campaign = {
+      ...data,
+      id: data.name.toLowerCase().replace(/\s+/g, '-') + '-' + pseudoUuidV4().slice(0,4),
+      currentAmount: 0,
+      donations: [],
+      impactStories: [],
+      startDate: new Date().toISOString(),
+    };
+    
+    // Simulate DB operation
+    await new Promise(resolve => setTimeout(resolve, 500)); 
+    
+    console.info("[CREATE_CAMPAIGN_ACTION_SUCCESS] Campaign created successfully:", { id: newCampaign.id, name: newCampaign.name });
+    return newCampaign;
+
+  } catch (error: any) {
+    console.error("[CREATE_CAMPAIGN_ACTION_ERROR] Failed to create campaign:", { error: error.message, stack: error.stack, inputData: data });
+    throw new Error("Server error: Failed to create campaign. Please try again.");
+  }
 }
 
 interface MakeDonationOutput extends Omit<Donation, 'id' | 'date'> {
@@ -105,58 +114,69 @@ export async function makeDonationAction(
 ): Promise<MakeDonationOutput> {
   const validationResult = MakeDonationActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
-    console.error("Server Action: Make donation validation failed", validationResult.error.flatten());
-    throw new Error(`Invalid donation data: ${validationResult.error.flatten().fieldErrors}`);
+    const errorMessage = `Invalid donation data: ${JSON.stringify(validationResult.error.flatten().fieldErrors)}`;
+    console.error("[MAKE_DONATION_ACTION_ERROR] Validation Failed:", errorMessage, validationResult.error.format());
+    throw new Error(errorMessage);
   }
   const input = validationResult.data;
-  console.log("Server Action: Making donation", input);
+  console.info("[MAKE_DONATION_ACTION_INFO] Attempting to process donation:", { campaignId: input.campaignId, amount: input.amount, donor: input.donorName });
   
-  const paymentResult: PaymentResult = await processPayment(
-    input.paymentMethod,
-    input.amount,
-    input.currency,
-    input.donorName,
-    input.campaignName
-  );
-
-  if (!paymentResult.success || !paymentResult.transactionId) {
-    console.error("Payment processing failed:", paymentResult.error);
-    throw new Error(paymentResult.error || "Payment processing failed.");
-  }
-
-  console.log("Payment successful:", paymentResult);
-
-  const donationDate = new Date();
-  let receiptImage = "https://picsum.photos/seed/defaultreceipt/300/450"; 
   try {
-    const receiptOutput = await generateAutomatedReceipt({
+    const paymentResult: PaymentResult = await processPayment(
+      input.paymentMethod,
+      input.amount,
+      input.currency,
+      input.donorName,
+      input.campaignName
+    );
+
+    if (!paymentResult.success || !paymentResult.transactionId) {
+      console.error("[MAKE_DONATION_ACTION_ERROR] Payment processing failed:", { error: paymentResult.error, inputData: input });
+      throw new Error(paymentResult.error || "Payment processing failed.");
+    }
+    console.info("[MAKE_DONATION_ACTION_INFO] Payment successful:", { transactionId: paymentResult.transactionId });
+
+    const donationDate = new Date();
+    let receiptImage = "https://picsum.photos/seed/defaultreceipt/300/450"; 
+    try {
+      console.info("[MAKE_DONATION_ACTION_INFO] Attempting to generate AI receipt for transaction:", paymentResult.transactionId);
+      const receiptOutput = await generateAutomatedReceipt({
+        donorName: input.donorName,
+        amount: input.amount,
+        campaignName: input.campaignName,
+        transactionId: paymentResult.transactionId,
+        date: donationDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
+      });
+      if (receiptOutput.receiptImage) {
+        receiptImage = receiptOutput.receiptImage;
+        console.info("[MAKE_DONATION_ACTION_INFO] AI receipt generated successfully for transaction:", paymentResult.transactionId);
+      } else {
+        console.warn("[MAKE_DONATION_ACTION_WARN] AI receipt generation did not return an image. Using placeholder for transaction:", paymentResult.transactionId);
+      }
+    } catch (error:any) {
+      console.error("[MAKE_DONATION_ACTION_ERROR] Error generating AI receipt:", { error: error.message, stack: error.stack, transactionId: paymentResult.transactionId });
+      // Continue with placeholder if AI receipt fails
+    }
+    
+    await new Promise(resolve => setTimeout(resolve, 300)); 
+
+    const donationOutput: MakeDonationOutput = {
       donorName: input.donorName,
       amount: input.amount,
-      campaignName: input.campaignName,
       transactionId: paymentResult.transactionId,
-      date: donationDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
-    });
-    if (receiptOutput.receiptImage) {
-      receiptImage = receiptOutput.receiptImage;
-    } else {
-      console.warn("AI receipt generation did not return an image. Using placeholder.");
-    }
-  } catch (error) {
-    console.error("Error generating AI receipt:", error);
-  }
-  
-  await new Promise(resolve => setTimeout(resolve, 300)); 
+      paymentMethod: input.paymentMethod,
+      date: donationDate.toISOString(),
+      receiptImage: receiptImage,
+      currency: input.currency,
+      paymentGatewayReference: paymentResult.paymentGatewayReference,
+    };
+    console.info("[MAKE_DONATION_ACTION_SUCCESS] Donation processed and receipt prepared:", { transactionId: donationOutput.transactionId });
+    return donationOutput;
 
-  return {
-    donorName: input.donorName,
-    amount: input.amount,
-    transactionId: paymentResult.transactionId,
-    paymentMethod: input.paymentMethod,
-    date: donationDate.toISOString(),
-    receiptImage: receiptImage,
-    currency: input.currency,
-    paymentGatewayReference: paymentResult.paymentGatewayReference,
-  };
+  } catch (error: any) {
+    console.error("[MAKE_DONATION_ACTION_ERROR] General failure in makeDonationAction:", { error: error.message, stack: error.stack, inputData: input });
+    throw new Error(`Server error: Failed to process donation. ${error.message}`);
+  }
 }
 
 interface GenerateStorySummaryOutput extends Omit<ImpactStory, 'id' | 'date' | 'campaignId' > {}
@@ -167,11 +187,12 @@ export async function generateStorySummaryAction(
 ): Promise<GenerateStorySummaryOutput> {
   const validationResult = GenerateStorySummaryActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
-    console.error("Server Action: Generate story summary validation failed", validationResult.error.flatten());
-    throw new Error(`Invalid story data: ${validationResult.error.flatten().fieldErrors}`);
+    const errorMessage = `Invalid story data: ${JSON.stringify(validationResult.error.flatten().fieldErrors)}`;
+    console.error("[GENERATE_STORY_SUMMARY_ACTION_ERROR] Validation Failed:", errorMessage, validationResult.error.format());
+    throw new Error(errorMessage);
   }
   const input = validationResult.data;
-  console.log("Server Action: Generating story summary for campaign", input.campaignId);
+  console.info("[GENERATE_STORY_SUMMARY_ACTION_INFO] Attempting to generate story summary for campaign:", input.campaignId);
   
   let summary = "Impact story summary generated by AI."; 
   try {
@@ -180,20 +201,25 @@ export async function generateStorySummaryAction(
     });
     if (summaryOutput.summary) {
       summary = summaryOutput.summary;
+      console.info("[GENERATE_STORY_SUMMARY_ACTION_INFO] AI story summary generated successfully for campaign:", input.campaignId);
     } else {
-       console.warn("AI story summary generation did not return text. Using placeholder.");
+       console.warn("[GENERATE_STORY_SUMMARY_ACTION_WARN] AI story summary generation did not return text. Using placeholder for campaign:", input.campaignId);
     }
-  } catch (error) {
-    console.error("Error generating AI story summary:", error);
+  } catch (error: any) {
+    console.error("[GENERATE_STORY_SUMMARY_ACTION_ERROR] Error generating AI story summary:", { error: error.message, stack: error.stack, campaignId: input.campaignId });
+    // Continue with placeholder summary if AI fails
   }
 
+  // Simulate processing delay
   await new Promise(resolve => setTimeout(resolve, 1500));
 
-  return {
+  const result: GenerateStorySummaryOutput = {
     title: input.title,
     summary: summary,
     mediaDataUri: input.mediaDataUri, 
   };
+  console.info("[GENERATE_STORY_SUMMARY_ACTION_SUCCESS] Story summary action completed for campaign:", input.campaignId);
+  return result;
 }
 
 
@@ -203,26 +229,31 @@ export async function notifyWhatsAppGroupAboutStoryAction(
   const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
     const flatErrors = validationResult.error.flatten();
-    console.error("Server Action: Notify WhatsApp group (story) validation failed", flatErrors);
-    throw new Error(`Invalid notification data. Errors: ${JSON.stringify(flatErrors.fieldErrors)}`);
+    const errorMessage = `Invalid notification data. Errors: ${JSON.stringify(flatErrors.fieldErrors)}`;
+    console.error("[NOTIFY_WHATSAPP_STORY_ACTION_ERROR] Validation Failed:", errorMessage, validationResult.error.format());
+    throw new Error(errorMessage);
   }
   const input = validationResult.data;
 
-  console.log("Server Action: Notifying WhatsApp group about new story", input);
+  console.info("[NOTIFY_WHATSAPP_STORY_ACTION_INFO] Attempting to notify WhatsApp group about new story:", { groupId: input.groupId, campaignName: input.campaignName });
   const message = `📣 New Impact Story for "${input.campaignName}"!\n\nTitle: ${input.storyTitle}\n${input.storySummary ? `Summary: ${input.storySummary}\n` : ''}\nCheck out the campaign page for more details.`;
 
   try {
-    // The groupId from input is used as phoneNumber for the sendWhatsAppMessage flow
     const result = await sendWhatsAppMessage({
       phoneNumber: input.groupId, 
       message: message,
     });
+    if (result.success) {
+      console.info("[NOTIFY_WHATSAPP_STORY_ACTION_SUCCESS] WhatsApp notification sent successfully:", { groupId: input.groupId, messageId: result.messageId });
+    } else {
+      console.error("[NOTIFY_WHATSAPP_STORY_ACTION_FAILURE] Failed to send WhatsApp notification:", { groupId: input.groupId, error: result.error });
+    }
     return result;
-  } catch (error) {
-    console.error("Error sending WhatsApp notification via action:", error);
+  } catch (error: any) {
+    console.error("[NOTIFY_WHATSAPP_STORY_ACTION_ERROR] Unexpected error sending WhatsApp notification:", { error: error.message, stack: error.stack, inputData: input });
     return {
       success: false,
-      error: "Failed to send WhatsApp notification due to an internal error.",
+      error: "Server error: Failed to send WhatsApp notification due to an internal error.",
     };
   }
 }
@@ -234,27 +265,31 @@ export async function notifyGroupCampaignCreatedAction(
   const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput);
    if (!validationResult.success) {
     const flatErrors = validationResult.error.flatten();
-    console.error("Server Action: Notify WhatsApp group (campaign creation) validation failed", flatErrors);
-    throw new Error(`Invalid notification data. Errors: ${JSON.stringify(flatErrors.fieldErrors)}`);
+    const errorMessage = `Invalid notification data. Errors: ${JSON.stringify(flatErrors.fieldErrors)}`;
+    console.error("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_ERROR] Validation Failed:", errorMessage, validationResult.error.format());
+    throw new Error(errorMessage);
   }
   const input = validationResult.data;
 
-  console.log("Server Action: Notifying WhatsApp group about new campaign creation", input);
+  console.info("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_INFO] Attempting to notify WhatsApp group about new campaign:", { groupId: input.groupId, campaignName: input.campaignName });
   const message = `Salaam! A new Kipochi fundraising campaign "${input.campaignName}" has been set up for this group. Let's make it a success! 🎉`;
 
   try {
-    // The groupId from input is used as phoneNumber for the sendWhatsAppMessage flow
     const result = await sendWhatsAppMessage({
       phoneNumber: input.groupId, 
       message: message,
     });
+     if (result.success) {
+      console.info("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_SUCCESS] WhatsApp notification for new campaign sent successfully:", { groupId: input.groupId, messageId: result.messageId });
+    } else {
+      console.error("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_FAILURE] Failed to send WhatsApp notification for new campaign:", { groupId: input.groupId, error: result.error });
+    }
     return result;
-  } catch (error) {
-    console.error("Error sending WhatsApp notification for new campaign:", error);
+  } catch (error: any) {
+    console.error("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_ERROR] Unexpected error sending WhatsApp notification for new campaign:", { error: error.message, stack: error.stack, inputData: input });
     return {
       success: false,
-      error: "Failed to send WhatsApp notification for new campaign due to an internal error.",
+      error: "Server error: Failed to send WhatsApp notification for new campaign due to an internal error.",
     };
   }
 }
-

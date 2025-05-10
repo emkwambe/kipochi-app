@@ -36,6 +36,7 @@ export type GenerateAutomatedReceiptOutput = z.infer<
 export async function generateAutomatedReceipt(
   input: GenerateAutomatedReceiptInput
 ): Promise<GenerateAutomatedReceiptOutput> {
+  console.info('[GENERATE_RECEIPT_FLOW_INFO] Called generateAutomatedReceipt for transaction:', input.transactionId);
   return generateAutomatedReceiptFlow(input);
 }
 
@@ -87,22 +88,28 @@ const generateAutomatedReceiptFlow = ai.defineFlow(
     outputSchema: GenerateAutomatedReceiptOutputSchema,
   },
   async input => {
-    const {media} = await ai.generate({
-      model: 'googleai/gemini-2.0-flash-exp',
-      prompt: prompt(input).prompt, // Use the prompt text directly
-      config: {
-        responseModalities: ['TEXT', 'IMAGE'],
-      },
-    });
-    // Ensure media and media.url exist before trying to access url
-    if (media && media.url) {
-      return {receiptImage: media.url};
+    console.info('[GENERATE_RECEIPT_FLOW_INFO] Starting flow for transaction:', input.transactionId);
+    try {
+      const {media} = await ai.generate({
+        model: 'googleai/gemini-2.0-flash-exp',
+        prompt: prompt(input).prompt, 
+        config: {
+          responseModalities: ['TEXT', 'IMAGE'],
+        },
+      });
+      
+      if (media && media.url) {
+        console.info('[GENERATE_RECEIPT_FLOW_SUCCESS] Successfully generated receipt image for transaction:', input.transactionId);
+        return {receiptImage: media.url};
+      }
+      
+      console.error("[GENERATE_RECEIPT_FLOW_ERROR] Failed to generate receipt image, media object or URL is undefined for transaction:", input.transactionId, "Input:", input);
+      // Fallback to placeholder if image generation fails or returns no URL
+      return {receiptImage: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='};
+    } catch (error: any) {
+      console.error('[GENERATE_RECEIPT_FLOW_ERROR] Error in generateAutomatedReceiptFlow for transaction:', input.transactionId, {errorMessage: error.message, errorStack: error.stack, inputData: input});
+      // Fallback to placeholder on any other error during generation
+      return {receiptImage: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='}; 
     }
-    // Fallback or error handling if media or media.url is undefined
-    // For example, return a placeholder or throw an error
-    console.error("Failed to generate receipt image, media object or URL is undefined.");
-    // Returning a placeholder, adjust as needed for your application's error handling
-    return {receiptImage: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='}; // 1x1 transparent PNG
   }
 );
-
