@@ -62,6 +62,11 @@ const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProp
 
   async function onSubmit(values: DonationFormValues) {
     setIsSubmitting(true);
+    // Note on KYC/AML: For donations, the information collected (donor name, amount) is minimal.
+    // Payment gateways might perform their own KYC/AML checks.
+    // Transaction monitoring (e.g., for large or suspicious donations) would be handled by backend services/actions.
+    console.log("[FORM_KYC_NOTE] Donor details for donation are minimal. Payment gateways and backend services handle more detailed checks.");
+
     try {
       const donationInput = {
         campaignId: campaign.id,
@@ -69,7 +74,7 @@ const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProp
         donorName: values.donorName,
         amount: values.amount,
         currency: campaign.currency || "KES",
-        paymentMethod: values.paymentMethod, // Pass paymentMethod
+        paymentMethod: values.paymentMethod, 
       };
       
       const newDonationFromServer = await makeDonationAction(donationInput);

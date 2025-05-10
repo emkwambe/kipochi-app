@@ -22,7 +22,7 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import type { Campaign } from "@/lib/types";
 import { useState } from "react";
-import { Loader2, Link as LinkIcon } from "lucide-react"; // Added LinkIcon
+import { Loader2, Link as LinkIcon } from "lucide-react"; 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 
@@ -104,6 +104,11 @@ export function CampaignForm() {
 
   async function onSubmit(values: CampaignFormValues) {
     setIsSubmitting(true);
+    // Note on KYC/AML: In a production system, more details might be collected here
+    // or during an organization/creator onboarding process (e.g., identity verification).
+    // For this prototype, we rely on minimal information from the creator.
+    console.log("[FORM_KYC_NOTE] Creator details collected are minimal. Production systems would require more robust creator verification.");
+    
     try {
       const campaignData: Omit<Campaign, "id" | "currentAmount" | "donations" | "impactStories" | "startDate"> = {
         name: values.name,

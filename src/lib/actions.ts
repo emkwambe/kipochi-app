@@ -84,6 +84,13 @@ export async function createCampaignAction(
   const data = validationResult.data;
   console.info("[CREATE_CAMPAIGN_ACTION_INFO] Attempting to create campaign:", { name: data.name, creator: data.creatorName });
 
+  // In a production system, KYC for campaign creators might be required here,
+  // especially for larger campaigns or if payouts are involved.
+  // This would involve collecting and verifying identity documents.
+  // For this prototype, we assume creators are known/trusted or KYC is handled offline.
+  console.log("[KYC_NOTE] Campaign creation: For production, KYC for creators would be necessary.");
+
+
   try {
     const newCampaign: Campaign = {
       ...data,
@@ -124,6 +131,14 @@ export async function makeDonationAction(
   const input = validationResult.data;
   console.info("[MAKE_DONATION_ACTION_INFO] Attempting to process donation:", { campaignId: input.campaignId, amount: input.amount, donor: input.donorName });
   
+  // Basic AML check (conceptual):
+  // In a real system, you would check against sanction lists, transaction limits, velocity checks, etc.
+  // Here, we're just logging. The actual paymentService might have more checks.
+  console.log("[AML_NOTE] Donation processing: For production, more robust AML checks on donors and transaction patterns would be performed.");
+  if (input.amount > 100000) { // Example: flag donations over 100k KES
+      console.warn(`[AML_POTENTIAL_FLAG] Donation amount ${input.amount} ${input.currency} by ${input.donorName} for campaign ${input.campaignName} is relatively large. Manual review might be needed in a production system.`);
+  }
+
   try {
     const paymentResult: PaymentResult = await processPayment(
       input.paymentMethod,
