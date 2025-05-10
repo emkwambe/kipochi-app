@@ -27,6 +27,10 @@ import {
     AlertTriangle as AlertTriangleIcon,
     FileText,
     Shuffle,
+    PlayCircle,
+    Clock,
+    PauseCircle,
+    Edit3,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -39,14 +43,15 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useCampaignsContext } from '@/contexts/CampaignsContext';
-import type { Campaign as ContextCampaign, Donation as ContextDonation, ReconciliationReport, ReconciliationStatus } from '@/lib/types';
+import type { Campaign as ContextCampaign, Donation as ContextDonation, ReconciliationReport, ReconciliationStatus, CampaignStatus } from '@/lib/types';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import Link from 'next/link';
 import { CampaignAnalyticsDashboard } from '@/components/analytics/CampaignAnalyticsDashboard';
 import { runReconciliationAction } from '@/lib/actions';
-import { format, subMonths, startOfDay, endOfDay } from 'date-fns';
+import { format, subMonths, startOfDay, endOfDay, isPast, isFuture, parseISO } from 'date-fns';
+import { Badge } from '@/components/ui/badge';
 
 
 interface User {
@@ -134,12 +139,33 @@ const getReconciliationIcon = (status?: ReconciliationStatus) => {
     }
 }
 
+const getCampaignStatusBadgeVariant = (status?: CampaignStatus) => {
+  switch (status) {
+    case 'active': return 'default';
+    case 'upcoming': return 'secondary';
+    case 'ended': return 'outline';
+    case 'paused': return 'destructive';
+    case 'draft': return 'outline';
+    default: return 'secondary';
+  }
+};
+
+const getCampaignStatusIcon = (status?: CampaignStatus) => {
+    switch (status) {
+        case 'active': return <PlayCircle className="mr-1 h-3 w-3" />;
+        case 'upcoming': return <Clock className="mr-1 h-3 w-3" />;
+        case 'ended': return <CheckCircle2 className="mr-1 h-3 w-3" />;
+        case 'paused': return <PauseCircle className="mr-1 h-3 w-3" />;
+        case 'draft': return <Edit3 className="mr-1 h-3 w-3" />;
+        default: return null;
+    }
+};
+
 
 const MchangaCampaignCardComponent = ({ campaign, onDonate }: { campaign: ContextCampaign; onDonate: (campaignId: string) => void }) => {
-    // Use campaign.currentAmount which is now net
     const progress = campaign.goalAmount > 0 ? (campaign.currentAmount / campaign.goalAmount) * 100 : 0;
     
-    const daysLeft = campaign.endDate 
+    const daysLeft = campaign.endDate && campaign.status !== 'ended'
         ? Math.ceil((new Date(campaign.endDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
         : null;
 
@@ -147,27 +173,44 @@ const MchangaCampaignCardComponent = ({ campaign, onDonate }: { campaign: Contex
         <motion.div variants={cardVariants} initial="hidden" animate="visible" exit="exit">
             <Card className="mb-4 hover:shadow-lg transition-shadow">
                 <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                        <Coins className="w-5 h-5 text-primary" />
-                        {campaign.name}
-                    </CardTitle>
+                    <div className="flex justify-between items-start">
+                        <CardTitle className="flex items-center gap-2">
+                            <Coins className="w-5 h-5 text-primary" />
+                            {campaign.name}
+                        </CardTitle>
+                        {campaign.status && (
+                            <Badge variant={getCampaignStatusBadgeVariant(campaign.status)} className="capitalize text-xs flex items-center">
+                                {getCampaignStatusIcon(campaign.status)}
+                                {campaign.status}
+                            </Badge>
+                        )}
+                    </div>
                     <CardDescription className="line-clamp-3">{campaign.description}</CardDescription>
                 </CardHeader>
                 <CardContent>
                     <div className="mb-4">
                         <div className="font-semibold text-sm">Raised (Net): {formatCurrency(campaign.currentAmount, campaign.currency)} / {formatCurrency(campaign.goalAmount, campaign.currency)}</div>
                         <Progress value={progress} className="h-2.5 [&>div]:bg-secondary" />
-                        {daysLeft !== null ? (
-                             <p className="text-xs text-muted-foreground mt-1">{daysLeft > 0 ? `${daysLeft} days left` : 'Ended'}</p>
-                        ) : (
-                            <p className="text-xs text-muted-foreground mt-1">Ongoing</p>
+                        {campaign.status === 'active' && daysLeft !== null && daysLeft > 0 && (
+                             <p className="text-xs text-muted-foreground mt-1">{daysLeft} days left</p>
                         )}
+                         {campaign.status === 'ended' && (
+                            <p className="text-xs text-muted-foreground mt-1">Campaign Ended</p>
+                         )}
+                         {campaign.status === 'upcoming' && (
+                            <p className="text-xs text-muted-foreground mt-1">Starts: {new Date(campaign.startDate).toLocaleDateString()}</p>
+                         )}
                     </div>
-                    <Button onClick={() => {
-                        logAuditFrontend(mockUser.id, mockUser.role, 'CLICK_DONATE_BUTTON_CAMPAIGN_CARD', 'ATTEMPTED', 'campaign', campaign.id);
-                        onDonate(campaign.id);
-                    }} className="w-full bg-accent hover:bg-accent/90 text-accent-foreground">
-                        <Coins className="mr-2 h-4 w-4" /> Donate
+                    <Button 
+                        onClick={() => {
+                            logAuditFrontend(mockUser.id, mockUser.role, 'CLICK_DONATE_BUTTON_CAMPAIGN_CARD', 'ATTEMPTED', 'campaign', campaign.id);
+                            onDonate(campaign.id);
+                        }} 
+                        className="w-full bg-accent hover:bg-accent/90 text-accent-foreground"
+                        disabled={campaign.status === 'ended' || campaign.status === 'upcoming' || campaign.status === 'paused' || campaign.status === 'draft'}
+                    >
+                        <Coins className="mr-2 h-4 w-4" /> 
+                        {campaign.status === 'ended' ? 'Campaign Ended' : campaign.status === 'upcoming' ? 'Donate (Upcoming)' : 'Donate'}
                     </Button>
                 </CardContent>
             </Card>
@@ -301,9 +344,8 @@ const getDonationStatusIcon = (status?: ContextDonation['status']) => {
   };
 
 const MchangaCampaignDetailsComponent = ({ campaign }: { campaign: ContextCampaign }) => {
-    // Use campaign.currentAmount which is now net
     const progress = campaign.goalAmount > 0 ? (campaign.currentAmount / campaign.goalAmount) * 100 : 0;
-    const daysLeft = campaign.endDate 
+    const daysLeft = campaign.endDate && campaign.status !== 'ended'
         ? Math.ceil((new Date(campaign.endDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
         : null;
     
@@ -315,10 +357,18 @@ const MchangaCampaignDetailsComponent = ({ campaign }: { campaign: ContextCampai
     return (
         <Card className="mb-4 shadow-lg">
             <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-primary">
-                    <Coins className="w-6 h-6 text-secondary" />
-                    {campaign.name}
-                </CardTitle>
+                <div className="flex justify-between items-start">
+                    <CardTitle className="flex items-center gap-2 text-primary">
+                        <Coins className="w-6 h-6 text-secondary" />
+                        {campaign.name}
+                    </CardTitle>
+                    {campaign.status && (
+                        <Badge variant={getCampaignStatusBadgeVariant(campaign.status)} className="capitalize text-sm flex items-center">
+                            {getCampaignStatusIcon(campaign.status)}
+                            {campaign.status}
+                        </Badge>
+                    )}
+                </div>
                 <CardDescription>{campaign.description}</CardDescription>
                  {campaign.isGroupOnly && (
                     <div className="mt-3 space-y-2">
@@ -375,11 +425,15 @@ const MchangaCampaignDetailsComponent = ({ campaign }: { campaign: ContextCampai
                 <div className="mb-4">
                     <div className="font-semibold text-sm">Progress (Net): {formatCurrency(campaign.currentAmount, campaign.currency)} / {formatCurrency(campaign.goalAmount, campaign.currency)}</div>
                      <Progress value={progress} className="h-3 [&>div]:bg-secondary" />
-                     {daysLeft !== null ? (
-                         <p className="text-xs text-muted-foreground mt-1">{daysLeft > 0 ? `${daysLeft} days left` : 'Ended'}</p>
-                    ) : (
-                        <p className="text-xs text-muted-foreground mt-1">Ongoing</p>
+                     {campaign.status === 'active' && daysLeft !== null && daysLeft > 0 && (
+                         <p className="text-xs text-muted-foreground mt-1">{daysLeft} days left</p>
                     )}
+                     {campaign.status === 'ended' && (
+                        <p className="text-xs text-muted-foreground mt-1">Campaign Ended</p>
+                     )}
+                     {campaign.status === 'upcoming' && (
+                        <p className="text-xs text-muted-foreground mt-1">Starts: {new Date(campaign.startDate).toLocaleDateString()}</p>
+                     )}
                 </div>
                 <div>
                     <div className="font-semibold text-muted-foreground">Recent Donations ({campaign.donations.length}):</div>
@@ -438,6 +492,7 @@ export default function FundraisingAppPage() {
         name: string;
         description: string;
         goalAmount: number;
+        startDate?: Date; // Changed to Date for picker
         endDate?: Date; 
         currency: string;
         category: string;
@@ -451,6 +506,7 @@ export default function FundraisingAppPage() {
         name: '',
         description: '',
         goalAmount: 10000,
+        startDate: new Date(), // Default to today
         endDate: undefined, 
         currency: 'KES',
         category: 'General',
@@ -461,6 +517,8 @@ export default function FundraisingAppPage() {
         allowsRecurringDonations: true,
     };
     const [newCampaign, setNewCampaign] = useState<NewCampaignFormState>(initialNewCampaignState);
+    const watchNewCampaignStartDate = newCampaign.startDate;
+
 
     const campaignCategories = [
         "Education", "Health", "Community", "Emergency", "Arts", "Sports", 
@@ -491,16 +549,35 @@ export default function FundraisingAppPage() {
             logAuditFrontend(user.id, user.role, 'CREATE_CAMPAIGN_FORM_SUBMIT', 'FAILURE', 'campaign_form', undefined, { reason: 'Invalid WhatsApp link' });
             return;
         }
+        if (newCampaign.startDate && newCampaign.endDate && newCampaign.endDate <= newCampaign.startDate) {
+             toast({title: "Invalid Dates", description: "End date must be after the start date.", variant: "destructive"});
+             logAuditFrontend(user.id, user.role, 'CREATE_CAMPAIGN_FORM_SUBMIT', 'FAILURE', 'campaign_form', undefined, { reason: 'Invalid dates' });
+             return;
+        }
         setIsCreatingCampaign(true);
         
-        const campaignDataForContext: Omit<ContextCampaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'startDate'> = {
+        // Determine status based on dates
+        let status: CampaignStatus = 'active';
+        const now = new Date();
+        const campaignStartDate = newCampaign.startDate ? new Date(newCampaign.startDate) : now;
+        const campaignEndDate = newCampaign.endDate ? new Date(newCampaign.endDate) : null;
+
+        if (campaignEndDate && isPast(campaignEndDate)) {
+            status = 'ended';
+        } else if (isFuture(campaignStartDate)) {
+            status = 'upcoming';
+        }
+
+        const campaignDataForContext: Omit<ContextCampaign, 'id' | 'currentAmount' | 'donations' | 'impactStories'> = {
             name: newCampaign.name,
             description: newCampaign.description,
             goalAmount: newCampaign.goalAmount,
             creatorName: user.name, 
-            endDate: newCampaign.endDate ? newCampaign.endDate.toISOString() : undefined,
+            startDate: campaignStartDate.toISOString(),
+            endDate: campaignEndDate ? campaignEndDate.toISOString() : undefined,
             currency: newCampaign.currency,
             category: newCampaign.category,
+            status: status,
             isGroupOnly: newCampaign.isGroupOnly,
             whatsAppGroupId: newCampaign.isGroupOnly ? newCampaign.whatsAppGroupId : undefined,
             whatsAppGroupInviteLink: newCampaign.isGroupOnly ? newCampaign.whatsAppGroupInviteLink : undefined, 
@@ -513,7 +590,7 @@ export default function FundraisingAppPage() {
           const createdCampaign = contextAddCampaign(campaignDataForContext); 
           logAuditFrontend(user.id, user.role, 'CREATE_CAMPAIGN_FORM_SUBMIT', 'SUCCESS', 'campaign', createdCampaign.id, { campaignName: createdCampaign.name });
 
-          toast({title: "Campaign Created", description: `"${createdCampaign.name}" is now live!`, variant: "default"});
+          toast({title: "Campaign Created", description: `"${createdCampaign.name}" is now live! (Status: ${createdCampaign.status})`, variant: "default"});
           setNewCampaign(initialNewCampaignState);
           setShowCreateCampaign(false);
         } catch (error: any) {
@@ -540,7 +617,7 @@ export default function FundraisingAppPage() {
             return;
         }
 
-        const simulatedFees = Math.round(amount * 0.025); // Example 2.5% fee
+        const simulatedFees = Math.round(amount * 0.025); 
         const simulatedNetAmount = amount - simulatedFees;
 
         const newDonation = contextAddDonation(campaignId, { 
@@ -719,21 +796,29 @@ export default function FundraisingAppPage() {
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                             <Input
                                                 type="date"
-                                                placeholder="End Date (Optional)"
-                                                value={newCampaign.endDate ? newCampaign.endDate.toISOString().split('T')[0] : ''}
-                                                onChange={(e) => setNewCampaign({ ...newCampaign, endDate: e.target.value ? new Date(e.target.value) : undefined })}
-                                                min={new Date(Date.now() + 86400000).toISOString().split('T')[0]} 
+                                                placeholder="Start Date"
+                                                value={newCampaign.startDate ? format(newCampaign.startDate, 'yyyy-MM-dd') : ''}
+                                                onChange={(e) => setNewCampaign({ ...newCampaign, startDate: e.target.value ? new Date(e.target.value) : undefined })}
+                                                min={format(new Date(), 'yyyy-MM-dd')}
                                                 disabled={isCreatingCampaign}
                                             />
-                                            <Select value={newCampaign.category} onValueChange={(value) => setNewCampaign({ ...newCampaign, category: value })} disabled={isCreatingCampaign}>
-                                                <SelectTrigger><SelectValue placeholder="Category" /></SelectTrigger>
-                                                <SelectContent>
-                                                    {campaignCategories.map(cat => (
-                                                        <SelectItem key={cat} value={cat}>{cat === 'all' ? 'All Categories' : cat}</SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
+                                            <Input
+                                                type="date"
+                                                placeholder="End Date (Optional)"
+                                                value={newCampaign.endDate ? format(newCampaign.endDate, 'yyyy-MM-dd') : ''}
+                                                onChange={(e) => setNewCampaign({ ...newCampaign, endDate: e.target.value ? new Date(e.target.value) : undefined })}
+                                                min={watchNewCampaignStartDate ? format(new Date(new Date(watchNewCampaignStartDate).getTime() + 86400000), 'yyyy-MM-dd') : format(new Date(Date.now() + 86400000), 'yyyy-MM-dd')} 
+                                                disabled={isCreatingCampaign}
+                                            />
                                         </div>
+                                        <Select value={newCampaign.category} onValueChange={(value) => setNewCampaign({ ...newCampaign, category: value })} disabled={isCreatingCampaign}>
+                                            <SelectTrigger><SelectValue placeholder="Category" /></SelectTrigger>
+                                            <SelectContent>
+                                                {campaignCategories.map(cat => (
+                                                    <SelectItem key={cat} value={cat}>{cat === 'all' ? 'All Categories' : cat}</SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
                                         <Input
                                             placeholder="Cover Image URL (Optional)"
                                             value={newCampaign.coverImage || ''}

@@ -10,9 +10,9 @@ export type ReconciliationStatus = 'unreconciled' | 'pending_gateway' | 'pending
 export interface Donation {
   id: string;
   donorName: string;
-  amount: number; // Gross amount donated
-  fees?: number; // Transaction fees
-  netAmount?: number; // Amount after fees (amount - fees)
+  amount: number; // Gross amount donated by the user
+  fees?: number; // Transaction fees charged by the payment gateway
+  netAmount?: number; // Amount received by the campaign after fees (amount - fees)
   transactionId: string; // This will now be the ID from the payment gateway simulation
   paymentMethod: string; // The method used for payment (e.g., "M-Pesa", "Card")
   date: string; // ISO date string
@@ -24,6 +24,8 @@ export interface Donation {
   reconciliationStatus?: ReconciliationStatus; // Status of reconciliation with payment gateway
   gatewayTimestamp?: string; // Timestamp from the gateway, if different
 }
+
+export type CampaignStatus = 'active' | 'upcoming' | 'ended' | 'draft' | 'paused';
 
 export interface Campaign {
   id: string;
@@ -39,6 +41,7 @@ export interface Campaign {
   currency?: string; // e.g., KES, USD
   category?: string; // e.g., Education, Health
   coverImage?: string; // URL for a cover image
+  status?: CampaignStatus; // Status of the campaign
   isGroupOnly?: boolean; // True if the campaign is primarily run within a specific WhatsApp group
   whatsAppGroupId?: string; // Optional ID of the WhatsApp group
   whatsAppGroupInviteLink?: string; // Optional invite link for the WhatsApp group

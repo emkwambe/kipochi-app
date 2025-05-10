@@ -10,15 +10,15 @@ import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DonationForm } from '@/components/campaign/DonationForm';
-import { AlertTriangle as AlertTriangleIconLucide, CalendarDays, DollarSign, Gift, Info, Link as LinkIcon, Loader2, MessageSquare, ShieldCheck, User, Users, Shapes, RefreshCw, MinusCircle, CheckCircle2, FileText } from 'lucide-react';
+import { AlertTriangle as AlertTriangleIconLucide, CalendarDays, DollarSign, Gift, Info, Link as LinkIcon, Loader2, MessageSquare, ShieldCheck, User, Users, Shapes, RefreshCw, MinusCircle, CheckCircle2, FileText, PlayCircle, Clock, PauseCircle, Edit3 } from 'lucide-react';
 import { formatDistanceToNow, format } from 'date-fns';
 import React, { useState, useEffect, useCallback } from 'react';
 import { ImpactStoryForm } from '@/components/campaign/ImpactStoryForm';
-import type { Campaign as CampaignType, ImpactStory, Donation, ReconciliationStatus } from '@/lib/types';
+import type { Campaign as CampaignType, ImpactStory, Donation, ReconciliationStatus, CampaignStatus } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { FormDescription as UiFormDescription } from '@/components/ui/form'; // For consistency if needed elsewhere
+import { FormDescription as UiFormDescription } from '@/components/ui/form';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 
@@ -34,6 +34,29 @@ const getReconciliationIcon = (status?: ReconciliationStatus) => {
              return <MinusCircle className="h-3 w-3 text-gray-400" />;
     }
 };
+
+const getCampaignStatusBadgeVariant = (status?: CampaignStatus) => {
+  switch (status) {
+    case 'active': return 'default';
+    case 'upcoming': return 'secondary';
+    case 'ended': return 'outline';
+    case 'paused': return 'destructive';
+    case 'draft': return 'outline';
+    default: return 'secondary';
+  }
+};
+
+const getCampaignStatusIcon = (status?: CampaignStatus) => {
+    switch (status) {
+        case 'active': return <PlayCircle className="mr-1 h-3.5 w-3.5" />;
+        case 'upcoming': return <Clock className="mr-1 h-3.5 w-3.5" />;
+        case 'ended': return <CheckCircle2 className="mr-1 h-3.5 w-3.5" />;
+        case 'paused': return <PauseCircle className="mr-1 h-3.5 w-3.5" />;
+        case 'draft': return <Edit3 className="mr-1 h-3.5 w-3.5" />;
+        default: return null;
+    }
+};
+
 
 export default function CampaignDetailPage() {
   const params = useParams();
@@ -108,7 +131,7 @@ export default function CampaignDetailPage() {
       case 'failed':
         return <MinusCircle className="h-3 w-3 text-red-500" />;
       case 'refunded':
-        return <RefreshCw className="h-3 w-3 text-blue-500" />; // Or a specific refund icon
+        return <RefreshCw className="h-3 w-3 text-blue-500" />; 
       case 'disputed':
         return <AlertTriangleIconLucide className="h-3 w-3 text-orange-500" />;
       default:
@@ -139,6 +162,12 @@ export default function CampaignDetailPage() {
                 <div className="flex justify-between items-start">
                     <CardTitle className="text-3xl">{campaign.name}</CardTitle>
                     <div className="flex flex-col items-end gap-2">
+                       {campaign.status && (
+                        <Badge variant={getCampaignStatusBadgeVariant(campaign.status)} className="capitalize text-sm flex items-center">
+                            {getCampaignStatusIcon(campaign.status)}
+                            {campaign.status}
+                        </Badge>
+                       )}
                       {campaign.isGroupOnly && (
                           <Badge variant="secondary" className="flex items-center gap-1.5">
                               <MessageSquare className="h-4 w-4" /> WhatsApp Group Campaign
@@ -228,8 +257,8 @@ export default function CampaignDetailPage() {
                    <div className="flex items-center gap-2 p-3 bg-muted/50 rounded-md">
                     <Users className="h-5 w-5 text-primary" />
                     <div>
-                        <p className="text-muted-foreground">Donations</p>
-                        <p className="font-medium">{campaign.donations.filter(d => d.status === 'succeeded').length} successful</p>
+                        <p className="text-muted-foreground">Successful Donations</p>
+                        <p className="font-medium">{campaign.donations.filter(d => d.status === 'succeeded').length}</p>
                     </div>
                   </div>
                    <div className="flex items-center gap-2 p-3 bg-muted/50 rounded-md">

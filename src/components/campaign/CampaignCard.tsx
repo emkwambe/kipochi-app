@@ -1,17 +1,42 @@
+// src/components/campaign/CampaignCard.tsx
 "use client";
-import type { Campaign } from '@/lib/types';
+import type { Campaign, CampaignStatus } from '@/lib/types';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import Image from 'next/image';
-import { TrendingUp, CalendarDays, Users, Palette } from 'lucide-react';
+import { TrendingUp, CalendarDays, Users, Palette, Clock, CheckCircle, XCircle, PlayCircle, PauseCircle, Edit3 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import React from 'react';
+import { Badge } from '@/components/ui/badge';
 
 interface CampaignCardProps {
   campaign: Campaign;
 }
+
+const getStatusBadgeVariant = (status?: CampaignStatus) => {
+  switch (status) {
+    case 'active': return 'default'; // bg-primary
+    case 'upcoming': return 'secondary'; // bg-secondary
+    case 'ended': return 'outline'; // text-foreground with border
+    case 'paused': return 'destructive'; // bg-destructive
+    case 'draft': return 'outline';
+    default: return 'secondary';
+  }
+};
+
+const getStatusIcon = (status?: CampaignStatus) => {
+    switch (status) {
+        case 'active': return <PlayCircle className="mr-1 h-3 w-3" />;
+        case 'upcoming': return <Clock className="mr-1 h-3 w-3" />;
+        case 'ended': return <CheckCircle className="mr-1 h-3 w-3" />;
+        case 'paused': return <PauseCircle className="mr-1 h-3 w-3" />;
+        case 'draft': return <Edit3 className="mr-1 h-3 w-3" />;
+        default: return null;
+    }
+};
+
 
 const CampaignCardComponent = ({ campaign }: CampaignCardProps) => {
   const progress = campaign.goalAmount > 0 ? (campaign.currentAmount / campaign.goalAmount) * 100 : 0;
@@ -28,10 +53,27 @@ const CampaignCardComponent = ({ campaign }: CampaignCardProps) => {
             objectFit="cover"
             data-ai-hint="campaign image"
           />
+           {campaign.status && (
+            <Badge 
+                variant={getStatusBadgeVariant(campaign.status)} 
+                className="absolute top-2 right-2 capitalize flex items-center"
+            >
+                {getStatusIcon(campaign.status)}
+                {campaign.status}
+            </Badge>
+          )}
         </div>
       )}
       <CardHeader className="p-4 md:p-6">
-        <CardTitle className="text-xl md:text-2xl font-bold text-primary">{campaign.name}</CardTitle>
+        <div className="flex justify-between items-start">
+            <CardTitle className="text-xl md:text-2xl font-bold text-primary">{campaign.name}</CardTitle>
+            {!campaign.coverImage && campaign.status && ( // Show status here if no cover image
+                 <Badge variant={getStatusBadgeVariant(campaign.status)} className="capitalize flex items-center text-xs">
+                    {getStatusIcon(campaign.status)}
+                    {campaign.status}
+                </Badge>
+            )}
+        </div>
         <CardDescription className="text-sm text-muted-foreground mt-1 line-clamp-3">{campaign.description}</CardDescription>
       </CardHeader>
       <CardContent className="p-4 md:p-6 flex-grow">
@@ -65,8 +107,14 @@ const CampaignCardComponent = ({ campaign }: CampaignCardProps) => {
           )}
            <div className="flex items-center gap-1.5">
             <TrendingUp className="h-4 w-4 text-primary" />
-            <span>{campaign.donations.length} donations</span>
+            <span>{campaign.donations.filter(d => d.status === 'succeeded').length} successful donations</span>
           </div>
+           {campaign.endDate && (
+             <div className="flex items-center gap-1.5">
+                <CalendarDays className="h-4 w-4 text-primary" />
+                <span>Ends: {new Date(campaign.endDate).toLocaleDateString()}</span>
+            </div>
+           )}
         </div>
 
       </CardContent>

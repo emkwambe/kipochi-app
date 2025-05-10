@@ -1,5 +1,3 @@
-
-
 // src/lib/actions.ts
 "use server";
 
@@ -10,7 +8,9 @@ import { sendWhatsAppMessage } from "@/ai/flows/send-whatsapp-message";
 import type { SendWhatsAppMessageOutput } from "@/ai/types/whatsapp-message-types";
 import { processPayment, type PaymentResult } from "@/services/paymentService";
 import { reconcileTransactions } from "@/services/reconciliationService";
-import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus } from "./types";
+import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus, CampaignStatus } from "./types";
+import { parseISO, isFuture, isPast } from 'date-fns';
+
 
 // TODO: Implement proper user session management to get the current user's role and ID.
 // For now, this is a placeholder. In a real app, this would come from auth.
@@ -66,9 +66,12 @@ const CreateCampaignActionInputSchema = z.object({
   creatorName: z.string().min(2, "Creator name must be at least 2 characters."), // Sensitive PII
   currency: z.string().length(3, "Currency code must be 3 characters.").optional().default("KES"),
   category: z.string().min(3, "Category is required.").optional().default("General"),
+  startDate: z.string().refine(val => !val || !isNaN(Date.parse(val)), { // Optional, defaults to now if not provided
+    message: "Start date must be a valid date string."
+  }).optional(),
   endDate: z.string().optional().refine(val => !val || !isNaN(Date.parse(val)), {
     message: "End date must be a valid date string."
-  }).refine(val => !val || new Date(val) > new Date(), {
+  }).refine(val => !val || new Date(val) > new Date(), { // End date must be in future if provided
     message: "End date must be in the future."
   }),
   coverImage: z.string().url("Cover image must be a valid URL.").optional().or(z.literal('')),
@@ -154,13 +157,31 @@ export async function createCampaignAction(
 
   try {
     const newCampaignId = data.name.toLowerCase().replace(/\s+/g, '-') + '-' + pseudoUuidV4().slice(0,4);
+    
+    const campaignStartDateISO = data.startDate ? new Date(data.startDate).toISOString() : new Date().toISOString();
+    const campaignEndDateISO = data.endDate ? new Date(data.endDate).toISOString() : undefined;
+
+    let status: CampaignStatus = 'active';
+    const now = new Date();
+    const campaignStartDate = parseISO(campaignStartDateISO);
+    const campaignEndDate = campaignEndDateISO ? parseISO(campaignEndDateISO) : null;
+
+    if (campaignEndDate && isPast(campaignEndDate)) {
+      status = 'ended';
+    } else if (isFuture(campaignStartDate)) {
+      status = 'upcoming';
+    }
+    // Could add 'draft' or 'paused' logic here if those are states users can set
+
     const newCampaign: Campaign = {
       ...data,
       id: newCampaignId,
       currentAmount: 0,
       donations: [],
       impactStories: [],
-      startDate: new Date().toISOString(),
+      startDate: campaignStartDateISO,
+      endDate: campaignEndDateISO,
+      status: status,
       whatsAppGroupInviteLink: data.isGroupOnly ? data.whatsAppGroupInviteLink : undefined,
       allowsRecurringDonations: data.allowsRecurringDonations,
       sendDonationUpdatesToGroup: data.isGroupOnly ? data.sendDonationUpdatesToGroup : false,
@@ -168,14 +189,10 @@ export async function createCampaignAction(
     
     await new Promise(resolve => setTimeout(resolve, 500)); 
     
-    logAudit(user.id, user.role, 'CREATE_CAMPAIGN', 'SUCCESS', 'campaign', newCampaign.id, { name: newCampaign.name });
+    logAudit(user.id, user.role, 'CREATE_CAMPAIGN', 'SUCCESS', 'campaign', newCampaign.id, { name: newCampaign.name, status: newCampaign.status });
 
-    // Conceptual: Schedule "campaign ending soon" notification
     if (newCampaign.endDate && newCampaign.isGroupOnly && newCampaign.whatsAppGroupId) {
       logAudit(user.id, user.role, 'SCHEDULE_CAMPAIGN_ENDING_SOON_CONCEPTUAL', 'INITIATED', 'notification_schedule', newCampaign.id, { endDate: newCampaign.endDate, groupId: newCampaign.whatsAppGroupId });
-      // In a real system, this would add a job to a scheduler (e.g., BullMQ, cron)
-      // to send a `kipochi_campaign_ending_soon` template message a few days before newCampaign.endDate.
-      // Example: await scheduleNotification(newCampaign.id, 'campaign_ending_soon', new Date(newCampaign.endDate) - 3 * 24 * 60 * 60 * 1000);
       console.info(`[CONCEPTUAL_NOTIFICATION] Campaign "${newCampaign.name}" ends on ${newCampaign.endDate}. A 'campaign ending soon' reminder would be scheduled for group ${newCampaign.whatsAppGroupId}.`);
     }
 
@@ -222,27 +239,32 @@ export async function makeDonationAction(
       !!input.recurringDetails
     );
 
-    if (!paymentResult.success || !paymentResult.transactionId) {
-      logAudit(user.id, user.role, 'MAKE_DONATION', 'FAILURE', 'donation', undefined, { campaignId: input.campaignId, reason: 'Payment processing failed', paymentError: paymentResult.error });
-      throw new Error(paymentResult.error || "Payment processing failed.");
+    const donationStatus = paymentResult.success ? (paymentResult.message?.toLowerCase().includes("waiting for confirmation") || paymentResult.message?.toLowerCase().includes("prompt has been sent") ? 'pending' : 'succeeded') : 'failed';
+
+
+    if (!paymentResult.transactionId && donationStatus !== 'failed') { // Failed donations might not have a Tx ID
+      logAudit(user.id, user.role, 'MAKE_DONATION', 'FAILURE', 'donation', undefined, { campaignId: input.campaignId, reason: 'Payment processing failed to return a transaction ID', paymentError: paymentResult.error });
+      throw new Error(paymentResult.error || "Payment processing failed to return a transaction ID.");
     }
 
     const donationDate = new Date();
     let receiptImage = "https://picsum.photos/seed/defaultreceipt/300/450"; 
-    try {
-      const receiptInput = {
-        donorName: input.donorName,
-        amount: input.amount,
-        campaignName: input.campaignName,
-        transactionId: paymentResult.transactionId,
-        date: donationDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
-      };
-      const receiptOutput = await generateAutomatedReceipt(receiptInput);
-      if (receiptOutput.receiptImage) {
-        receiptImage = receiptOutput.receiptImage;
-      }
-    } catch (receiptError:any) {
-      console.error("[MAKE_DONATION_ACTION_ERROR] Error generating AI receipt:", { errorMessage: receiptError.message, transactionId: paymentResult.transactionId });
+    if (donationStatus === 'succeeded') { // Only generate receipt for successful or acknowledged payments
+        try {
+          const receiptInput = {
+            donorName: input.donorName,
+            amount: input.amount,
+            campaignName: input.campaignName,
+            transactionId: paymentResult.transactionId || 'N/A',
+            date: donationDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
+          };
+          const receiptOutput = await generateAutomatedReceipt(receiptInput);
+          if (receiptOutput.receiptImage) {
+            receiptImage = receiptOutput.receiptImage;
+          }
+        } catch (receiptError:any) {
+          console.error("[MAKE_DONATION_ACTION_ERROR] Error generating AI receipt:", { errorMessage: receiptError.message, transactionId: paymentResult.transactionId });
+        }
     }
     
     const fees = paymentResult.fees !== undefined && paymentResult.fees !== null ? paymentResult.fees : Math.round(input.amount * 0.025); 
@@ -253,21 +275,20 @@ export async function makeDonationAction(
       amount: input.amount,
       fees: fees,
       netAmount: netAmount,
-      status: 'succeeded', 
-      transactionId: paymentResult.transactionId,
+      status: donationStatus, 
+      transactionId: paymentResult.transactionId || `FAILED_${Date.now()}`, // Provide a placeholder if TxID is missing for failed
       paymentMethod: input.paymentMethod,
       date: donationDate.toISOString(),
       receiptImage: receiptImage,
       currency: input.currency,
       paymentGatewayReference: paymentResult.paymentGatewayReference,
       recurringDetails: input.recurringDetails,
-      reconciliationStatus: 'unreconciled', 
+      reconciliationStatus: donationStatus === 'succeeded' ? 'unreconciled' : undefined, // Only unreconciled if successful
     };
-    logAudit(user.id, user.role, 'MAKE_DONATION', 'SUCCESS', 'donation', paymentResult.transactionId, { campaignId: input.campaignId, amount: input.amount });
+    logAudit(user.id, user.role, 'MAKE_DONATION', donationStatus === 'succeeded' || donationStatus === 'pending' ? 'SUCCESS' : 'FAILURE', 'donation', donationOutput.transactionId, { campaignId: input.campaignId, amount: input.amount, finalStatus: donationStatus });
 
     const campaignForNotification = input.campaignInstanceForNotifications;
-    if (campaignForNotification) {
-      // Send update to WhatsApp group if configured
+    if (campaignForNotification && donationStatus === 'succeeded') { // Only notify for successful donations
       if (campaignForNotification.isGroupOnly && campaignForNotification.whatsAppGroupId && campaignForNotification.sendDonationUpdatesToGroup) {
         const updateMessage = `🎉 New donation for "${campaignForNotification.name}"!\nAmount: ${input.amount} ${input.currency}\nFrom: ${input.donorName}\nThank you for your support! 🙏`;
         try {
@@ -276,7 +297,7 @@ export async function makeDonationAction(
             message: updateMessage,
           });
           if (notificationResult.success) {
-            logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_DONATION_UPDATE', 'SUCCESS', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId, donationId: paymentResult.transactionId });
+            logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_DONATION_UPDATE', 'SUCCESS', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId, donationId: donationOutput.transactionId });
           } else {
             logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_DONATION_UPDATE', 'FAILURE', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId, error: notificationResult.error });
             console.warn(`[MAKE_DONATION_ACTION_WARN] Failed to send donation update to WhatsApp group ${campaignForNotification.whatsAppGroupId}: ${notificationResult.error}`);
@@ -287,8 +308,6 @@ export async function makeDonationAction(
         }
       }
 
-      // Conceptual: Check for goal reached and notify
-      // This is a simplified check. A robust solution would involve checking the campaign's actual currentAmount AFTER this donation is fully processed and persisted.
       const approximateNewTotal = (campaignForNotification.currentAmount || 0) + (donationOutput.netAmount || 0);
       if (campaignForNotification.isGroupOnly && campaignForNotification.whatsAppGroupId && campaignForNotification.goalAmount > 0 && approximateNewTotal >= campaignForNotification.goalAmount) {
         const goalReachedMessage = `🎉 Hooray! The campaign "${campaignForNotification.name}" has just reached its goal of ${campaignForNotification.goalAmount} ${campaignForNotification.currency}! Thanks to everyone's support!`;
@@ -303,11 +322,8 @@ export async function makeDonationAction(
       }
     }
 
-    // Conceptual: Schedule recurring donation reminder
     if (donationOutput.recurringDetails && donationOutput.recurringDetails.status === 'active' && donationOutput.recurringDetails.nextDonationDate) {
         logAudit(user.id, user.role, 'SCHEDULE_RECURRING_REMINDER_CONCEPTUAL', 'INITIATED', 'notification_schedule', input.campaignId, { donor: input.donorName, nextDate: donationOutput.recurringDetails.nextDonationDate });
-        // In a real system, this would add a job to a scheduler (e.g., BullMQ, cron)
-        // to send a `kipochi_recurring_donation_reminder` template message before nextDonationDate.
         console.info(`[CONCEPTUAL_NOTIFICATION] Recurring donation for "${input.donorName}" for campaign "${input.campaignName}". Next payment on ${donationOutput.recurringDetails.nextDonationDate}. A reminder would be scheduled.`);
     }
 

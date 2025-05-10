@@ -29,6 +29,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import NextLink from 'next/link';
+import { format } from 'date-fns';
 
 
 const campaignFormSchema = z.object({
@@ -38,9 +39,12 @@ const campaignFormSchema = z.object({
   creatorName: z.string().min(2, "Your name must be at least 2 characters long."), // Sensitive PII
   currency: z.string().min(3, "Currency code must be 3 characters").max(3, "Currency code must be 3 characters").default("KES"),
   category: z.string().min(3, "Category is required.").default("General"),
+  startDate: z.string().optional().refine(val => !val || !isNaN(Date.parse(val)), { // Optional: if not provided, defaults to now.
+    message: "Start date must be a valid date string."
+  }),
   endDate: z.string().optional().refine(val => !val || !isNaN(Date.parse(val)), {
     message: "End date must be a valid date string."
-  }).refine(val => !val || new Date(val) > new Date(), {
+  }).refine(val => !val || new Date(val) > new Date(), { // If end date is provided, it must be in the future.
     message: "End date must be in the future."
   }),
   coverImage: z.string().url("Must be a valid URL for cover image").optional().or(z.literal('')),
@@ -53,18 +57,23 @@ const campaignFormSchema = z.object({
       message: "If provided, must be a valid WhatsApp group invite link (e.g., https://chat.whatsapp.com/...)."
     }),
   allowsRecurringDonations: z.boolean().default(true).optional(),
-  sendDonationUpdatesToGroup: z.boolean().default(true).optional(), // New field
-  agreedToTerms: z.boolean().refine(val => val === true, { // Placeholder for consent
+  sendDonationUpdatesToGroup: z.boolean().default(true).optional(),
+  agreedToTerms: z.boolean().refine(val => val === true, {
     message: "You must agree to the terms and privacy policy."
   }), 
 }).refine(data => {
   if (data.isGroupOnly && (!data.whatsAppGroupId || data.whatsAppGroupId.length < 5) && !data.whatsAppGroupInviteLink) {
-    // If group-only, strongly recommend at least one identifier.
+    // Validation for group-only campaigns: recommend providing group ID or invite link.
+    // This specific refine was for a general message, can be made more specific or handled by individual field validations.
+  }
+  if (data.startDate && data.endDate && new Date(data.endDate) <= new Date(data.startDate)) {
+    form.setError("endDate", { message: "End date must be after the start date." }); // Example of setting error directly
+    return false;
   }
   return true; 
 }, {
-  message: "For group-only campaigns, providing a WhatsApp Group ID and/or Invite Link is highly recommended for integration.",
-  path: ["isGroupOnly"], 
+  message: "For group-only campaigns, providing a WhatsApp Group ID and/or Invite Link is highly recommended for integration. Also, end date must be after start date.",
+  path: ["isGroupOnly"], // General path, or ["endDate"] if specific to date validation
 });
 
 type CampaignFormValues = z.infer<typeof campaignFormSchema>;
@@ -103,38 +112,43 @@ export function CampaignForm() {
       creatorName: "",
       currency: "KES",
       category: "General",
+      startDate: format(new Date(), 'yyyy-MM-dd'), // Default start date to today
       endDate: "",
       coverImage: "",
       isGroupOnly: false,
       whatsAppGroupId: "",
       whatsAppGroupInviteLink: "",
       allowsRecurringDonations: true,
-      sendDonationUpdatesToGroup: true, // Default for new field
+      sendDonationUpdatesToGroup: true,
       agreedToTerms: false, 
     },
   });
 
   const watchIsGroupOnly = form.watch("isGroupOnly");
+  const watchStartDate = form.watch("startDate");
+
 
   async function onSubmit(values: CampaignFormValues) {
     setIsSubmitting(true);
     console.log("[FORM_KYC_NOTE] Creator details collected are minimal. Production systems would require more robust creator verification.");
     
     try {
-      const campaignData: Omit<Campaign, "id" | "currentAmount" | "donations" | "impactStories" | "startDate"> = {
+      // Campaign status is determined by the createCampaignAction based on dates
+      const campaignData: Omit<Campaign, "id" | "currentAmount" | "donations" | "impactStories" | "status" | "startDate"> & { startDate?: string } = {
         name: values.name,
         description: values.description,
         goalAmount: values.goalAmount,
         creatorName: values.creatorName, 
         currency: values.currency,
         category: values.category,
+        startDate: values.startDate ? new Date(values.startDate).toISOString() : undefined, // Pass as ISO string or undefined
         endDate: values.endDate ? new Date(values.endDate).toISOString() : undefined,
         coverImage: values.coverImage || `https://picsum.photos/seed/${values.name.replace(/\s+/g, '-')}/600/400`, 
         isGroupOnly: values.isGroupOnly,
         whatsAppGroupId: values.isGroupOnly ? values.whatsAppGroupId : undefined, 
         whatsAppGroupInviteLink: values.isGroupOnly ? values.whatsAppGroupInviteLink : undefined,
         allowsRecurringDonations: values.allowsRecurringDonations,
-        sendDonationUpdatesToGroup: values.isGroupOnly ? values.sendDonationUpdatesToGroup : false, // Set based on isGroupOnly
+        sendDonationUpdatesToGroup: values.isGroupOnly ? values.sendDonationUpdatesToGroup : false,
       };
       
       const newCampaign = await createCampaignAction(campaignData);
@@ -142,7 +156,7 @@ export function CampaignForm() {
 
       toast({
         title: "Campaign Created!",
-        description: `Your campaign "${newCampaign.name}" has been successfully created.`,
+        description: `Your campaign "${newCampaign.name}" (Status: ${newCampaign.status}) has been successfully created.`,
         variant: "default",
       });
       
@@ -298,23 +312,44 @@ export function CampaignForm() {
                 </FormItem>
               )}
             />
-            <FormField
-              control={form.control}
-              name="endDate"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Optional: Campaign End Date</FormLabel>
-                  <FormControl>
-                    <Input type="date" {...field} 
-                      value={field.value || ""}
-                      min={new Date(Date.now() + 86400000).toISOString().split('T')[0]} 
-                    />
-                  </FormControl>
-                   <FormDescription>Leave blank if campaign is ongoing.</FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <FormField
+                control={form.control}
+                name="startDate"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Start Date</FormLabel>
+                    <FormControl>
+                      <Input 
+                        type="date" {...field} 
+                        value={field.value ? format(new Date(field.value), 'yyyy-MM-dd') : ""}
+                        min={format(new Date(), 'yyyy-MM-dd')} // Optional: prevent past start dates
+                      />
+                    </FormControl>
+                    <FormDescription>When the campaign will officially start. Defaults to today.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="endDate"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Optional: Campaign End Date</FormLabel>
+                    <FormControl>
+                      <Input 
+                        type="date" {...field} 
+                        value={field.value ? format(new Date(field.value), 'yyyy-MM-dd') : ""}
+                        min={watchStartDate ? format(new Date(new Date(watchStartDate).getTime() + 86400000), 'yyyy-MM-dd') : format(new Date(Date.now() + 86400000), 'yyyy-MM-dd')} 
+                      />
+                    </FormControl>
+                    <FormDescription>Leave blank if campaign is ongoing. Must be after start date.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
              <FormField
               control={form.control}
               name="coverImage"
