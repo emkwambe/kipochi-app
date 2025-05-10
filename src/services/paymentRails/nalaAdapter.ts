@@ -1,0 +1,47 @@
+// src/services/paymentRails/nalaAdapter.ts
+'use server';
+
+import type { RailAdapter, PaymentInitiationDetails, RailPaymentResult } from './types';
+
+const MOCK_FEE_PERCENTAGE_NALA = 0.028; // 2.8% for NALA
+
+async function simulateNalaAPI(details: PaymentInitiationDetails): Promise<RailPaymentResult> {
+  const delay = 900 + Math.random() * 900;
+  await new Promise(resolve => setTimeout(resolve, delay));
+
+  console.log(`[NALA_ADAPTER_INFO] Initiating NALA payment for KipochiTX: ${details.kipochiTransactionId}, Amount: ${details.amount} ${details.currency}. Recipient: ${JSON.stringify(details.recipientDetails)}`);
+
+  if (!details.recipientDetails || !details.recipientDetails.mobileWalletProvider || !details.recipientDetails.accountNumber) {
+     return {
+      success: false,
+      error: "NALA payment requires recipient mobile wallet provider and account number.",
+      message: "Recipient mobile wallet details are missing for NALA transaction.",
+    };
+  }
+
+  const successRate = 0.90; // 90% success rate
+  if (Math.random() < successRate) {
+    const transactionId = `NALA_TX_${Date.now()}${Math.floor(Math.random() * 100000)}`;
+    const fees = Math.round(details.amount * MOCK_FEE_PERCENTAGE_NALA * 100) / 100;
+
+    console.log(`[NALA_ADAPTER_SUCCESS] NALA payment initiated. KipochiTX: ${details.kipochiTransactionId}, NALA TXID: ${transactionId}, Fees: ${fees}`);
+    return {
+      success: true,
+      transactionId: transactionId,
+      paymentGatewayReference: `NALA_PMT_${Date.now()}`,
+      message: `NALA payment of ${details.currency} ${details.amount} to ${details.recipientDetails.mobileWalletProvider} account ${details.recipientDetails.accountNumber} is processing.`,
+      fees: fees,
+    };
+  } else {
+    console.warn(`[NALA_ADAPTER_FAILURE] Simulated NALA payment failure for KipochiTX: ${details.kipochiTransactionId}`);
+    return {
+      success: false,
+      error: "NALA payment failed. Please check recipient details or network.",
+      message: `NALA payment for ${details.currency} ${details.amount} could not be completed.`,
+    };
+  }
+}
+
+export const initiatePayment: RailAdapter['initiatePayment'] = async (details) => {
+  return simulateNalaAPI(details);
+};
