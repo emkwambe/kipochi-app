@@ -143,3 +143,6 @@ export interface FxSettings {
   specificBuffers?: Record<string, number>; // e.g., {"USD/KES": 0.03}
   rates: FxRate[]; // Mocked rates for display
 }
+
+// Type for plain text password, for clarity in function signatures
+export type PlainTextPassword = string;

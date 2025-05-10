@@ -2,8 +2,9 @@
 'use server';
 
 import type { User, Role, UserProfile } from '@/lib/types';
-import { hashPassword, verifyPassword } from './authService'; // Simulated password hashing
-import { campaignsStore, clearCampaignsByOrganizer } from './campaignService'; // Used for cascade delete simulation
+import { hashPassword } from './authService'; // Simulated password hashing
+import { clearCampaignsByOrganizer } from './campaignService'; // Used for cascade delete simulation
+import type { PlainTextPassword } from '@/lib/types'; // Import from types.ts
 
 // SENSITIVE: In-memory store for users. Replace with a database in production.
 // Ensure passwords are never stored in plaintext.
@@ -177,6 +178,3 @@ export async function getAllUsers(): Promise<UserProfile[]> {
         return userProfile;
     });
 }
-
-// Type for plain text password, for clarity in function signatures
-export type PlainTextPassword = string;

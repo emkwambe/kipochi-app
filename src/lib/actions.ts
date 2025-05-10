@@ -22,7 +22,6 @@ import {
   updateUserRole as updateUserRoleService, 
   requestPasswordReset as requestPasswordResetService,
   resetPassword as resetPasswordService,
-  type PlainTextPassword,
   findUserById as findUserByIdService,
   getAllUsers as getAllUsersService // Added for admin panel
 } from "@/services/userService";
@@ -30,7 +29,7 @@ import { hashPassword, verifyPassword, generateToken } from "@/services/authServ
 import { setMockSession, clearMockSession, getCurrentUserWithRole, getCurrentUser } from "@/lib/auth";
 import { sendDonationReceiptNotification, sendNewCampaignNotification, sendCampaignUpdateNotification, sendReminderNotification, type RecipientContactDetails } from "@/services/notificationService"; 
 
-import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus, CampaignStatus, Role, User, UserProfile, FxSettings, FxRate } from "./types";
+import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus, CampaignStatus, Role, User, UserProfile, FxSettings, FxRate, PlainTextPassword } from "./types";
 import { parseISO, isFuture, isPast, format } from 'date-fns';
 import { FX_BUFFER_PERCENTAGE } from "@/lib/config"; // Import FX_BUFFER_PERCENTAGE from new config file
 
@@ -839,3 +838,4 @@ export async function updateFxSettingsAction(
   logAudit(user.id, role, 'UPDATE_FX_SETTINGS', 'SUCCESS', 'fx_settings', undefined, { updatedSettings: MOCK_FX_SETTINGS });
   return MOCK_FX_SETTINGS;
 }
+
