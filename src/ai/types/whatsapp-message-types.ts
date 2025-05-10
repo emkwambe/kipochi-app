@@ -11,13 +11,17 @@ export const WhatsAppButtonSchema = z.object({
 
 export const WhatsAppInteractiveActionSchema = z.object({
   buttons: z.array(WhatsAppButtonSchema).min(1).max(3, "Must have 1 to 3 buttons"),
-  // sections: z.array(...).optional() // For list messages
+  // TODO: Add support for sections for 'list' type messages if needed
+  // sections: z.array(WhatsAppSectionSchema).min(1).max(10).optional(),
 });
 
 export const WhatsAppInteractiveHeaderSchema = z.object({
   type: z.enum(["text", "video", "image", "document"]),
   text: z.string().max(60, "Header text max length is 60 chars").optional(),
-  // video, image, document would have 'link' or 'id' properties
+  // For media headers, you'd typically provide a link or an ID of uploaded media
+  // image: z.object({ link: z.string().url() }).optional(), 
+  // video: z.object({ link: z.string().url() }).optional(),
+  // document: z.object({ link: z.string().url() }).optional(),
 }).optional();
 
 export const WhatsAppInteractiveBodySchema = z.object({
@@ -29,11 +33,11 @@ export const WhatsAppInteractiveFooterSchema = z.object({
 }).optional();
 
 export const WhatsAppInteractiveMessageSchema = z.object({
-  type: z.enum(["button", "list", "product", "product_list"]), // Added product/product_list for future
+  type: z.enum(["button", "list"]), // Simplified to button and list for now
   header: WhatsAppInteractiveHeaderSchema,
   body: WhatsAppInteractiveBodySchema,
   footer: WhatsAppInteractiveFooterSchema,
-  action: WhatsAppInteractiveActionSchema, // Currently only for button type. List/Product have different action structures.
+  action: WhatsAppInteractiveActionSchema, 
 });
 export type WhatsAppInteractiveMessage = z.infer<typeof WhatsAppInteractiveMessageSchema>;
 
@@ -49,6 +53,7 @@ export const SendWhatsAppMessageInputSchema = z.object({
   ),
 }).refine(data => data.message || data.interactivePayload, {
   message: "Either message or interactivePayload must be provided.",
+  path: ["message"], // path for error message display
 });
 
 export type SendWhatsAppMessageInput = z.infer<typeof SendWhatsAppMessageInputSchema>;
@@ -59,3 +64,58 @@ export const SendWhatsAppMessageOutputSchema = z.object({
   error: z.string().optional().describe('An error message if sending failed.'),
 });
 export type SendWhatsAppMessageOutput = z.infer<typeof SendWhatsAppMessageOutputSchema>;
+
+
+// --- Example of how to construct a simple button message ---
+/*
+const exampleInteractiveMessage: WhatsAppInteractiveMessage = {
+  type: "button",
+  header: { // Optional
+    type: "text",
+    text: "Your Order Confirmation" 
+  },
+  body: {
+    text: "Thank you for your order! Your items will be shipped soon. Would you like to track your package or view your invoice?"
+  },
+  footer: { // Optional
+    text: "Reply HELP for assistance."
+  },
+  action: {
+    buttons: [
+      { type: "reply", reply: { id: "track_package_123", title: "Track Package" } },
+      { type: "reply", reply: { id: "view_invoice_123", title: "View Invoice" } }
+    ]
+  }
+};
+*/
+
+// --- Example of how to construct a simple list message (conceptual, schema needs expansion for sections/rows) ---
+/*
+const exampleListMessage: WhatsAppInteractiveMessage = {
+  type: "list",
+  header: { type: "text", text: "Choose an Option" },
+  body: { text: "Please select one of the following services:" },
+  footer: { text: "Tap to choose" },
+  action: {
+    // button: "View Options", // The text on the button that opens the list
+    // sections: [
+    //   {
+    //     title: "Services",
+    //     rows: [
+    //       { id: "service_A", title: "Service A", description: "Details about Service A" },
+    //       { id: "service_B", title: "Service B", description: "Details about Service B" }
+    //     ]
+    //   },
+    //    {
+    //     title: "Support",
+    //     rows: [
+    //       { id: "faq", title: "FAQ"},
+    //       { id: "contact_us", title: "Contact Us"}
+    //     ]
+    //   }
+    // ]
+    // This part needs a proper WhatsAppSectionSchema and WhatsAppRowSchema
+    buttons: [] // Placeholder - action for list is different, typically 'button' text and 'sections'
+  }
+};
+*/

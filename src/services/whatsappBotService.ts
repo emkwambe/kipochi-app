@@ -6,55 +6,26 @@ import { sendWhatsAppMessage } from '@/ai/flows/send-whatsapp-message';
 import type { WhatsAppInteractiveMessage } from '@/ai/types/whatsapp-message-types';
 import { makeDonationAction } from '@/lib/actions';
 import type { Campaign, Donation, UserProfile } from '@/lib/types'; 
-import { sendDonationReceiptNotification } from './notificationService'; // Import notification service
-import { findUserById as findUserByIdService, findUserByPhoneNumber } from './userService'; // To fetch user details
+import { sendDonationReceiptNotification } from './notificationService'; 
+import { findUserById as findUserByIdService, findUserByPhoneNumber } from './userService'; 
+import { campaignsStore } from './campaignService'; // Import the in-memory store
 
 // This is a placeholder. Ideally, this service should fetch campaign data as needed.
 const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | undefined> => {
   console.info(`[WHATSAPP_BOT_DATA_ACCESS_INFO] Attempting to get campaign by identifier: "${identifier}"`);
-  // Simulate fetching all campaigns and finding one
-  console.warn("[WHATSAPP_BOT_DATA_ACCESS_WARN] Using simulated campaign data access in whatsappBotService. Replace with DB access for production.");
-  
-   const pseudoUuidV4 = () => 'xxxx-xxxx-xxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
-   const mockCampaigns: Campaign[] = [
-    {
-      id: 'school-fees-drive-1',
-      name: 'Kibera School Fees Drive',
-      description: 'Help us send 50 children in Kibera to school this year.',
-      goalAmount: 500000,
-      currentAmount: 125000,
-      creatorId: 'org-123', // Added creatorId
-      creatorName: 'Alice Wangari',
-      startDate: new Date(2024, 5, 1).toISOString(),
-      endDate: new Date(2024, 11, 31).toISOString(),
-      currency: 'KES',
-      category: 'Education',
-      coverImage: `https://picsum.photos/seed/kibera-school/600/400`,
-      donations: [], impactStories: [], allowsRecurringDonations: true,
-      sendDonationUpdatesToGroup: true, // Example setting
-      whatsAppGroupId: 'XYZ123GROUPID456', // Ensure it has a group ID for testing
-    },
-     {
-      id: 'maji-moto-clinic-2', 
-      name: 'Maji Moto Health Clinic Equipment',
-      description: 'Our community clinic in Maji Moto needs vital medical equipment.',
-      goalAmount: 1200000,
-      currentAmount: 450000,
-      creatorId: 'org-456', // Added creatorId
-      creatorName: 'Dr. David Okello',
-      startDate: new Date(2024, 6, 1).toISOString(),
-      currency: 'KES',
-      category: 'Health',
-      coverImage: `https://picsum.photos/seed/maji-moto-clinic/600/400`,
-      donations: [], impactStories: [], isGroupOnly: true, whatsAppGroupId: 'ABC789GROUPID012', allowsRecurringDonations: false, sendDonationUpdatesToGroup: false,
-    },
-  ];
+    
+  // Use the campaignsStore from campaignService
+  const mockCampaigns: Campaign[] = campaignsStore;
 
-  let foundCampaign = mockCampaigns.find(c => c.id.toLowerCase() === identifier.toLowerCase() || c.name.toLowerCase().includes(identifier.toLowerCase()));
+  let foundCampaign = mockCampaigns.find(c => 
+    c.id.toLowerCase() === identifier.toLowerCase() || 
+    c.name.toLowerCase().includes(identifier.toLowerCase()) ||
+    (c.category && c.category.toLowerCase().includes(identifier.toLowerCase())) // Allow matching by category as a keyword
+  );
   
   if (!foundCampaign && mockCampaigns.length > 0 && (identifier.toLowerCase() === "default" || identifier.toLowerCase() === "general")) {
-    console.info(`[WHATSAPP_BOT_DATA_ACCESS_INFO] Campaign for identifier "${identifier}" not found, defaulting to first available campaign: ${mockCampaigns[0].name}`);
-    foundCampaign = mockCampaigns[0]; 
+    console.info(`[WHATSAPP_BOT_DATA_ACCESS_INFO] Campaign for identifier "${identifier}" not found, defaulting to first available active campaign: ${mockCampaigns.find(c => c.status === 'active')?.name || mockCampaigns[0].name}`);
+    foundCampaign = mockCampaigns.find(c => c.status === 'active') || mockCampaigns[0]; 
   } else if (!foundCampaign) {
     console.info(`[WHATSAPP_BOT_DATA_ACCESS_INFO] No campaign found for identifier "${identifier}".`);
   } else {
@@ -85,7 +56,7 @@ const logWhatsAppBotAudit = (
 async function handleStartCommand(senderId: string, contactName?: string) {
   logWhatsAppBotAudit(senderId, 'COMMAND_START', 'PROCESSING', { contactName });
   const welcomeName = contactName || 'Friend';
-  const message = `Karibu ${welcomeName} to Kipochi! 🐘 Your WhatsApp fundraising companion.\n\nHere's how you can contribute:\n➡️ To donate, type: *GIVE <amount> <campaign_keyword_or_id>*\n   (e.g., GIVE 500 school, or GIVE 1000 maji-moto-clinic)\n➡️ To donate to our general fund, type: *GIVE <amount>*\n\nTo start your own fundraising campaign, please visit our website (link coming soon!). For now, focus is on donations via WhatsApp.\n\nNeed help? Type HELP.`;
+  const message = `Karibu ${welcomeName} to Kipochi! 🐘 Your WhatsApp fundraising companion.\n\nHere's how you can contribute:\n➡️ To donate, type: *GIVE <amount> <campaign_keyword_or_id>*\n   (e.g., GIVE 500 school, or GIVE 1000 maji-moto-clinic)\n➡️ To donate to our general fund, type: *GIVE <amount>*\n\nTo start your own fundraising campaign, please visit our website (link coming soon!).\n\nNeed help? Type HELP.`;
   const result = await sendWhatsAppMessage({ phoneNumber: senderId, message });
   logWhatsAppBotAudit(senderId, 'COMMAND_START_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
 }
@@ -121,32 +92,40 @@ async function handleGiveCommand(senderId: string, commandArgs: string, contactN
   const campaignIdentifier = parts.length > 1 ? parts.slice(1).join(' ') : "default";
   let targetCampaign: Campaign | undefined = await getCampaignByIdentifier(campaignIdentifier);
 
-  if (!targetCampaign) {
-      logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_CAMPAIGN_LOOKUP', 'FAILURE', { campaignIdentifier, reason: 'Campaign not found' });
-      const defaultCampaign = await getCampaignByIdentifier("default");
-      let suggestion = "Please check the campaign keyword or ID and try again.";
-      if (defaultCampaign) {
-          suggestion = `If you'd like to donate to our current main cause ("${defaultCampaign.name}"), you can type: GIVE ${amount}`;
+  if (!targetCampaign || targetCampaign.status !== 'active') {
+      const notFoundReason = !targetCampaign ? 'Campaign not found' : `Campaign "${targetCampaign.name}" is not active (status: ${targetCampaign.status}).`;
+      logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_CAMPAIGN_LOOKUP', 'FAILURE', { campaignIdentifier, reason: notFoundReason });
+      
+      let suggestion = "Please check the campaign keyword or ID and try again, or ensure the campaign is currently active.";
+      if (targetCampaign && targetCampaign.status !== 'active') {
+        suggestion = `The campaign "${targetCampaign.name}" is currently ${targetCampaign.status} and not accepting donations.`;
+      } else {
+        const defaultCampaign = await getCampaignByIdentifier("default");
+        if (defaultCampaign && defaultCampaign.status === 'active') {
+            suggestion = `If you'd like to donate to our current main cause ("${defaultCampaign.name}"), you can type: GIVE ${amount}`;
+        }
       }
-      await sendWhatsAppMessage({ phoneNumber: senderId, message: `Sorry, I couldn't find a campaign matching "${campaignIdentifier}". ${suggestion} Type HELP for command examples.` });
+      await sendWhatsAppMessage({ phoneNumber: senderId, message: `Sorry, I couldn't proceed with campaign "${campaignIdentifier}". ${suggestion} Type HELP for command examples.` });
       return;
   }
   logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_CAMPAIGN_LOOKUP', 'SUCCESS', { campaignId: targetCampaign.id, campaignName: targetCampaign.name });
   
-  // Send interactive confirmation message
   const currency = targetCampaign.currency || 'KES';
   const interactiveMessage: WhatsAppInteractiveMessage = {
     type: 'button',
+    header: {
+      type: 'text',
+      text: `Confirm Donation to "${targetCampaign.name}"`
+    },
     body: {
-      text: `You're about to donate *${amount} ${currency}* to the campaign: *"${targetCampaign.name}"*.\n\nPlease confirm your donation via ${DEFAULT_PAYMENT_METHOD}.`
+      text: `You are about to donate *${amount} ${currency}*.\n\nThis will be processed via ${DEFAULT_PAYMENT_METHOD}.`
     },
     footer: {
-      text: "Tap a button to proceed."
+      text: "Tap a button to proceed or cancel."
     },
     action: {
       buttons: [
-        { type: 'reply', reply: { id: `CONFIRM_DONATION|${targetCampaign.id}|${amount}|${currency}|${DEFAULT_PAYMENT_METHOD}`, title: `Confirm (${DEFAULT_PAYMENT_METHOD})` } },
-        // { type: 'reply', reply: { id: `CHOOSE_PAYMENT|${targetCampaign.id}|${amount}|${currency}`, title: 'Other Payment Method' } }, // For future enhancement
+        { type: 'reply', reply: { id: `CONFIRM_DONATION|${targetCampaign.id}|${amount}|${currency}|${DEFAULT_PAYMENT_METHOD}`, title: `Confirm (${amount} ${currency})` } },
         { type: 'reply', reply: { id: `CANCEL_DONATION|${targetCampaign.id}`, title: 'Cancel' } }
       ]
     }
@@ -158,16 +137,16 @@ async function handleGiveCommand(senderId: string, commandArgs: string, contactN
 
 async function processDonation(senderId: string, campaignId: string, amount: number, currency: string, paymentMethod: string, contactName?: string) {
   logWhatsAppBotAudit(senderId, 'PROCESS_DONATION', 'PROCESSING', { campaignId, amount, currency, paymentMethod });
-  const targetCampaign = await getCampaignByIdentifier(campaignId);
-  if (!targetCampaign) {
-    logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_CAMPAIGN_LOOKUP', 'FAILURE', { campaignId, reason: 'Campaign not found during final processing' });
-    await sendWhatsAppMessage({ phoneNumber: senderId, message: "Sorry, there was an issue finding the campaign details. Please try starting the donation again." });
+  const targetCampaign = await getCampaignByIdentifier(campaignId); // Re-fetch to ensure it's still valid
+  if (!targetCampaign || targetCampaign.status !== 'active') {
+    const reason = !targetCampaign ? 'Campaign not found' : `Campaign "${targetCampaign.name}" is no longer active (status: ${targetCampaign.status}).`;
+    logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_CAMPAIGN_LOOKUP', 'FAILURE', { campaignId, reason });
+    await sendWhatsAppMessage({ phoneNumber: senderId, message: `Sorry, there was an issue finding active campaign details for "${campaignId}". Please try starting the donation again.` });
     return;
   }
 
-  await sendWhatsAppMessage({ phoneNumber: senderId, message: `Great! Processing your donation of ${amount} ${currency} to "${targetCampaign.name}" via ${paymentMethod}... ⏳` });
+  await sendWhatsAppMessage({ phoneNumber: senderId, message: `Great! Processing your donation of ${amount} ${currency} to "${targetCampaign.name}" via ${paymentMethod}... ⏳ This may take a moment.` });
 
-  // Attempt to find user by WhatsApp sender ID (phone number)
   let donorUser: UserProfile | null = null;
   try {
     donorUser = await findUserByPhoneNumber(senderId) || null;
@@ -182,27 +161,24 @@ async function processDonation(senderId: string, campaignId: string, amount: num
       amount: amount,
       currency: currency,
       paymentMethod: paymentMethod,
-      donorId: donorUser?.id || senderId, // Use actual user ID if found, else senderId as a fallback identifier
+      donorId: donorUser?.id || senderId, 
+      recurringDetails: undefined, // WhatsApp bot currently doesn't support initiating recurring donations
     };
     const savedDonation = await makeDonationAction(donationInput);
 
     let replyMessage = ` Asante Sana, ${savedDonation.donorName}! 🙏\nYour generous donation of ${savedDonation.amount} ${savedDonation.currency} to "${targetCampaign.name}" has been successfully processed!`;
     replyMessage += `\nTransaction ID: ${savedDonation.transactionId}`;
-    if (savedDonation.recurringDetails) { 
-      replyMessage += `\nThis is the first of your ${savedDonation.recurringDetails.frequency} donations.`;
-    }
     replyMessage += `\n\nYour support is making a real difference. Thank you! ✨`;
 
     await sendWhatsAppMessage({ phoneNumber: senderId, message: replyMessage });
     
-    // Send receipt via NotificationService (it handles WhatsApp internally if contact available)
-    // The makeDonationAction now calls sendDonationReceiptNotification internally
-    // So, direct call here might be redundant if makeDonationAction is fully updated.
-    // For safety, if makeDonationAction doesn't guarantee notification, we can call it here.
-    // However, current makeDonationAction DOES call it. Let's verify if `savedDonation` has donorId set correctly by makeDonationAction.
-    // Assuming `savedDonation.donorId` is correctly populated or a UserProfile is available for `donorUser`.
-    const userToNotify = donorUser || (savedDonation.donorId ? await findUserByIdService(savedDonation.donorId) : null);
-    await sendDonationReceiptNotification(savedDonation, targetCampaign, userToNotify);
+    // sendDonationReceiptNotification is now called within makeDonationAction, so this might be redundant
+    // but ensuring it's called if savedDonation is valid
+    if (savedDonation && savedDonation.status === 'succeeded') {
+        const userToNotify = donorUser || (savedDonation.donorId ? await findUserByIdService(savedDonation.donorId) : null);
+        // Ensure targetCampaign is passed, not just its ID.
+        await sendDonationReceiptNotification(savedDonation, targetCampaign, userToNotify);
+    }
     
     logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_ACTION', 'SUCCESS', { transactionId: savedDonation.transactionId, campaignId: targetCampaign.id, amount });
 
@@ -242,7 +218,7 @@ export async function processIncomingWhatsAppMessage(message: any, metadata: any
       const result = await sendWhatsAppMessage({ phoneNumber: from, message: helpMessage });
       logWhatsAppBotAudit(from, 'UNKNOWN_COMMAND_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
     }
-  } else if (messageType === 'interactive' && message.interactive.type === 'button_reply') {
+  } else if (messageType === 'interactive' && message.interactive?.type === 'button_reply') {
     const buttonReplyId = message.interactive.button_reply.id;
     const buttonTitle = message.interactive.button_reply.title;
     logWhatsAppBotAudit(from, 'INTERACTIVE_BUTTON_REPLY', 'RECEIVED', { messageId, buttonId: buttonReplyId, buttonTitle });
@@ -263,24 +239,19 @@ export async function processIncomingWhatsAppMessage(message: any, metadata: any
       const campaignId = parts[1];
       logWhatsAppBotAudit(from, 'INTERACTIVE_BUTTON_CANCEL', 'PROCESSING', { campaignId });
       await sendWhatsAppMessage({ phoneNumber: from, message: "Okay, your donation has been cancelled. Feel free to start over if you change your mind!" });
-    // } else if (action === 'CHOOSE_PAYMENT') {
-      // TODO: Implement logic to send another interactive message with payment method choices
-      // const [_action, campaignId, amountStr, currency] = parts;
-      // logWhatsAppBotAudit(from, 'INTERACTIVE_BUTTON_CHOOSE_PAYMENT', 'PROCESSING', { campaignId, amountStr, currency });
-      // await sendWhatsAppMessage({ phoneNumber: from, message: "Payment method selection is coming soon! For now, donations use M-Pesa (Simulated)." });
     } else {
       logWhatsAppBotAudit(from, 'INTERACTIVE_BUTTON_UNKNOWN_ACTION', 'FAILURE', { buttonId: buttonReplyId });
       await sendWhatsAppMessage({ phoneNumber: from, message: "I didn't understand that button press. Please try using text commands like 'GIVE' or 'HELP'." });
     }
 
-  } else if (messageType === 'interactive') { // Other interactive types like list_reply
-    const interactiveType = message.interactive.type;
+  } else if (messageType === 'interactive') { 
+    const interactiveType = message.interactive?.type;
     logWhatsAppBotAudit(from, 'INTERACTIVE_MESSAGE_RECEIVED_OTHER', 'RECEIVED', { messageId, interactiveType, interactiveData: message.interactive });
     
     const result = await sendWhatsAppMessage({ phoneNumber: from, message: "Thanks for your interaction! We're still building out full support for all interactive features. For now, please use text commands like 'GIVE 100 campaign_name' or 'HELP'." });
     logWhatsAppBotAudit(from, 'INTERACTIVE_MESSAGE_RESPONSE_OTHER', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
 
-  } else { // Non-text, non-interactive (e.g., image, audio)
+  } else { 
     logWhatsAppBotAudit(from, 'UNHANDLED_MESSAGE_TYPE', 'RECEIVED', { messageId, messageType });
     const result = await sendWhatsAppMessage({ phoneNumber: from, message: "I can best understand text commands right now (like 'GIVE 100 campaign_name' or 'HELP'). Please try typing your request." });
      logWhatsAppBotAudit(from, 'UNHANDLED_MESSAGE_TYPE_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });

@@ -212,6 +212,25 @@ Templates are used for transactional messages (e.g., receipts, updates) and non-
 
 ---
 
+**8. General Campaign Update Notification (for group)**
+*   **Template Name:** `kipochi_general_campaign_update`
+*   **Category:** Utility
+*   **Body:**
+    ```
+    📢 Quick update for the "{{1}}" campaign!
+
+    {{2}}
+
+    Stay tuned for more news!
+    ```
+    *   `{{1}}`: Campaign Name
+    *   `{{2}}`: Update Message
+*   **Buttons (Optional - URL):**
+    *   Button 1 (URL): "View Campaign" (URL parameter: `{{3}}`)
+
+
+---
+
 **How to Get Templates Approved:**
 
 1.  Log in to your WhatsApp Business Manager account.
