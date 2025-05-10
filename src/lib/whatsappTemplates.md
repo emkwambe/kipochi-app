@@ -1,4 +1,5 @@
 
+
 # WhatsApp Message Templates for Kipochi
 
 This document provides examples and guidance for creating WhatsApp Message Templates required for the Kipochi application. These templates need tobe submitted to Meta (Facebook) for approval before they can be used for business-initiated conversations or notifications.
@@ -136,6 +137,81 @@ Templates are used for transactional messages (e.g., receipts, updates) and non-
 
 ---
 
+**5. Campaign Goal Reached Notification**
+
+*   **Template Name:** `kipochi_campaign_goal_reached`
+*   **Category:** Utility
+*   **Body:**
+    ```
+    🎉 Amazing News! 🎉
+
+    The fundraising campaign "{{1}}" has successfully reached its goal of {{2}} {{3}}!
+
+    A heartfelt thank you to everyone who contributed. Your generosity is making a huge impact! 💖
+
+    You can view the campaign here: [Link to Campaign Page - `{{4}}`]
+
+    The Kipochi Team 🐘
+    ```
+    *   `{{1}}`: Campaign Name
+    *   `{{2}}`: Goal Amount
+    *   `{{3}}`: Currency
+    *   `{{4}}`: Link to Campaign Page (URL)
+*   **Buttons (Optional - URL):**
+    *   Button 1 (URL): "View Campaign" (URL parameter derived from `{{4}}`)
+
+---
+
+**6. Recurring Donation Reminder**
+
+*   **Template Name:** `kipochi_recurring_donation_reminder`
+*   **Category:** Transactional / Utility
+*   **Body:**
+    ```
+    Hi {{1}},
+
+    This is a friendly reminder that your next recurring donation of {{2}} {{3}} for the "{{4}}" campaign is scheduled for {{5}}.
+
+    Thank you for your continued support! 🙏
+
+    You can manage your recurring donations or make changes here: [Link to Manage Recurring Donations - `{{6}}`]
+    ```
+    *   `{{1}}`: Donor Name
+    *   `{{2}}`: Donation Amount
+    *   `{{3}}`: Currency
+    *   `{{4}}`: Campaign Name
+    *   `{{5}}`: Next Donation Date (e.g., "July 25, 2024")
+    *   `{{6}}`: Link to a page where users can manage their recurring donations (URL)
+*   **Buttons (Optional - URL):**
+    *   Button 1 (URL): "Manage Donations" (URL parameter derived from `{{6}}`)
+
+---
+
+**7. Campaign Ending Soon Notification**
+
+*   **Template Name:** `kipochi_campaign_ending_soon`
+*   **Category:** Utility
+*   **Body:**
+    ```
+    Just a friendly heads-up! 📣
+
+    The fundraising campaign "{{1}}" is ending soon, on {{2}}. There's still time to contribute and help reach the goal of {{3}} {{4}}.
+
+    Every shilling makes a difference!
+
+    Donate here: [Link to Campaign Page - `{{5}}`]
+    ```
+    *   `{{1}}`: Campaign Name
+    *   `{{2}}`: Campaign End Date (e.g., "August 1, 2024")
+    *   `{{3}}`: Goal Amount
+    *   `{{4}}`: Currency
+    *   `{{5}}`: Link to Campaign Page (URL)
+*   **Buttons (Optional - URL and Quick Reply):**
+    *   Button 1 (URL): "Donate Now" (URL parameter derived from `{{5}}`)
+    *   Button 2 (Quick Reply): "Share Campaign" (Payload defined at send time to trigger sharing options or info)
+
+---
+
 **How to Get Templates Approved:**
 
 1.  Log in to your WhatsApp Business Manager account.
@@ -153,3 +229,4 @@ Templates are used for transactional messages (e.g., receipts, updates) and non-
 *   Keep track of your approved templates and their structures.
 
 This guidance should help in preparing the necessary message templates for the Kipochi application's WhatsApp integration.
+

@@ -1,4 +1,5 @@
 
+
 // src/lib/actions.ts
 "use server";
 
@@ -168,6 +169,16 @@ export async function createCampaignAction(
     await new Promise(resolve => setTimeout(resolve, 500)); 
     
     logAudit(user.id, user.role, 'CREATE_CAMPAIGN', 'SUCCESS', 'campaign', newCampaign.id, { name: newCampaign.name });
+
+    // Conceptual: Schedule "campaign ending soon" notification
+    if (newCampaign.endDate && newCampaign.isGroupOnly && newCampaign.whatsAppGroupId) {
+      logAudit(user.id, user.role, 'SCHEDULE_CAMPAIGN_ENDING_SOON_CONCEPTUAL', 'INITIATED', 'notification_schedule', newCampaign.id, { endDate: newCampaign.endDate, groupId: newCampaign.whatsAppGroupId });
+      // In a real system, this would add a job to a scheduler (e.g., BullMQ, cron)
+      // to send a `kipochi_campaign_ending_soon` template message a few days before newCampaign.endDate.
+      // Example: await scheduleNotification(newCampaign.id, 'campaign_ending_soon', new Date(newCampaign.endDate) - 3 * 24 * 60 * 60 * 1000);
+      console.info(`[CONCEPTUAL_NOTIFICATION] Campaign "${newCampaign.name}" ends on ${newCampaign.endDate}. A 'campaign ending soon' reminder would be scheduled for group ${newCampaign.whatsAppGroupId}.`);
+    }
+
     return newCampaign;
 
   } catch (error: any) {
@@ -254,25 +265,50 @@ export async function makeDonationAction(
     };
     logAudit(user.id, user.role, 'MAKE_DONATION', 'SUCCESS', 'donation', paymentResult.transactionId, { campaignId: input.campaignId, amount: input.amount });
 
-    // Send update to WhatsApp group if configured
     const campaignForNotification = input.campaignInstanceForNotifications;
-    if (campaignForNotification?.isGroupOnly && campaignForNotification.whatsAppGroupId && campaignForNotification.sendDonationUpdatesToGroup) {
-      const updateMessage = `🎉 New donation for "${campaignForNotification.name}"!\nAmount: ${input.amount} ${input.currency}\nFrom: ${input.donorName}\nThank you for your support! 🙏`;
-      try {
-        const notificationResult = await sendWhatsAppMessage({
-          phoneNumber: campaignForNotification.whatsAppGroupId,
-          message: updateMessage,
-        });
-        if (notificationResult.success) {
-          logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_DONATION_UPDATE', 'SUCCESS', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId, donationId: paymentResult.transactionId });
-        } else {
-          logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_DONATION_UPDATE', 'FAILURE', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId, error: notificationResult.error });
-          console.warn(`[MAKE_DONATION_ACTION_WARN] Failed to send donation update to WhatsApp group ${campaignForNotification.whatsAppGroupId}: ${notificationResult.error}`);
+    if (campaignForNotification) {
+      // Send update to WhatsApp group if configured
+      if (campaignForNotification.isGroupOnly && campaignForNotification.whatsAppGroupId && campaignForNotification.sendDonationUpdatesToGroup) {
+        const updateMessage = `🎉 New donation for "${campaignForNotification.name}"!\nAmount: ${input.amount} ${input.currency}\nFrom: ${input.donorName}\nThank you for your support! 🙏`;
+        try {
+          const notificationResult = await sendWhatsAppMessage({
+            phoneNumber: campaignForNotification.whatsAppGroupId,
+            message: updateMessage,
+          });
+          if (notificationResult.success) {
+            logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_DONATION_UPDATE', 'SUCCESS', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId, donationId: paymentResult.transactionId });
+          } else {
+            logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_DONATION_UPDATE', 'FAILURE', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId, error: notificationResult.error });
+            console.warn(`[MAKE_DONATION_ACTION_WARN] Failed to send donation update to WhatsApp group ${campaignForNotification.whatsAppGroupId}: ${notificationResult.error}`);
+          }
+        } catch (notificationError: any) {
+           logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_DONATION_UPDATE', 'FAILURE', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId, error: notificationError.message });
+           console.error(`[MAKE_DONATION_ACTION_ERROR] Error sending WhatsApp donation update for campaign ${input.campaignId}: ${notificationError.message}`);
         }
-      } catch (notificationError: any) {
-         logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_DONATION_UPDATE', 'FAILURE', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId, error: notificationError.message });
-         console.error(`[MAKE_DONATION_ACTION_ERROR] Error sending WhatsApp donation update for campaign ${input.campaignId}: ${notificationError.message}`);
       }
+
+      // Conceptual: Check for goal reached and notify
+      // This is a simplified check. A robust solution would involve checking the campaign's actual currentAmount AFTER this donation is fully processed and persisted.
+      const approximateNewTotal = (campaignForNotification.currentAmount || 0) + (donationOutput.netAmount || 0);
+      if (campaignForNotification.isGroupOnly && campaignForNotification.whatsAppGroupId && campaignForNotification.goalAmount > 0 && approximateNewTotal >= campaignForNotification.goalAmount) {
+        const goalReachedMessage = `🎉 Hooray! The campaign "${campaignForNotification.name}" has just reached its goal of ${campaignForNotification.goalAmount} ${campaignForNotification.currency}! Thanks to everyone's support!`;
+        try {
+          logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_GOAL_REACHED_CONCEPTUAL', 'INITIATED', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId });
+          await sendWhatsAppMessage({ phoneNumber: campaignForNotification.whatsAppGroupId, message: goalReachedMessage, /* template_name: 'kipochi_campaign_goal_reached' */ });
+          console.info(`[CONCEPTUAL_NOTIFICATION] Goal reached for campaign "${campaignForNotification.name}". Notification sent to group ${campaignForNotification.whatsAppGroupId}.`);
+        } catch (goalError: any) {
+           logAudit(user.id, user.role, 'NOTIFY_WHATSAPP_GOAL_REACHED_CONCEPTUAL', 'FAILURE', 'notification', campaignForNotification.whatsAppGroupId, { campaignId: input.campaignId, error: goalError.message });
+           console.error(`[MAKE_DONATION_ACTION_ERROR] Error sending goal reached WhatsApp notification for campaign ${input.campaignId}: ${goalError.message}`);
+        }
+      }
+    }
+
+    // Conceptual: Schedule recurring donation reminder
+    if (donationOutput.recurringDetails && donationOutput.recurringDetails.status === 'active' && donationOutput.recurringDetails.nextDonationDate) {
+        logAudit(user.id, user.role, 'SCHEDULE_RECURRING_REMINDER_CONCEPTUAL', 'INITIATED', 'notification_schedule', input.campaignId, { donor: input.donorName, nextDate: donationOutput.recurringDetails.nextDonationDate });
+        // In a real system, this would add a job to a scheduler (e.g., BullMQ, cron)
+        // to send a `kipochi_recurring_donation_reminder` template message before nextDonationDate.
+        console.info(`[CONCEPTUAL_NOTIFICATION] Recurring donation for "${input.donorName}" for campaign "${input.campaignName}". Next payment on ${donationOutput.recurringDetails.nextDonationDate}. A reminder would be scheduled.`);
     }
 
     return donationOutput;
@@ -465,3 +501,4 @@ export async function runReconciliationAction(
     throw new Error(`Server error: Reconciliation failed. ${error.message}`);
   }
 }
+
