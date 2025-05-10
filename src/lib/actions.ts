@@ -1,16 +1,11 @@
-// Please note: This file should be marked with "use server" at the top
-// if you are using Next.js App Router and this file contains Server Actions.
-// However, the build system might add this directive automatically or require it
-// depending on the Next.js version and configuration.
-// For clarity, I'm adding it as a comment.
 "use server";
 
 import { generateAutomatedReceipt } from "@/ai/flows/generate-receipt";
 import { generateImpactStorySummary } from "@/ai/flows/generate-impact-summary";
 import { sendWhatsAppMessage, type SendWhatsAppMessageOutput } from "@/ai/flows/send-whatsapp-message";
+import { processPayment, type PaymentResult } from "@/services/paymentService"; // Import payment service
 import type { Campaign, Donation, ImpactStory } from "./types";
 
-// Helper to generate pseudo-UUID (if uuid package is not available)
 const pseudoUuidV4 = () => {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID();
@@ -27,19 +22,10 @@ export async function createCampaignAction(
   data: Omit<Campaign, "id" | "currentAmount" | "donations" | "impactStories" | "startDate">
 ): Promise<Campaign> {
   console.log("Server Action: Creating campaign", data);
-  // **DATABASE INTERACTION POINT**
-  // In a real application, you would:
-  // 1. Connect to your PostgreSQL database.
-  // 2. Execute an INSERT statement to save the new campaign data.
-  //    - Generate a unique ID (e.g., using database's UUID generation or a library).
-  //    - Set currentAmount to 0.
-  //    - Initialize donations and impactStories as empty arrays or handle via related tables.
-  //    - Set startDate to the current timestamp.
-  // 3. Return the newly created campaign object (including the database-generated ID).
 
   const newCampaign: Campaign = {
     ...data,
-    id: data.name.toLowerCase().replace(/\s+/g, '-') + '-' + pseudoUuidV4().slice(0,4), // Simulated ID
+    id: data.name.toLowerCase().replace(/\s+/g, '-') + '-' + pseudoUuidV4().slice(0,4),
     currentAmount: 0,
     donations: [],
     impactStories: [],
@@ -49,7 +35,6 @@ export async function createCampaignAction(
     whatsAppGroupId: data.whatsAppGroupId || undefined,
   };
   
-  // Simulate network latency for database operation
   await new Promise(resolve => setTimeout(resolve, 500)); 
   
   return newCampaign;
@@ -61,10 +46,14 @@ interface MakeDonationInput {
   donorName: string;
   amount: number;
   currency: string;
+  paymentMethod: string; // Added paymentMethod
+  // phoneNumber?: string; // Could be added if needed for specific payment methods
 }
 
-interface MakeDonationOutput extends Omit<Donation, 'id'> {
- receiptImage: string;
+// Output now includes more fields from the Donation type
+interface MakeDonationOutput extends Omit<Donation, 'id' | 'date'> {
+  date: string; // Ensure date is part of the output
+  receiptImage: string;
 }
 
 export async function makeDonationAction(
@@ -72,28 +61,32 @@ export async function makeDonationAction(
 ): Promise<MakeDonationOutput> {
   console.log("Server Action: Making donation", input);
   
-  // **DATABASE INTERACTION POINT**
-  // In a real application, you would:
-  // 1. Connect to your PostgreSQL database.
-  // 2. Start a transaction.
-  // 3. INSERT the new donation record into a 'donations' table, linking it to the campaignId.
-  //    - Generate a unique transaction ID.
-  //    - Record the donation date.
-  // 4. UPDATE the 'campaigns' table: increment currentAmount for the given campaignId.
-  // 5. Commit the transaction.
-  // 6. Generate the receipt (as currently done).
-  // 7. Return the new donation details.
+  // 1. Process Payment (Simulated)
+  const paymentResult: PaymentResult = await processPayment(
+    input.paymentMethod,
+    input.amount,
+    input.currency,
+    input.donorName,
+    input.campaignName
+    // input.phoneNumber // Pass if available and needed
+  );
 
-  const transactionId = pseudoUuidV4().slice(0, 10).toUpperCase(); // Simulated
+  if (!paymentResult.success || !paymentResult.transactionId) {
+    console.error("Payment processing failed:", paymentResult.error);
+    throw new Error(paymentResult.error || "Payment processing failed.");
+  }
+
+  console.log("Payment successful:", paymentResult);
+
+  // 2. Generate Receipt (if payment was successful)
   const donationDate = new Date();
-
   let receiptImage = "https://picsum.photos/seed/defaultreceipt/300/450"; 
   try {
     const receiptOutput = await generateAutomatedReceipt({
       donorName: input.donorName,
       amount: input.amount,
       campaignName: input.campaignName,
-      transactionId: transactionId,
+      transactionId: paymentResult.transactionId, // Use transactionId from payment result
       date: donationDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
     });
     if (receiptOutput.receiptImage) {
@@ -103,26 +96,30 @@ export async function makeDonationAction(
     }
   } catch (error) {
     console.error("Error generating AI receipt:", error);
+    // Continue even if receipt generation fails, payment was successful
   }
   
-  // Simulate network latency for database operation
-  await new Promise(resolve => setTimeout(resolve, 1000));
+  // **DATABASE INTERACTION POINT (Simulated)**
+  // - Record donation with paymentResult.transactionId, paymentMethod, etc.
+  // - Update campaign's currentAmount.
+  await new Promise(resolve => setTimeout(resolve, 300)); // Simulate DB write
 
   return {
     donorName: input.donorName,
     amount: input.amount,
-    transactionId: transactionId,
+    transactionId: paymentResult.transactionId,
+    paymentMethod: input.paymentMethod, // Include paymentMethod
     date: donationDate.toISOString(),
     receiptImage: receiptImage,
     currency: input.currency,
+    paymentGatewayReference: paymentResult.paymentGatewayReference, // Include gateway reference
   };
 }
 
 interface GenerateStorySummaryInput {
   campaignId: string;
   title: string;
-  mediaDataUri: string; // For AI processing
-  // In a real DB scenario, you might also pass mediaUrl if it's already uploaded
+  mediaDataUri: string; 
 }
 
 interface GenerateStorySummaryOutput extends Omit<ImpactStory, 'id' | 'date' | 'campaignId' > {}
@@ -133,7 +130,6 @@ export async function generateStorySummaryAction(
 ): Promise<GenerateStorySummaryOutput> {
   console.log("Server Action: Generating story summary for campaign", input.campaignId);
   
-  // Generate summary using AI
   let summary = "Impact story summary generated by AI."; 
   try {
     const summaryOutput = await generateImpactStorySummary({
@@ -148,26 +144,12 @@ export async function generateStorySummaryAction(
     console.error("Error generating AI story summary:", error);
   }
 
-  // **DATABASE INTERACTION POINT**
-  // In a real application, you would:
-  // 1. Connect to your PostgreSQL database.
-  // 2. INSERT the new impact story into an 'impact_stories' table.
-  //    - Link it to the campaignId.
-  //    - Store the title, AI-generated summary, mediaDataUri (or a URL if media is stored elsewhere), and current date.
-  //    - Generate a unique ID for the story.
-  // 3. Return the relevant parts of the created story object.
-
-  // Simulate network latency for AI processing and potential DB write
   await new Promise(resolve => setTimeout(resolve, 1500));
 
-  // This return structure assumes the client will handle ID and date generation for the context,
-  // or that the context is updated after this action and a subsequent fetch.
-  // For consistency, the returned object from a DB write would include the ID and date.
   return {
     title: input.title,
     summary: summary,
     mediaDataUri: input.mediaDataUri, 
-    // mediaUrl: would be set if media was uploaded to storage and URL obtained
   };
 }
 
@@ -181,9 +163,6 @@ interface NotifyWhatsAppGroupInput {
 export async function notifyWhatsAppGroupAboutStoryAction(
   input: NotifyWhatsAppGroupInput
 ): Promise<SendWhatsAppMessageOutput> {
-  // This action primarily interacts with an external service (WhatsApp simulation)
-  // and typically wouldn't directly write to the campaign/donation database itself,
-  // though it might log the notification attempt.
   console.log("Server Action: Notifying WhatsApp group about new story", input);
   const message = `📣 New Impact Story for "${input.campaignName}"!\n\nTitle: ${input.storyTitle}\n${input.storySummary ? `Summary: ${input.storySummary}\n` : ''}\nCheck out the campaign page for more details.`;
 
@@ -210,7 +189,6 @@ interface NotifyGroupCampaignCreatedInput {
 export async function notifyGroupCampaignCreatedAction(
   input: NotifyGroupCampaignCreatedInput
 ): Promise<SendWhatsAppMessageOutput> {
-  // Similar to the above, this interacts with an external service.
   console.log("Server Action: Notifying WhatsApp group about new campaign creation", input);
   const message = `Salaam! A new Kipochi fundraising campaign "${input.campaignName}" has been set up for this group. Let's make it a success! 🎉`;
 

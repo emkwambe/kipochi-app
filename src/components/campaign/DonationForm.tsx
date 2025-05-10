@@ -17,7 +17,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { makeDonationAction } from "@/lib/actions";
 import { useCampaignsContext } from "@/contexts/CampaignsContext";
 import { useToast } from "@/hooks/use-toast";
-import type { Campaign } from "@/lib/types";
+import type { Campaign, Donation } from "@/lib/types";
 import { useState } from "react";
 import { Loader2, Send } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -25,7 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 const donationFormSchema = z.object({
   donorName: z.string().min(2, "Name must be at least 2 characters long."),
   amount: z.coerce.number().positive("Amount must be a positive number."),
-  paymentMethod: z.string().min(3, "Payment method is required.").default("MobileMoney"), // Example, can be extended
+  paymentMethod: z.string().min(3, "Payment method is required.").default("M-Pesa"),
 });
 
 type DonationFormValues = z.infer<typeof donationFormSchema>;
@@ -38,11 +38,11 @@ interface DonationFormProps {
 const paymentMethods = [
     { value: 'M-Pesa', label: 'M-Pesa' },
     { value: 'Airtel Money', label: 'Airtel Money' },
+    { value: 'Card', label: 'Credit/Debit Card' },
+    { value: 'PayPal', label: 'PayPal' },
     { value: 'WorldRemit', label: 'WorldRemit' },
     { value: 'NALA', label: 'NALA' },
     { value: 'Sendwave', label: 'Sendwave' },
-    { value: 'Card', label: 'Credit/Debit Card' },
-    { value: 'PayPal', label: 'PayPal' },
 ];
 
 
@@ -55,7 +55,7 @@ export function DonationForm({ campaign, onDonationSuccess }: DonationFormProps)
     resolver: zodResolver(donationFormSchema),
     defaultValues: {
       donorName: "",
-      amount: 100, // Default donation amount
+      amount: 100, 
       paymentMethod: "M-Pesa",
     },
   });
@@ -68,36 +68,34 @@ export function DonationForm({ campaign, onDonationSuccess }: DonationFormProps)
         campaignName: campaign.name,
         donorName: values.donorName,
         amount: values.amount,
-        currency: campaign.currency || "KES", // Use campaign currency or default
+        currency: campaign.currency || "KES",
+        paymentMethod: values.paymentMethod, // Pass paymentMethod
       };
       
-      const newDonationData = await makeDonationAction(donationInput);
+      // makeDonationAction now returns a more complete donation object (MakeDonationOutput)
+      // which includes transactionId, date, paymentMethod, receiptImage, paymentGatewayReference
+      const newDonationFromServer = await makeDonationAction(donationInput);
 
-      // Add to context. Note: makeDonationAction returns data for one donation.
-      // The context's addDonation function might expect slightly different params or structure.
-      // We are aligning with what addDonation in context expects: campaignId, donation details, receipt image.
-      addDonationToContext(campaign.id, {
-        donorName: newDonationData.donorName,
-        amount: newDonationData.amount,
-        currency: newDonationData.currency,
-        // The `receiptImage` is part of newDonationData
-      }, newDonationData.receiptImage);
+      // The second argument to addDonationToContext is Omit<Donation, 'id'>
+      // newDonationFromServer already matches this structure (minus id, which context adds).
+      // The third argument to addDonationToContext (receiptImage) is now part of newDonationFromServer.
+      addDonationToContext(campaign.id, newDonationFromServer, newDonationFromServer.receiptImage);
 
 
       toast({
         title: "Donation Successful!",
-        description: `Thank you, ${values.donorName}, for your generous donation of ${values.amount} ${campaign.currency || "KES"}.`,
+        description: `Thank you, ${values.donorName}, for your generous donation of ${values.amount} ${campaign.currency || "KES"} via ${values.paymentMethod}. Transaction ID: ${newDonationFromServer.transactionId}`,
         variant: "default",
       });
       form.reset();
       if (onDonationSuccess) {
         onDonationSuccess();
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Failed to make donation:", error);
       toast({
-        title: "Error",
-        description: "Failed to process donation. Please try again.",
+        title: "Donation Error",
+        description: error.message || "Failed to process donation. Please try again.",
         variant: "destructive",
       });
     } finally {

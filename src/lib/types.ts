@@ -20,10 +20,12 @@ export interface Donation {
   id: string;
   donorName: string;
   amount: number;
-  transactionId: string;
+  transactionId: string; // This will now be the ID from the payment gateway simulation
+  paymentMethod: string; // The method used for payment (e.g., "M-Pesa", "Card")
   date: string; // ISO date string
   receiptImage?: string; // Data URI for the receipt
   currency?: string;
+  paymentGatewayReference?: string; // Optional additional reference from the payment gateway
 }
 
 export interface ImpactStory {
