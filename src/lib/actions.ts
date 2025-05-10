@@ -8,6 +8,16 @@ import { sendWhatsAppMessage, type SendWhatsAppMessageOutput } from "@/ai/flows/
 import { processPayment, type PaymentResult } from "@/services/paymentService";
 import type { Campaign, Donation, ImpactStory, RecurringDonationDetails } from "./types";
 
+// TODO: Implement proper user session management to get the current user's role.
+// For now, this is a placeholder. In a real app, this would come from auth.
+const getCurrentUserRole = async (): Promise<'admin' | 'organizer' | 'donor' | 'anonymous'> => {
+  // Simulate fetching user role. Default to 'donor' for unauthenticated actions for now.
+  // In a real app, this would check session cookies, JWT tokens, etc.
+  console.warn("[SECURITY_NOTE] getCurrentUserRole is a placeholder. Implement real authentication and session management.");
+  return 'organizer'; // Placeholder: Assume 'organizer' for campaign creation for now.
+};
+
+
 const pseudoUuidV4 = () => {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID();
@@ -25,7 +35,7 @@ const CreateCampaignActionInputSchema = z.object({
   name: z.string().min(3, "Campaign name must be at least 3 characters."),
   description: z.string().min(10, "Description must be at least 10 characters."),
   goalAmount: z.number().positive("Goal amount must be positive."),
-  creatorName: z.string().min(2, "Creator name must be at least 2 characters."),
+  creatorName: z.string().min(2, "Creator name must be at least 2 characters."), // Sensitive PII
   currency: z.string().length(3, "Currency code must be 3 characters.").optional().default("KES"),
   category: z.string().min(3, "Category is required.").optional().default("General"),
   endDate: z.string().optional().refine(val => !val || !isNaN(Date.parse(val)), {
@@ -35,7 +45,7 @@ const CreateCampaignActionInputSchema = z.object({
   }),
   coverImage: z.string().url("Cover image must be a valid URL.").optional().or(z.literal('')),
   isGroupOnly: z.boolean().optional().default(false),
-  whatsAppGroupId: z.string().optional().or(z.literal('')),
+  whatsAppGroupId: z.string().optional().or(z.literal('')), // Potentially sensitive if group is private
   whatsAppGroupInviteLink: z.string().url("Must be a valid URL for WhatsApp group invite link").optional().or(z.literal('')),
   allowsRecurringDonations: z.boolean().optional().default(true),
 });
@@ -52,7 +62,7 @@ const RecurringDonationDetailsSchema = z.object({
 const MakeDonationActionInputSchema = z.object({
   campaignId: z.string().min(1, "Campaign ID is required."),
   campaignName: z.string().min(1, "Campaign name is required."),
-  donorName: z.string().min(2, "Donor name must be at least 2 characters."),
+  donorName: z.string().min(2, "Donor name must be at least 2 characters."), // Sensitive PII
   amount: z.number().positive("Amount must be positive."),
   currency: z.string().length(3, "Currency code must be 3 characters."),
   paymentMethod: z.string().min(3, "Payment method is required."),
@@ -70,7 +80,7 @@ type GenerateStorySummaryActionInput = z.infer<typeof GenerateStorySummaryAction
 
 
 const NotifyWhatsAppGroupActionInputSchema = z.object({
-  groupId: z.string().min(5, "WhatsApp Group ID must be valid."),
+  groupId: z.string().min(5, "WhatsApp Group ID must be valid."), // Potentially sensitive
   campaignName: z.string().min(1, "Campaign name is required."),
   storyTitle: z.string().optional(), 
   storySummary: z.string().optional(),
@@ -85,6 +95,16 @@ export async function createCampaignAction(
   rawData: CreateCampaignActionInput
 ): Promise<Campaign> {
   console.info(`[CREATE_CAMPAIGN_ACTION_START] Initiated with rawData (name: ${rawData.name}, goal: ${rawData.goalAmount}).`);
+
+  // RBAC Check (Conceptual - requires real auth)
+  const userRole = await getCurrentUserRole();
+  if (userRole !== 'admin' && userRole !== 'organizer') {
+    console.warn(`[CREATE_CAMPAIGN_ACTION_RBAC_FAIL_WARN] Unauthorized attempt to create campaign by user with role: ${userRole}.`);
+    throw new Error("Unauthorized: You do not have permission to create campaigns.");
+  }
+  console.info(`[CREATE_CAMPAIGN_ACTION_RBAC_PASS_INFO] User role "${userRole}" authorized to create campaign.`);
+
+
   const validationResult = CreateCampaignActionInputSchema.safeParse(rawData);
   if (!validationResult.success) {
     const errorMessage = `Invalid campaign data. Errors: ${JSON.stringify(validationResult.error.flatten().fieldErrors)}`;
@@ -95,9 +115,15 @@ export async function createCampaignAction(
   console.info("[CREATE_CAMPAIGN_ACTION_INFO] Validated data. Attempting to create campaign:", { name: data.name, creator: data.creatorName, goal: data.goalAmount, isGroup: data.isGroupOnly });
 
   console.log("[KYC_NOTE] Campaign creation: For production, KYC for creators would be necessary.");
-
+  // [COMPLIANCE_NOTE] Ensure creatorName and any other PII are handled according to data protection regulations.
+  // This includes secure storage (encryption at rest for PII fields like creatorName) and lawful basis for processing.
 
   try {
+    // [ENCRYPTION_NOTE] For sensitive fields like `creatorName` or potentially `whatsAppGroupId` if it's private,
+    // encrypt them here before storing in the database.
+    // Example: const encryptedCreatorName = await encryptData(data.creatorName);
+    // Then store `encryptedCreatorName` in the newCampaign object.
+
     const newCampaign: Campaign = {
       ...data,
       id: data.name.toLowerCase().replace(/\s+/g, '-') + '-' + pseudoUuidV4().slice(0,4),
@@ -107,12 +133,14 @@ export async function createCampaignAction(
       startDate: new Date().toISOString(),
       whatsAppGroupInviteLink: data.isGroupOnly ? data.whatsAppGroupInviteLink : undefined,
       allowsRecurringDonations: data.allowsRecurringDonations,
+      // In a real DB, store encryptedCreatorName instead of data.creatorName if PII.
     };
     
     // Simulate DB write delay
     await new Promise(resolve => setTimeout(resolve, 500)); 
     
     console.info("[CREATE_CAMPAIGN_ACTION_SUCCESS] Campaign created successfully:", { id: newCampaign.id, name: newCampaign.name });
+    // [COMPLIANCE_NOTE] Log this action for audit trail purposes, especially noting the user performing the action.
     return newCampaign;
 
   } catch (error: any) {
@@ -140,6 +168,10 @@ export async function makeDonationAction(
   const input = validationResult.data;
   console.info("[MAKE_DONATION_ACTION_INFO] Validated data. Attempting to process donation:", { campaignId: input.campaignId, amount: input.amount, donor: input.donorName, recurring: !!input.recurringDetails });
   
+  // [COMPLIANCE_NOTE] Ensure donorName is handled according to data protection regulations.
+  // [ENCRYPTION_NOTE] Encrypt donorName before storage if PII.
+  // Example: const encryptedDonorName = await encryptData(input.donorName);
+
   console.log("[AML_NOTE] Donation processing: For production, more robust AML checks on donors and transaction patterns would be performed.");
   if (input.amount > 100000) { 
       console.warn(`[AML_POTENTIAL_FLAG] Donation amount ${input.amount} ${input.currency} by ${input.donorName} for campaign ${input.campaignName} is relatively large. Manual review might be needed in a production system.`);
@@ -155,7 +187,7 @@ export async function makeDonationAction(
       input.paymentMethod,
       input.amount,
       input.currency,
-      input.donorName,
+      input.donorName, // Pass original for payment processing, encrypt before local DB storage if necessary
       input.campaignName,
       undefined, 
       !!input.recurringDetails
@@ -198,7 +230,7 @@ export async function makeDonationAction(
     await new Promise(resolve => setTimeout(resolve, 300)); 
 
     const donationOutput: MakeDonationOutput = {
-      donorName: input.donorName,
+      donorName: input.donorName, // Store original or encrypted version based on policy
       amount: input.amount,
       transactionId: paymentResult.transactionId,
       paymentMethod: input.paymentMethod,
@@ -209,6 +241,7 @@ export async function makeDonationAction(
       recurringDetails: input.recurringDetails,
     };
     console.info("[MAKE_DONATION_ACTION_SUCCESS] Donation processed and receipt prepared:", { transactionId: donationOutput.transactionId, recurring: !!donationOutput.recurringDetails, receiptImageProvided: !!donationOutput.receiptImage });
+    // [COMPLIANCE_NOTE] Log this action for audit trail purposes.
     return donationOutput;
 
   } catch (error: any) {
@@ -233,6 +266,14 @@ export async function generateStorySummaryAction(
   const input = validationResult.data;
   console.info("[GENERATE_STORY_SUMMARY_ACTION_INFO] Validated data. Attempting to generate story summary for campaign:", input.campaignId);
   
+  // RBAC Check (Conceptual - who can add impact stories? Organizers of that campaign, or admins)
+  // const userRole = await getCurrentUserRole();
+  // const userId = await getCurrentUserId(); // Assume this exists
+  // const campaign = await getCampaignFromDb(input.campaignId); // Fetch campaign to check ownership
+  // if (userRole !== 'admin' && (userRole !== 'organizer' || campaign.creatorId !== userId)) {
+  //   throw new Error("Unauthorized: You cannot add stories to this campaign.");
+  // }
+
   let summary = "Impact story summary generated by AI."; 
   try {
     const flowInput = { mediaDataUri: input.mediaDataUri };
@@ -277,6 +318,9 @@ export async function notifyWhatsAppGroupAboutStoryAction(
   }
   const input = validationResult.data;
 
+  // [COMPLIANCE_NOTE] Ensure whatsAppGroupId is handled carefully if it's considered sensitive.
+  // It should only be used for its intended purpose of sending notifications to the specified group.
+
   console.info("[NOTIFY_WHATSAPP_STORY_ACTION_INFO] Validated data. Attempting to notify WhatsApp group about new story:", { groupId: input.groupId, campaignName: input.campaignName, storyTitle: input.storyTitle, mediaProvided: !!input.mediaDataUri });
   
   let message = `📣 New Impact Story for "${input.campaignName}"!\n\nTitle: ${input.storyTitle || 'Update'}\n${input.storySummary ? `Summary: ${input.storySummary}\n` : ''}\nCheck out the campaign page for more details.`;
@@ -300,6 +344,7 @@ export async function notifyWhatsAppGroupAboutStoryAction(
     } else {
       console.error("[NOTIFY_WHATSAPP_STORY_ACTION_FAILURE] Failed to send WhatsApp notification:", { groupId: input.groupId, error: result.error });
     }
+    // [COMPLIANCE_NOTE] Log this notification attempt and its outcome.
     return result;
   } catch (error: any) {
     console.error("[NOTIFY_WHATSAPP_STORY_ACTION_ERROR] Unexpected error sending WhatsApp notification:", { errorMessage: error.message, errorStack: error.stack, inputData: input });
@@ -323,6 +368,7 @@ export async function notifyGroupCampaignCreatedAction(
     throw new Error(errorMessage);
   }
   const input = validationResult.data;
+  // [COMPLIANCE_NOTE] As above, handle whatsAppGroupId with care.
 
   console.info("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_INFO] Validated data. Attempting to notify WhatsApp group about new campaign:", { groupId: input.groupId, campaignName: input.campaignName });
   const message = `Salaam! A new Kipochi fundraising campaign "${input.campaignName}" has been set up for this group. Let's make it a success! 🎉`;
@@ -341,6 +387,7 @@ export async function notifyGroupCampaignCreatedAction(
     } else {
       console.error("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_FAILURE] Failed to send WhatsApp notification for new campaign:", { groupId: input.groupId, error: result.error });
     }
+    // [COMPLIANCE_NOTE] Log this notification attempt and its outcome.
     return result;
   } catch (error: any) {
     console.error("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_ERROR] Unexpected error sending WhatsApp notification for new campaign:", { errorMessage: error.message, errorStack: error.stack, inputData: input });
@@ -351,3 +398,18 @@ export async function notifyGroupCampaignCreatedAction(
   }
 }
 
+// [ENCRYPTION_NOTE] Placeholder for encryption/decryption functions.
+// In a real app, use a robust library like 'crypto' (Node.js built-in) or 'bcrypt' for hashing.
+// Ensure proper key management.
+// async function encryptData(data: string): Promise<string> {
+//   console.warn("[SECURITY_NOTE] encryptData is a placeholder. Implement actual encryption.");
+//   return `encrypted_${data}`;
+// }
+// async function decryptData(encryptedData: string): Promise<string> {
+//   console.warn("[SECURITY_NOTE] decryptData is a placeholder. Implement actual decryption.");
+//   return encryptedData.replace(/^encrypted_/, '');
+// }
+
+// [COMPLIANCE_NOTE] All server actions involving PII or financial transactions should be logged securely
+// for audit trails, including who performed the action, when, and the outcome.
+// Ensure data retention policies are defined and followed.

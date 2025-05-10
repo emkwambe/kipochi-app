@@ -20,6 +20,7 @@ import {
     Banknote,
     Link as LinkIcon, 
     ShieldCheck, 
+    ShieldAlert, // For compliance/privacy note
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -52,7 +53,7 @@ const mockUser: User = {
     id: 'user-mchanga-admin',
     name: 'Mchanga Admin',
     phoneNumber: '+254700000000',
-    role: 'admin',
+    role: 'admin', // Change to 'donor' or 'organizer' to test RBAC on tabs
 };
 
 const mockUsers: User[] = [ 
@@ -203,6 +204,13 @@ const MchangaContributionFormComponent = ({ campaign, onContribute, onCancel }: 
                         </Select>
                         {error && <p className="text-destructive text-sm mt-2">{error}</p>}
                     </div>
+                     <Alert variant="default" className="mb-4 text-xs">
+                        <ShieldAlert className="h-4 w-4" />
+                        <AlertTitle className="text-xs">Data Privacy</AlertTitle>
+                        <AlertDescription>
+                          Your personal information will be used to process this donation and for communication related to this campaign. We respect your privacy.
+                        </AlertDescription>
+                    </Alert>
                     <div className="flex justify-end gap-2">
                         <Button variant="outline" onClick={onCancel} disabled={isSubmitting}>
                             Cancel
@@ -491,14 +499,16 @@ export default function FundraisingAppPage() {
                 </TabsList>
                 <TabsContent value="campaigns">
                     <div className="mb-6 flex justify-end">
-                        <Button onClick={() => { setShowCreateCampaign(!showCreateCampaign); setSelectedCampaignId(null); }} className="flex items-center bg-primary hover:bg-primary/90 text-primary-foreground">
-                            <PlusCircle className='mr-2 h-4 w-4' />
-                            {showCreateCampaign ? 'Cancel Creation' : 'New Campaign'}
-                        </Button>
+                         { (user.role === 'admin' || user.role === 'organizer') && (
+                            <Button onClick={() => { setShowCreateCampaign(!showCreateCampaign); setSelectedCampaignId(null); }} className="flex items-center bg-primary hover:bg-primary/90 text-primary-foreground">
+                                <PlusCircle className='mr-2 h-4 w-4' />
+                                {showCreateCampaign ? 'Cancel Creation' : 'New Campaign'}
+                            </Button>
+                         )}
                     </div>
 
                     <AnimatePresence mode="wait">
-                        {showCreateCampaign && !selectedCampaignObject && (
+                        {showCreateCampaign && !selectedCampaignObject && (user.role === 'admin' || user.role === 'organizer') && (
                             <motion.div
                                 key="create-form"
                                 initial={{ opacity: 0, y: -20 }}
@@ -600,7 +610,13 @@ export default function FundraisingAppPage() {
                                                 </div>
                                             </>
                                         )}
-
+                                         <Alert variant="default" className="mt-4 text-xs">
+                                            <ShieldAlert className="h-4 w-4" />
+                                            <AlertTitle className="text-xs">Data Privacy Notice</AlertTitle>
+                                            <AlertDescription>
+                                            By creating this campaign, you agree to our terms of service and privacy policy. Personal information collected will be used to manage this campaign and for communication purposes.
+                                            </AlertDescription>
+                                        </Alert>
 
                                         <div className="flex justify-end gap-2 pt-4">
                                             <Button variant="outline" onClick={() => setShowCreateCampaign(false)} disabled={isCreatingCampaign}>
@@ -653,14 +669,15 @@ export default function FundraisingAppPage() {
                         <Card className="shadow-lg">
                             <CardHeader>
                                 <CardTitle className="text-primary">User Management</CardTitle>
-                                <CardDescription>List of users in the Kipochi platform.</CardDescription>
+                                <CardDescription>List of users in the Kipochi platform. (Admin view)</CardDescription>
                             </CardHeader>
                             <CardContent>
                                 {mockUsers.map((u) => (
                                     <div key={u.id} className="mb-4 p-4 border rounded-lg shadow-sm hover:shadow-md transition-shadow bg-card">
-                                        <div className="font-semibold text-foreground">{u.name}</div>
+                                        <div className="font-semibold text-foreground">{u.name} (ID: {u.id})</div>
                                         <div className="text-sm text-muted-foreground">Phone: {u.phoneNumber}</div>
                                         <div className="text-sm text-muted-foreground">Role: <span className="capitalize font-medium text-accent">{u.role}</span></div>
+                                        {/* TODO: Add actions like Edit Role, View Activity etc. behind RBAC */}
                                     </div>
                                 ))}
                             </CardContent>
@@ -680,7 +697,8 @@ export default function FundraisingAppPage() {
                                     <li>Notification templates (Email, SMS, WhatsApp)</li>
                                     <li>Automated receipt generation settings</li>
                                     <li>Fee structures and commission rates</li>
-                                    <li>Security settings (e.g., 2FA requirements)</li>
+                                    <li>Security settings (e.g., 2FA requirements, data encryption status)</li>
+                                    <li>Compliance settings (e.g., data retention policies)</li>
                                 </ul>
                                  <Card className="mt-6">
                                     <CardHeader>

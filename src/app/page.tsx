@@ -1,17 +1,22 @@
+// src/app/page.tsx
 "use client";
 import { AppLayout } from '@/components/layout/AppLayout';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { CampaignCard } from '@/components/campaign/CampaignCard';
 import Link from 'next/link';
-import { PlusCircle, Loader2 } from 'lucide-react'; // Added Loader2
+import { PlusCircle, Loader2 } from 'lucide-react'; 
 import { useCampaignsContext } from '@/contexts/CampaignsContext';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import React, { useState, useMemo } from 'react';
 
+// Placeholder for user role - in a real app, this would come from an auth context
+// const userRole = 'organizer'; // or 'admin', 'donor'
+// For now, the createCampaignAction itself will perform RBAC.
+
 export default function HomePage() {
-  const { campaigns, isLoading: isLoadingCampaigns } = useCampaignsContext(); // Use isLoading
+  const { campaigns, isLoading: isLoadingCampaigns } = useCampaignsContext(); 
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [sortOrder, setSortOrder] = useState('newest');
@@ -53,6 +58,9 @@ export default function HomePage() {
       <PageHeader
         title="Active Campaigns"
         actions={
+          // RBAC: The createCampaignAction itself is protected.
+          // For a better UX, this button could be hidden if the user isn't authorized.
+          // This requires a global user context which is not fully implemented here.
           <Link href="/campaigns/create" passHref>
             <Button>
               <PlusCircle className="mr-2 h-4 w-4" /> Create Campaign

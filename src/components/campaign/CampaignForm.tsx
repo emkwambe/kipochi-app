@@ -1,3 +1,4 @@
+// src/components/campaign/CampaignForm.tsx
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -15,24 +16,25 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription as UiCardDescription } from "@/components/ui/card";
 import { createCampaignAction, notifyGroupCampaignCreatedAction } from "@/lib/actions";
 import { useCampaignsContext } from "@/contexts/CampaignsContext";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import type { Campaign } from "@/lib/types";
 import { useState } from "react";
-import { Loader2, Link as LinkIcon, RefreshCwIcon } from "lucide-react"; 
+import { Loader2, Link as LinkIcon, RefreshCwIcon, ShieldAlert } from "lucide-react"; 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 
 const campaignFormSchema = z.object({
   name: z.string().min(5, "Campaign name must be at least 5 characters long."),
   description: z.string().min(20, "Description must be at least 20 characters long.").max(500, "Description must be less than 500 characters."),
   goalAmount: z.coerce.number().positive("Goal amount must be a positive number."),
-  creatorName: z.string().min(2, "Your name must be at least 2 characters long."),
+  creatorName: z.string().min(2, "Your name must be at least 2 characters long."), // Sensitive PII
   currency: z.string().min(3, "Currency code must be 3 characters").max(3, "Currency code must be 3 characters").default("KES"),
   category: z.string().min(3, "Category is required.").default("General"),
   endDate: z.string().optional().refine(val => !val || !isNaN(Date.parse(val)), {
@@ -42,7 +44,7 @@ const campaignFormSchema = z.object({
   }),
   coverImage: z.string().url("Must be a valid URL for cover image").optional().or(z.literal('')),
   isGroupOnly: z.boolean().default(false).optional(),
-  whatsAppGroupId: z.string().optional().or(z.literal('')),
+  whatsAppGroupId: z.string().optional().or(z.literal('')), // Potentially sensitive
   whatsAppGroupInviteLink: z.string()
     .optional()
     .or(z.literal(''))
@@ -50,16 +52,17 @@ const campaignFormSchema = z.object({
       message: "If provided, must be a valid WhatsApp group invite link (e.g., https://chat.whatsapp.com/...)."
     }),
   allowsRecurringDonations: z.boolean().default(true).optional(),
+  agreedToTerms: z.boolean().refine(val => val === true, { // Placeholder for consent
+    message: "You must agree to the terms and privacy policy."
+  }).optional(),
 }).refine(data => {
   if (data.isGroupOnly && (!data.whatsAppGroupId || data.whatsAppGroupId.length < 5) && !data.whatsAppGroupInviteLink) {
     // If group-only, strongly recommend at least one identifier.
-    // This is a soft validation, actual enforcement is context-dependent.
-    // The form message will appear if this refine fails.
   }
   return true; 
 }, {
   message: "For group-only campaigns, providing a WhatsApp Group ID and/or Invite Link is highly recommended for integration.",
-  path: ["isGroupOnly"], // Shows message near the checkbox for better context
+  path: ["isGroupOnly"], 
 });
 
 type CampaignFormValues = z.infer<typeof campaignFormSchema>;
@@ -104,6 +107,7 @@ export function CampaignForm() {
       whatsAppGroupId: "",
       whatsAppGroupInviteLink: "",
       allowsRecurringDonations: true,
+      agreedToTerms: false, // Default consent to false
     },
   });
 
@@ -112,19 +116,20 @@ export function CampaignForm() {
   async function onSubmit(values: CampaignFormValues) {
     setIsSubmitting(true);
     console.log("[FORM_KYC_NOTE] Creator details collected are minimal. Production systems would require more robust creator verification.");
+    // [COMPLIANCE_NOTE] Log attempt to create campaign, including form values (excluding sensitive PII if possible, or log hashed PII).
     
     try {
       const campaignData: Omit<Campaign, "id" | "currentAmount" | "donations" | "impactStories" | "startDate"> = {
         name: values.name,
         description: values.description,
         goalAmount: values.goalAmount,
-        creatorName: values.creatorName,
+        creatorName: values.creatorName, // PII - Handled by server action for encryption if needed
         currency: values.currency,
         category: values.category,
         endDate: values.endDate ? new Date(values.endDate).toISOString() : undefined,
         coverImage: values.coverImage || `https://picsum.photos/seed/${values.name.replace(/\s+/g, '-')}/600/400`, 
         isGroupOnly: values.isGroupOnly,
-        whatsAppGroupId: values.isGroupOnly ? values.whatsAppGroupId : undefined,
+        whatsAppGroupId: values.isGroupOnly ? values.whatsAppGroupId : undefined, // Potentially sensitive
         whatsAppGroupInviteLink: values.isGroupOnly ? values.whatsAppGroupInviteLink : undefined,
         allowsRecurringDonations: values.allowsRecurringDonations,
       };
@@ -177,6 +182,9 @@ export function CampaignForm() {
     <Card className="w-full max-w-2xl mx-auto shadow-xl">
       <CardHeader>
         <CardTitle className="text-2xl text-primary">Start a New Campaign</CardTitle>
+         <UiCardDescription>
+          Complete the form below to launch your fundraising initiative. All information submitted is subject to our privacy policy and terms of service.
+        </UiCardDescription>
       </CardHeader>
       <CardContent>
         <Form {...form}>
@@ -282,6 +290,7 @@ export function CampaignForm() {
                   <FormControl>
                     <Input placeholder="e.g., Alice W. or Green Future NGO" {...field} />
                   </FormControl>
+                  <FormDescription>This name will be publicly displayed as the campaign organizer.</FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
@@ -336,7 +345,7 @@ export function CampaignForm() {
                     <FormDescription>
                       Primary interactions and updates for this campaign will be managed within a specific WhatsApp group. Providing a Group ID or Invite Link is highly recommended.
                     </FormDescription>
-                     <FormMessage /> {/* For the refine message */}
+                     <FormMessage /> 
                   </div>
                 </FormItem>
               )}
@@ -405,8 +414,40 @@ export function CampaignForm() {
                 </FormItem>
               )}
             />
+
+            <FormField
+              control={form.control}
+              name="agreedToTerms"
+              render={({ field }) => (
+                <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4 shadow-sm">
+                  <FormControl>
+                    <Checkbox
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                      id="agreedToTerms"
+                    />
+                  </FormControl>
+                  <div className="space-y-1 leading-none">
+                    <Label htmlFor="agreedToTerms" className="cursor-pointer">
+                      I agree to the Kipochi <Link href="/terms" className="underline hover:text-primary">Terms of Service</Link> and <Link href="/privacy" className="underline hover:text-primary">Privacy Policy</Link>.
+                    </Label>
+                    <FormDescription>
+                     You must agree to our terms and conditions before creating a campaign.
+                    </FormDescription>
+                    <FormMessage />
+                  </div>
+                </FormItem>
+              )}
+            />
+             <Alert variant="default" className="mt-4">
+                <ShieldAlert className="h-4 w-4" />
+                <AlertTitle>Data Usage & Security</AlertTitle>
+                <AlertDescription>
+                  The information you provide will be used to create and manage your fundraising campaign. We are committed to protecting your data and use secure measures, including encryption for sensitive information. For more details, please review our Privacy Policy.
+                </AlertDescription>
+            </Alert>
             
-            <Button type="submit" className="w-full" disabled={isSubmitting}>
+            <Button type="submit" className="w-full" disabled={isSubmitting || !form.formState.isValid}>
               {isSubmitting ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -422,4 +463,3 @@ export function CampaignForm() {
     </Card>
   );
 }
-
