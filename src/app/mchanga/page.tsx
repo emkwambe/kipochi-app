@@ -81,7 +81,7 @@ const formatCurrency = (amount: number, currency: string = 'KES') => {
 };
 
 
-const CampaignCard = ({ campaign, onDonate }: { campaign: ContextCampaign; onDonate: (campaignId: string) => void }) => {
+const MchangaCampaignCardComponent = ({ campaign, onDonate }: { campaign: ContextCampaign; onDonate: (campaignId: string) => void }) => {
     const progress = campaign.goalAmount > 0 ? (campaign.currentAmount / campaign.goalAmount) * 100 : 0;
     
     const daysLeft = campaign.endDate 
@@ -116,16 +116,17 @@ const CampaignCard = ({ campaign, onDonate }: { campaign: ContextCampaign; onDon
         </motion.div>
     );
 };
+const MchangaCampaignCard = React.memo(MchangaCampaignCardComponent);
 
 
-const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: ContextCampaign, onContribute: (campaignId: string, amount: number, paymentMethod: string) => void, onCancel: () => void }) => {
+const MchangaContributionFormComponent = ({ campaign, onContribute, onCancel }: { campaign: ContextCampaign, onContribute: (campaignId: string, amount: number, paymentMethod: string) => void, onCancel: () => void }) => {
     const [amount, setAmount] = useState<number>(100); 
-    const [paymentMethod, setPaymentMethod] = useState<string>('M-Pesa');
+    const [paymentMethodState, setPaymentMethodState] = useState<string>('M-Pesa');
     const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
     const { toast } = useToast();
 
-    const handleContribute = async () => {
+    const handleContributeInternal = useCallback(async () => {
         if (amount <= 0) {
             setError('Please enter a valid amount.');
             return;
@@ -133,21 +134,18 @@ const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: Cont
         setIsSubmitting(true);
         setError(null);
         try {
-            // Simulate server action call for donation (already present in addDonation context method)
-            // The actual AI receipt generation and adding to context is handled by addDonation via makeDonationAction
-            onContribute(campaign.id, amount, paymentMethod); 
+            onContribute(campaign.id, amount, paymentMethodState); 
             
             toast({
                 title: "Processing Donation...",
                 description: "Your donation is being processed.",
             });
-            // Wait for context to potentially update from server action
             await new Promise((resolve) => setTimeout(resolve, 1500)); 
             
             setAmount(100); 
             toast({
                 title: "Donation Successful!",
-                description: `Thank you for donating ${formatCurrency(amount, campaign.currency || 'KES')} via ${paymentMethod}.`,
+                description: `Thank you for donating ${formatCurrency(amount, campaign.currency || 'KES')} via ${paymentMethodState}.`,
                 variant: 'default'
             });
 
@@ -162,7 +160,7 @@ const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: Cont
         } finally {
             setIsSubmitting(false);
         }
-    };
+    }, [campaign.id, campaign.currency, amount, paymentMethodState, onContribute, toast]);
 
     return (
         <motion.div
@@ -186,7 +184,7 @@ const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: Cont
                             className="mb-2"
                             disabled={isSubmitting}
                         />
-                        <Select onValueChange={setPaymentMethod} value={paymentMethod} disabled={isSubmitting}>
+                        <Select onValueChange={setPaymentMethodState} value={paymentMethodState} disabled={isSubmitting}>
                             <SelectTrigger className="w-full">
                                 <SelectValue placeholder="Payment Method" />
                             </SelectTrigger>
@@ -204,7 +202,7 @@ const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: Cont
                         <Button variant="outline" onClick={onCancel} disabled={isSubmitting}>
                             Cancel
                         </Button>
-                        <Button onClick={handleContribute} disabled={isSubmitting} className="flex items-center bg-accent hover:bg-accent/90 text-accent-foreground">
+                        <Button onClick={handleContributeInternal} disabled={isSubmitting} className="flex items-center bg-accent hover:bg-accent/90 text-accent-foreground">
                             {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                             Contribute
                         </Button>
@@ -214,9 +212,10 @@ const ContributionForm = ({ campaign, onContribute, onCancel }: { campaign: Cont
         </motion.div>
     );
 };
+const MchangaContributionForm = React.memo(MchangaContributionFormComponent);
 
 
-const CampaignDetails = ({ campaign }: { campaign: ContextCampaign }) => {
+const MchangaCampaignDetailsComponent = ({ campaign }: { campaign: ContextCampaign }) => {
     const progress = campaign.goalAmount > 0 ? (campaign.currentAmount / campaign.goalAmount) * 100 : 0;
     const daysLeft = campaign.endDate 
         ? Math.ceil((new Date(campaign.endDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
@@ -294,6 +293,7 @@ const CampaignDetails = ({ campaign }: { campaign: ContextCampaign }) => {
         </Card>
     )
 }
+const MchangaCampaignDetails = React.memo(MchangaCampaignDetailsComponent);
 
 
 export default function FundraisingAppPage() {
@@ -342,7 +342,7 @@ export default function FundraisingAppPage() {
     const currencies = ["KES", "USD", "UGX", "TZS", "RWF", "EUR", "GBP"];
 
 
-    const handleCreateCampaign = async () => {
+    const handleCreateCampaign = useCallback(async () => {
         if (
             !newCampaign.name ||
             !newCampaign.description ||
@@ -369,22 +369,8 @@ export default function FundraisingAppPage() {
         };
         
         try {
-          // contextAddCampaign now expects the Server Action to handle the actual creation
-          // and returns the created campaign. We then add this to the local context state.
-          // For this page, we assume createCampaignAction is part of what contextAddCampaign does implicitly
-          // via CampaignForm's onSubmit logic (which is not directly used here).
-          // So, we call contextAddCampaign which updates the global state.
-          // The `createCampaignAction` itself is in `lib/actions.ts`
-          
-          // The `CampaignForm` component already handles calling `createCampaignAction` and then `addCampaignToContext`.
-          // This Mchanga page's create form should ideally reuse that logic or `CampaignForm` component.
-          // For now, directly call contextAddCampaign which will add it to local state.
-          // A more robust approach would be to have a createCampaign function here that calls the server action,
-          // then on success, calls contextAddCampaign with the result from the server action.
-
-          // Simulate server action latency like in CampaignForm
           await new Promise(resolve => setTimeout(resolve, 500)); 
-          const createdCampaign = contextAddCampaign(campaignDataForContext); // This adds to context state
+          const createdCampaign = contextAddCampaign(campaignDataForContext); 
 
           toast({title: "Campaign Created", description: `"${createdCampaign.name}" is now live!`, variant: "default"});
           setNewCampaign(initialNewCampaignState);
@@ -395,37 +381,39 @@ export default function FundraisingAppPage() {
         } finally {
           setIsCreatingCampaign(false);
         }
-    };
+    }, [newCampaign, user.name, contextAddCampaign, toast, initialNewCampaignState]);
 
-    const handleDonate = (campaignId: string) => {
+    const handleDonate = useCallback((campaignId: string) => {
         setSelectedCampaignId(campaignId);
-        setShowCreateCampaign(false); // Ensure create form is hidden
-    };
+        setShowCreateCampaign(false); 
+    }, []);
 
-    const handleContribute = (campaignId: string, amount: number, paymentMethod: string) => {
-        // contextAddDonation will call makeDonationAction which generates AI receipt
+    const handleContribute = useCallback((campaignId: string, amount: number, paymentMethod: string) => {
         const targetCampaign = contextCampaigns.find(c=>c.id === campaignId);
         if (!targetCampaign) {
             toast({title: "Error", description: "Campaign not found for donation.", variant: "destructive"});
             return;
         }
 
-        // The receipt image is generated by makeDonationAction, called within contextAddDonation
-        // We pass a placeholder here, but it's not actually used if makeDonationAction works correctly
         const placeholderReceipt = `https://picsum.photos/seed/receipt${Date.now()}/300/450`;
 
         contextAddDonation(campaignId, { 
             donorName: user.name, 
             amount, 
-            currency: targetCampaign.currency || 'KES' 
-        }, placeholderReceipt); // The third param (receiptImage) in contextAddDonation is for fallback if AI fails
+            currency: targetCampaign.currency || 'KES',
+            // these fields will be filled by makeDonationAction which is called by contextAddDonation
+            transactionId: '', 
+            paymentMethod: paymentMethod, 
+            date: new Date().toISOString(), 
+        }, placeholderReceipt); 
         
         setSelectedCampaignId(null); 
-    };
+    }, [contextCampaigns, contextAddDonation, user.name, toast]);
+    
 
-    const handleCancelContribute = () => {
+    const handleCancelContribute = useCallback(() => {
         setSelectedCampaignId(null);
-    };
+    }, []);
     
     const selectedCampaignObject = selectedCampaignId ? getCampaignById(selectedCampaignId) : null;
 
@@ -455,7 +443,7 @@ export default function FundraisingAppPage() {
                         <ListChecks className='h-4 w-4' />
                         Campaigns
                     </TabsTrigger>
-                    {user.role === 'admin' && ( // Only show if admin
+                    {user.role === 'admin' && ( 
                         <>
                         <TabsTrigger value="users" className="flex items-center gap-2">
                             <Users className='h-4 w-4' />
@@ -599,8 +587,8 @@ export default function FundraisingAppPage() {
                                     &larr; Back to Campaigns
                                 </Button>
                                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                                  <CampaignDetails campaign={selectedCampaignObject} />
-                                  <ContributionForm
+                                  <MchangaCampaignDetails campaign={selectedCampaignObject} />
+                                  <MchangaContributionForm
                                       campaign={selectedCampaignObject}
                                       onContribute={handleContribute}
                                       onCancel={handleCancelContribute} 
@@ -612,7 +600,7 @@ export default function FundraisingAppPage() {
                         {!showCreateCampaign && !selectedCampaignObject && (
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                                 {contextCampaigns.length > 0 ? contextCampaigns.map((campaign) => (
-                                    <CampaignCard key={campaign.id} campaign={campaign} onDonate={handleDonate} />
+                                    <MchangaCampaignCard key={campaign.id} campaign={campaign} onDonate={handleDonate} />
                                 )) : <p className="col-span-full text-center text-muted-foreground py-8">No active campaigns. Create one to get started!</p>}
                             </div>
                         )}
@@ -683,3 +671,4 @@ export default function FundraisingAppPage() {
         </div>
     );
 };
+

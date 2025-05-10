@@ -7,12 +7,13 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { TrendingUp, CalendarDays, Users, Palette } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
+import React from 'react';
 
 interface CampaignCardProps {
   campaign: Campaign;
 }
 
-export function CampaignCard({ campaign }: CampaignCardProps) {
+const CampaignCardComponent = ({ campaign }: CampaignCardProps) => {
   const progress = campaign.goalAmount > 0 ? (campaign.currentAmount / campaign.goalAmount) * 100 : 0;
   const timeAgo = formatDistanceToNow(new Date(campaign.startDate), { addSuffix: true });
 
@@ -79,3 +80,5 @@ export function CampaignCard({ campaign }: CampaignCardProps) {
     </Card>
   );
 }
+
+export const CampaignCard = React.memo(CampaignCardComponent);

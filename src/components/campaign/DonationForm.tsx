@@ -17,8 +17,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { makeDonationAction } from "@/lib/actions";
 import { useCampaignsContext } from "@/contexts/CampaignsContext";
 import { useToast } from "@/hooks/use-toast";
-import type { Campaign, Donation } from "@/lib/types";
-import { useState } from "react";
+import type { Campaign } from "@/lib/types";
+import React, { useState } from "react";
 import { Loader2, Send } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
@@ -46,7 +46,7 @@ const paymentMethods = [
 ];
 
 
-export function DonationForm({ campaign, onDonationSuccess }: DonationFormProps) {
+const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProps) => {
   const { addDonation: addDonationToContext } = useCampaignsContext();
   const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -72,13 +72,8 @@ export function DonationForm({ campaign, onDonationSuccess }: DonationFormProps)
         paymentMethod: values.paymentMethod, // Pass paymentMethod
       };
       
-      // makeDonationAction now returns a more complete donation object (MakeDonationOutput)
-      // which includes transactionId, date, paymentMethod, receiptImage, paymentGatewayReference
       const newDonationFromServer = await makeDonationAction(donationInput);
 
-      // The second argument to addDonationToContext is Omit<Donation, 'id'>
-      // newDonationFromServer already matches this structure (minus id, which context adds).
-      // The third argument to addDonationToContext (receiptImage) is now part of newDonationFromServer.
       addDonationToContext(campaign.id, newDonationFromServer, newDonationFromServer.receiptImage);
 
 
@@ -179,3 +174,5 @@ export function DonationForm({ campaign, onDonationSuccess }: DonationFormProps)
     </Card>
   );
 }
+
+export const DonationForm = React.memo(DonationFormComponent);
