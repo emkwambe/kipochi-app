@@ -28,8 +28,8 @@ echo "App Version: $APP_VERSION"
 # --- Build Step ---
 # This might be handled by the CI/CD pipeline before this script is called,
 # or you can include build steps here.
-echo "Building application (if not already built by CI)..."
-# npm run build # Assuming a Node.js/Next.js app
+echo "Building application..."
+npm run build # Build the Next.js application
 
 # --- Docker Build & Push (Example for containerized deployment) ---
 # echo "Building Docker image: $DOCKER_IMAGE_NAME:$APP_VERSION..."
