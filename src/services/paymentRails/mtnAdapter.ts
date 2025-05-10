@@ -19,6 +19,9 @@ async function simulateMtnAPI(details: PaymentInitiationDetails): Promise<RailPa
     };
   }
 
+  // Simulate MTN Mobile Money API call
+  // Confirmation and reversal flows are typically handled via webhooks or separate API calls.
+  // USSD fallback: If direct API integration fails, guide user for USSD.
   const successRate = 0.85; // 85% success rate for simulation
   if (Math.random() < successRate) {
     const transactionId = `MTN_TX_${Date.now()}${Math.floor(Math.random() * 100000)}`;
@@ -44,3 +47,4 @@ async function simulateMtnAPI(details: PaymentInitiationDetails): Promise<RailPa
 export const initiatePayment: RailAdapter['initiatePayment'] = async (details) => {
   return simulateMtnAPI(details);
 };
+```

@@ -11,6 +11,7 @@ async function simulateSendwaveAPI(details: PaymentInitiationDetails): Promise<R
 
   console.log(`[SENDWAVE_ADAPTER_INFO] Initiating Sendwave payment for KipochiTX: ${details.kipochiTransactionId}, Amount: ${details.amount} ${details.currency}. Recipient: ${JSON.stringify(details.recipientDetails)}`);
 
+  // Recipient validation (e.g., phone number format, supported corridor) via Sendwave API.
   if (!details.recipientDetails || !details.recipientDetails.phoneNumber) { // Sendwave often uses phone numbers for mobile money recipients
      return {
       success: false,
@@ -19,6 +20,10 @@ async function simulateSendwaveAPI(details: PaymentInitiationDetails): Promise<R
     };
   }
 
+  // Currency conversion and FX buffer application by the orchestrator before calling Sendwave,
+  // or Sendwave API handles FX. This simulation assumes 'amount' is post-FX.
+
+  // Transaction initiation and status tracking through Sendwave API calls.
   const successRate = 0.91; // 91% success rate
   if (Math.random() < successRate) {
     const transactionId = `SW_TX_${Date.now()}${Math.floor(Math.random() * 100000)}`;
@@ -45,3 +50,4 @@ async function simulateSendwaveAPI(details: PaymentInitiationDetails): Promise<R
 export const initiatePayment: RailAdapter['initiatePayment'] = async (details) => {
   return simulateSendwaveAPI(details);
 };
+```

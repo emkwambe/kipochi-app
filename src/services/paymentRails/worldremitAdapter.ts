@@ -12,6 +12,8 @@ async function simulateWorldRemitAPI(details: PaymentInitiationDetails): Promise
 
   console.log(`[WORLDREMIT_ADAPTER_INFO] Initiating WorldRemit payment for KipochiTX: ${details.kipochiTransactionId}, Amount: ${details.amount} ${details.currency}. Recipient details: ${JSON.stringify(details.recipientDetails)}`);
 
+  // Recipient validation would occur here by calling WorldRemit's API or using their SDK.
+  // This simulation assumes basic details are present.
   if (!details.recipientDetails || !details.recipientDetails.countryCode || !details.recipientDetails.accountNumber) {
      return {
       success: false,
@@ -20,6 +22,12 @@ async function simulateWorldRemitAPI(details: PaymentInitiationDetails): Promise
     };
   }
 
+  // Currency conversion (using an FX API like Open Exchange Rates) and FX buffer application
+  // would happen in the orchestrator *before* calling this adapter, or this adapter would
+  // fetch rates if WorldRemit API requires amounts in a specific currency.
+  // This simulation assumes the 'amount' passed in is already the target currency amount post-FX.
+
+  // Transaction initiation and status tracking would involve further API calls.
   const successRate = 0.92; // 92% success rate for simulation
   if (Math.random() < successRate) {
     const transactionId = `WR_TX_${Date.now()}${Math.floor(Math.random() * 100000)}`;
@@ -48,3 +56,4 @@ async function simulateWorldRemitAPI(details: PaymentInitiationDetails): Promise
 export const initiatePayment: RailAdapter['initiatePayment'] = async (details) => {
   return simulateWorldRemitAPI(details);
 };
+```

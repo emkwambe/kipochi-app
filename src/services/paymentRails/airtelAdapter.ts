@@ -19,6 +19,9 @@ async function simulateAirtelAPI(details: PaymentInitiationDetails): Promise<Rai
     };
   }
 
+  // Simulate Airtel Money API call
+  // Confirmation and reversal flows are typically handled via webhooks or separate API calls.
+  // USSD fallback: Similar to M-Pesa, if direct API integration fails, guide user for USSD.
   const successRate = 0.88; // 88% success rate for simulation
   if (Math.random() < successRate) {
     const transactionId = `AIRTEL_TX_${Date.now()}${Math.floor(Math.random() * 100000)}`;
@@ -44,3 +47,4 @@ async function simulateAirtelAPI(details: PaymentInitiationDetails): Promise<Rai
 export const initiatePayment: RailAdapter['initiatePayment'] = async (details) => {
   return simulateAirtelAPI(details);
 };
+```

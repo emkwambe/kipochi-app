@@ -21,6 +21,10 @@ async function simulateMpesaAPI(details: PaymentInitiationDetails): Promise<Rail
   }
 
   // Simulate STK Push or C2B direct integration
+  // Confirmation is typically handled via webhook from M-Pesa.
+  // Reversal flows would be initiated by separate API calls if supported by the M-Pesa API used.
+  // USSD fallback: If STK push fails or is not supported, the application might guide the user
+  // to use a paybill number via USSD. This adapter simulates the API flow.
   const successRate = 0.9; // 90% success rate for simulation
   if (Math.random() < successRate) {
     const transactionId = `MPESA_TX_${Date.now()}${Math.floor(Math.random() * 100000)}`;
@@ -51,3 +55,5 @@ export const initiatePayment: RailAdapter['initiatePayment'] = async (details) =
 // Placeholder for other M-Pesa specific adapter functions if needed in the future
 // export const checkPaymentStatus: RailAdapter['checkPaymentStatus'] = async (transactionId, railSpecificId) => { ... }
 // export const handleWebhook: RailAdapter['handleWebhook'] = async (payload) => { ... }
+// export const initiateReversal: (details: ReversalDetails) => Promise<ReversalResult>;
+```

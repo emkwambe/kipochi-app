@@ -11,6 +11,7 @@ async function simulateNalaAPI(details: PaymentInitiationDetails): Promise<RailP
 
   console.log(`[NALA_ADAPTER_INFO] Initiating NALA payment for KipochiTX: ${details.kipochiTransactionId}, Amount: ${details.amount} ${details.currency}. Recipient: ${JSON.stringify(details.recipientDetails)}`);
 
+  // Recipient validation by NALA API would occur here.
   if (!details.recipientDetails || !details.recipientDetails.mobileWalletProvider || !details.recipientDetails.accountNumber) {
      return {
       success: false,
@@ -19,6 +20,10 @@ async function simulateNalaAPI(details: PaymentInitiationDetails): Promise<RailP
     };
   }
 
+  // Currency conversion and FX buffer application by the orchestrator before calling NALA,
+  // or NALA API handles FX. This simulation assumes 'amount' is post-FX.
+
+  // Transaction initiation and status tracking would involve NALA API calls.
   const successRate = 0.90; // 90% success rate
   if (Math.random() < successRate) {
     const transactionId = `NALA_TX_${Date.now()}${Math.floor(Math.random() * 100000)}`;
@@ -45,3 +50,4 @@ async function simulateNalaAPI(details: PaymentInitiationDetails): Promise<RailP
 export const initiatePayment: RailAdapter['initiatePayment'] = async (details) => {
   return simulateNalaAPI(details);
 };
+```
