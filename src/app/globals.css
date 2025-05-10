@@ -8,73 +8,80 @@ body {
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 0 0% 3.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 0 0% 3.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 3.9%;
-    --primary: 0 0% 9%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 0 0% 96.1%;
-    --secondary-foreground: 0 0% 9%;
-    --muted: 0 0% 96.1%;
-    --muted-foreground: 0 0% 45.1%;
-    --accent: 0 0% 96.1%;
-    --accent-foreground: 0 0% 9%;
+    --background: 169 10% 97%; /* Very light calming green */
+    --foreground: 169 50% 15%; /* Dark green for text */
+    --card: 169 20% 100%; /* White with a hint of green */
+    --card-foreground: 169 50% 15%;
+    --popover: 169 20% 100%;
+    --popover-foreground: 169 50% 15%;
+    --primary: 169 53% 21.4%; /* Deep green */
+    --primary-foreground: 45 100% 95%; /* Light gold */
+    --secondary: 45 100% 51.4%; /* Warm gold */
+    --secondary-foreground: 169 53% 10%; /* Dark green for text on gold */
+    --muted: 169 20% 90%; /* Muted light green */
+    --muted-foreground: 169 30% 45%; /* Muted darker green */
+    --accent: 180 100% 25.1%; /* Teal */
+    --accent-foreground: 180 100% 95%; /* Light teal/white */
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 89.8%;
-    --input: 0 0% 89.8%;
-    --ring: 0 0% 3.9%;
+    --border: 169 30% 85%; /* Light green border */
+    --input: 169 30% 90%; /* Light green input bg */
+    --ring: 180 100% 35%; /* Teal for focus rings, slightly brighter */
+    --radius: 0.5rem;
+
     --chart-1: 12 76% 61%;
     --chart-2: 173 58% 39%;
     --chart-3: 197 37% 24%;
     --chart-4: 43 74% 66%;
     --chart-5: 27 87% 67%;
-    --radius: 0.5rem;
-    --sidebar-background: 0 0% 98%;
-    --sidebar-foreground: 240 5.3% 26.1%;
-    --sidebar-primary: 240 5.9% 10%;
-    --sidebar-primary-foreground: 0 0% 98%;
-    --sidebar-accent: 240 4.8% 95.9%;
-    --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+
+    /* Custom sidebar vars for Kipochi theme */
+    --sidebar-background: 169 53% 18%; /* Slightly darker deep green for sidebar */
+    --sidebar-foreground: 45 100% 90%; /* Light gold for sidebar text */
+    --sidebar-primary: 45 100% 51.4%; /* Warm gold for active/primary items in sidebar */
+    --sidebar-primary-foreground: 169 53% 10%; /* Dark green for text on gold in sidebar */
+    --sidebar-accent: 169 53% 25%; /* A slightly lighter deep green for hover */
+    --sidebar-accent-foreground: 45 100% 95%; /* Light gold for hover text */
+    --sidebar-border: 169 53% 30%;
+    --sidebar-ring: 180 100% 35%;
   }
+
   .dark {
-    --background: 0 0% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 0 0% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 0 0% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 0 0% 9%;
-    --secondary: 0 0% 14.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 0 0% 14.9%;
-    --muted-foreground: 0 0% 63.9%;
-    --accent: 0 0% 14.9%;
-    --accent-foreground: 0 0% 98%;
+    --background: 169 50% 10%; /* Dark green */
+    --foreground: 169 25% 85%; /* Light calming green for text */
+    --card: 169 45% 15%; /* Darker green card */
+    --card-foreground: 169 25% 85%;
+    --popover: 169 45% 15%;
+    --popover-foreground: 169 25% 85%;
+    --primary: 45 100% 51.4%; /* Warm gold as primary in dark */
+    --primary-foreground: 169 53% 10%; /* Dark green for text on gold */
+    --secondary: 169 53% 21.4%; /* Deep green as secondary */
+    --secondary-foreground: 45 100% 95%; /* Light gold for text on deep green */
+    --muted: 169 40% 20%; /* Muted dark green */
+    --muted-foreground: 169 25% 65%; /* Muted lighter green */
+    --accent: 180 100% 35%; /* Teal, slightly brighter for dark */
+    --accent-foreground: 180 100% 95%; /* Light teal/white */
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 14.9%;
-    --input: 0 0% 14.9%;
-    --ring: 0 0% 83.1%;
+    --border: 169 40% 25%; /* Dark green border */
+    --input: 169 40% 22%; /* Dark green input bg */
+    --ring: 180 100% 45%; /* Teal for focus rings, even brighter */
+    
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
     --chart-3: 30 80% 55%;
     --chart-4: 280 65% 60%;
     --chart-5: 340 75% 55%;
-    --sidebar-background: 240 5.9% 10%;
-    --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 224.3 76.3% 48%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 240 3.7% 15.9%;
-    --sidebar-accent-foreground: 240 4.8% 95.9%;
-    --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+
+    /* Custom sidebar vars for Kipochi theme - Dark */
+    --sidebar-background: 169 50% 8%; /* Very dark green for sidebar */
+    --sidebar-foreground: 45 100% 85%; /* Muted gold for sidebar text */
+    --sidebar-primary: 45 100% 60%; /* Brighter Warm gold for active/primary items */
+    --sidebar-primary-foreground: 169 53% 8%; /* Very dark green for text on gold */
+    --sidebar-accent: 169 50% 12%; /* Slightly lighter dark green for hover */
+    --sidebar-accent-foreground: 45 100% 90%; /* Muted gold for hover text */
+    --sidebar-border: 169 50% 15%;
+    --sidebar-ring: 180 100% 45%;
   }
 }
 
@@ -84,5 +91,6 @@ body {
   }
   body {
     @apply bg-background text-foreground;
+    font-feature-settings: "rlig" 1, "calt" 1; /* Enable ligatures and contextual alternates for better typography */
   }
 }

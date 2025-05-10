@@ -1,0 +1,263 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import {
+  Form,
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { createCampaignAction } from "@/lib/actions";
+import { useCampaignsContext } from "@/contexts/CampaignsContext";
+import { useRouter } from "next/navigation";
+import { useToast } from "@/hooks/use-toast";
+import type { Campaign } from "@/lib/types";
+import { useState } from "react";
+import { Loader2 } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+
+const campaignFormSchema = z.object({
+  name: z.string().min(5, "Campaign name must be at least 5 characters long."),
+  description: z.string().min(20, "Description must be at least 20 characters long.").max(500, "Description must be less than 500 characters."),
+  goalAmount: z.coerce.number().positive("Goal amount must be a positive number."),
+  creatorName: z.string().min(2, "Your name must be at least 2 characters long."),
+  currency: z.string().min(3, "Currency code must be 3 characters").max(3, "Currency code must be 3 characters").default("KES"),
+  category: z.string().min(3, "Category is required.").default("General"),
+  endDate: z.string().optional().refine(val => !val || !isNaN(Date.parse(val)), {
+    message: "End date must be a valid date."
+  }).refine(val => !val || new Date(val) > new Date(), {
+    message: "End date must be in the future."
+  }),
+  coverImage: z.string().url("Must be a valid URL for cover image").optional().or(z.literal('')),
+});
+
+type CampaignFormValues = z.infer<typeof campaignFormSchema>;
+
+const categories = ["Education", "Health", "Community", "Environment", "Emergency", "Arts", "Sports", "Other"];
+const currencies = ["KES", "UGX", "TZS", "RWF", "USD", "EUR", "GBP"];
+
+
+export function CampaignForm() {
+  const router = useRouter();
+  const { addCampaign: addCampaignToContext } = useCampaignsContext();
+  const { toast } = useToast();
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const form = useForm<CampaignFormValues>({
+    resolver: zodResolver(campaignFormSchema),
+    defaultValues: {
+      name: "",
+      description: "",
+      goalAmount: 10000,
+      creatorName: "",
+      currency: "KES",
+      category: "General",
+      endDate: "",
+      coverImage: "",
+    },
+  });
+
+  async function onSubmit(values: CampaignFormValues) {
+    setIsSubmitting(true);
+    try {
+      const campaignData: Omit<Campaign, "id" | "currentAmount" | "donations" | "impactStories" | "startDate"> = {
+        name: values.name,
+        description: values.description,
+        goalAmount: values.goalAmount,
+        creatorName: values.creatorName,
+        currency: values.currency,
+        category: values.category,
+        endDate: values.endDate ? new Date(values.endDate).toISOString() : undefined,
+        coverImage: values.coverImage || `https://picsum.photos/seed/${values.name.replace(/\s+/g, '-')}/600/400` // default placeholder
+      };
+      
+      const newCampaign = await createCampaignAction(campaignData);
+      addCampaignToContext(newCampaign); // Update client-side context
+
+      toast({
+        title: "Campaign Created!",
+        description: `Your campaign "${newCampaign.name}" has been successfully created.`,
+        variant: "default",
+      });
+      router.push(`/campaigns/${newCampaign.id}`);
+    } catch (error) {
+      console.error("Failed to create campaign:", error);
+      toast({
+        title: "Error",
+        description: "Failed to create campaign. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <Card className="w-full max-w-2xl mx-auto shadow-xl">
+      <CardHeader>
+        <CardTitle className="text-2xl text-primary">Start a New Campaign</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+            <FormField
+              control={form.control}
+              name="name"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Campaign Name</FormLabel>
+                  <FormControl>
+                    <Input placeholder="e.g., Kibera Kids School Fund" {...field} />
+                  </FormControl>
+                  <FormDescription>
+                    A catchy and descriptive name for your campaign.
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="description"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Description</FormLabel>
+                  <FormControl>
+                    <Textarea
+                      placeholder="Tell us more about your campaign's purpose and impact..."
+                      className="resize-y min-h-[100px]"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <FormField
+                control={form.control}
+                name="goalAmount"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Goal Amount</FormLabel>
+                    <FormControl>
+                      <Input type="number" placeholder="e.g., 500000" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="currency"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Currency</FormLabel>
+                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select currency" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {currencies.map(curr => (
+                          <SelectItem key={curr} value={curr}>{curr}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+            <FormField
+              control={form.control}
+              name="category"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Category</FormLabel>
+                  <Select onValueChange={field.onChange} defaultValue={field.value}>
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select a category" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {categories.map(cat => (
+                         <SelectItem key={cat} value={cat}>{cat}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="creatorName"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Your Name / Organization Name</FormLabel>
+                  <FormControl>
+                    <Input placeholder="e.g., Alice W. or Green Future NGO" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="endDate"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Optional: Campaign End Date</FormLabel>
+                  <FormControl>
+                    <Input type="date" {...field} 
+                      min={new Date(Date.now() + 86400000).toISOString().split('T')[0]} // Tomorrow
+                    />
+                  </FormControl>
+                   <FormDescription>Leave blank if campaign is ongoing.</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+             <FormField
+              control={form.control}
+              name="coverImage"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Optional: Cover Image URL</FormLabel>
+                  <FormControl>
+                    <Input type="url" placeholder="https://example.com/image.jpg" {...field} />
+                  </FormControl>
+                   <FormDescription>Link to an image for your campaign. If blank, a placeholder will be used.</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <Button type="submit" className="w-full" disabled={isSubmitting}>
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Creating Campaign...
+                </>
+              ) : (
+                "Create Campaign"
+              )}
+            </Button>
+          </form>
+        </Form>
+      </CardContent>
+    </Card>
+  );
+}

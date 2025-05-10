@@ -1,0 +1,35 @@
+export interface Campaign {
+  id: string;
+  name: string;
+  description: string;
+  goalAmount: number;
+  currentAmount: number;
+  creatorName: string;
+  startDate: string; // ISO date string
+  endDate?: string; // ISO date string
+  donations: Donation[];
+  impactStories: ImpactStory[];
+  currency?: string; // e.g., KES, USD
+  category?: string; // e.g., Education, Health
+  coverImage?: string; // URL for a cover image
+}
+
+export interface Donation {
+  id: string;
+  donorName: string;
+  amount: number;
+  transactionId: string;
+  date: string; // ISO date string
+  receiptImage?: string; // Data URI for the receipt
+  currency?: string;
+}
+
+export interface ImpactStory {
+  id:string;
+  campaignId: string;
+  title: string;
+  summary?: string;
+  mediaUrl?: string; // URL of uploaded image/video if stored remotely
+  mediaDataUri?: string; // Data URI for AI processing
+  date: string; // ISO date string
+}
