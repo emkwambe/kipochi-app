@@ -1,3 +1,10 @@
+export interface RecurringDonationDetails {
+  frequency: 'weekly' | 'monthly';
+  nextDonationDate?: string; // ISO date string for the next scheduled payment
+  endDate?: string; // Optional: ISO date string for when recurrence should stop
+  status?: 'active' | 'paused' | 'cancelled' | 'completed';
+}
+
 export interface Campaign {
   id: string;
   name: string;
@@ -15,6 +22,7 @@ export interface Campaign {
   isGroupOnly?: boolean; // True if the campaign is primarily run within a specific WhatsApp group
   whatsAppGroupId?: string; // Optional ID of the WhatsApp group
   whatsAppGroupInviteLink?: string; // Optional invite link for the WhatsApp group
+  allowsRecurringDonations?: boolean; // Flag to indicate if campaign accepts recurring donations
 }
 
 export interface Donation {
@@ -27,6 +35,7 @@ export interface Donation {
   receiptImage?: string; // Data URI for the receipt
   currency?: string;
   paymentGatewayReference?: string; // Optional additional reference from the payment gateway
+  recurringDetails?: RecurringDonationDetails; // Details if this is a recurring donation
 }
 
 export interface ImpactStory {
@@ -38,3 +47,4 @@ export interface ImpactStory {
   mediaDataUri?: string; // Data URI for AI processing
   date: string; // ISO date string
 }
+

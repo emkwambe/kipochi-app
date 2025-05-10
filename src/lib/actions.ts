@@ -6,7 +6,7 @@ import { generateAutomatedReceipt } from "@/ai/flows/generate-receipt";
 import { generateImpactStorySummary } from "@/ai/flows/generate-impact-summary";
 import { sendWhatsAppMessage, type SendWhatsAppMessageOutput } from "@/ai/flows/send-whatsapp-message";
 import { processPayment, type PaymentResult } from "@/services/paymentService";
-import type { Campaign, Donation, ImpactStory } from "./types";
+import type { Campaign, Donation, ImpactStory, RecurringDonationDetails } from "./types";
 
 const pseudoUuidV4 = () => {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -37,9 +37,17 @@ const CreateCampaignActionInputSchema = z.object({
   isGroupOnly: z.boolean().optional().default(false),
   whatsAppGroupId: z.string().optional().or(z.literal('')),
   whatsAppGroupInviteLink: z.string().url("Must be a valid URL for WhatsApp group invite link").optional().or(z.literal('')),
+  allowsRecurringDonations: z.boolean().optional().default(true), // New field
 });
 type CreateCampaignActionInput = z.infer<typeof CreateCampaignActionInputSchema>;
 
+
+const RecurringDonationDetailsSchema = z.object({
+  frequency: z.enum(["weekly", "monthly"]),
+  nextDonationDate: z.string().optional(), // ISO Date string
+  endDate: z.string().optional(), // ISO Date string
+  status: z.enum(["active", "paused", "cancelled", "completed"]).optional(),
+}).optional();
 
 const MakeDonationActionInputSchema = z.object({
   campaignId: z.string().min(1, "Campaign ID is required."),
@@ -48,6 +56,7 @@ const MakeDonationActionInputSchema = z.object({
   amount: z.number().positive("Amount must be positive."),
   currency: z.string().length(3, "Currency code must be 3 characters."),
   paymentMethod: z.string().min(3, "Payment method is required."),
+  recurringDetails: RecurringDonationDetailsSchema,
 });
 type MakeDonationActionInput = z.infer<typeof MakeDonationActionInputSchema>;
 
@@ -84,10 +93,6 @@ export async function createCampaignAction(
   const data = validationResult.data;
   console.info("[CREATE_CAMPAIGN_ACTION_INFO] Attempting to create campaign:", { name: data.name, creator: data.creatorName });
 
-  // In a production system, KYC for campaign creators might be required here,
-  // especially for larger campaigns or if payouts are involved.
-  // This would involve collecting and verifying identity documents.
-  // For this prototype, we assume creators are known/trusted or KYC is handled offline.
   console.log("[KYC_NOTE] Campaign creation: For production, KYC for creators would be necessary.");
 
 
@@ -100,9 +105,9 @@ export async function createCampaignAction(
       impactStories: [],
       startDate: new Date().toISOString(),
       whatsAppGroupInviteLink: data.isGroupOnly ? data.whatsAppGroupInviteLink : undefined,
+      allowsRecurringDonations: data.allowsRecurringDonations,
     };
     
-    // Simulate DB operation
     await new Promise(resolve => setTimeout(resolve, 500)); 
     
     console.info("[CREATE_CAMPAIGN_ACTION_SUCCESS] Campaign created successfully:", { id: newCampaign.id, name: newCampaign.name });
@@ -117,6 +122,7 @@ export async function createCampaignAction(
 interface MakeDonationOutput extends Omit<Donation, 'id' | 'date'> {
   date: string;
   receiptImage: string;
+  recurringDetails?: RecurringDonationDetails;
 }
 
 export async function makeDonationAction(
@@ -129,14 +135,20 @@ export async function makeDonationAction(
     throw new Error(errorMessage);
   }
   const input = validationResult.data;
-  console.info("[MAKE_DONATION_ACTION_INFO] Attempting to process donation:", { campaignId: input.campaignId, amount: input.amount, donor: input.donorName });
+  console.info("[MAKE_DONATION_ACTION_INFO] Attempting to process donation:", { campaignId: input.campaignId, amount: input.amount, donor: input.donorName, recurring: !!input.recurringDetails });
   
-  // Basic AML check (conceptual):
-  // In a real system, you would check against sanction lists, transaction limits, velocity checks, etc.
-  // Here, we're just logging. The actual paymentService might have more checks.
   console.log("[AML_NOTE] Donation processing: For production, more robust AML checks on donors and transaction patterns would be performed.");
-  if (input.amount > 100000) { // Example: flag donations over 100k KES
+  if (input.amount > 100000) { 
       console.warn(`[AML_POTENTIAL_FLAG] Donation amount ${input.amount} ${input.currency} by ${input.donorName} for campaign ${input.campaignName} is relatively large. Manual review might be needed in a production system.`);
+  }
+
+  if (input.recurringDetails) {
+    console.log("[RECURRING_DONATION_NOTE] Recurring donation initiated. Details:", input.recurringDetails);
+    // In a real system:
+    // 1. Securely store payment token if provided by gateway.
+    // 2. Save recurring donation schedule to DB (donor, campaign, amount, frequency, next_payment_date, status).
+    // 3. A backend scheduler (cron job) would pick up these records and attempt to process payments on next_payment_date.
+    // For this prototype, we only process the initial donation.
   }
 
   try {
@@ -145,7 +157,9 @@ export async function makeDonationAction(
       input.amount,
       input.currency,
       input.donorName,
-      input.campaignName
+      input.campaignName,
+      undefined, // phoneNumber - assuming not directly used here, could be part of payment method's own flow
+      !!input.recurringDetails // Pass recurring flag to payment service
     );
 
     if (!paymentResult.success || !paymentResult.transactionId) {
@@ -173,7 +187,6 @@ export async function makeDonationAction(
       }
     } catch (error:any) {
       console.error("[MAKE_DONATION_ACTION_ERROR] Error generating AI receipt:", { error: error.message, stack: error.stack, transactionId: paymentResult.transactionId });
-      // Continue with placeholder if AI receipt fails
     }
     
     await new Promise(resolve => setTimeout(resolve, 300)); 
@@ -187,8 +200,9 @@ export async function makeDonationAction(
       receiptImage: receiptImage,
       currency: input.currency,
       paymentGatewayReference: paymentResult.paymentGatewayReference,
+      recurringDetails: input.recurringDetails,
     };
-    console.info("[MAKE_DONATION_ACTION_SUCCESS] Donation processed and receipt prepared:", { transactionId: donationOutput.transactionId });
+    console.info("[MAKE_DONATION_ACTION_SUCCESS] Donation processed and receipt prepared:", { transactionId: donationOutput.transactionId, recurring: !!donationOutput.recurringDetails });
     return donationOutput;
 
   } catch (error: any) {
@@ -225,10 +239,8 @@ export async function generateStorySummaryAction(
     }
   } catch (error: any) {
     console.error("[GENERATE_STORY_SUMMARY_ACTION_ERROR] Error generating AI story summary:", { error: error.message, stack: error.stack, campaignId: input.campaignId });
-    // Continue with placeholder summary if AI fails
   }
 
-  // Simulate processing delay
   await new Promise(resolve => setTimeout(resolve, 1500));
 
   const result: GenerateStorySummaryOutput = {
@@ -284,9 +296,9 @@ export async function notifyWhatsAppGroupAboutStoryAction(
 
 
 export async function notifyGroupCampaignCreatedAction(
-  rawInput: NotifyWhatsAppGroupActionInput // Reusing same input type, mediaDataUri will be ignored here
+  rawInput: NotifyWhatsAppGroupActionInput 
 ): Promise<SendWhatsAppMessageOutput> {
-  const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput); // Schema allows mediaDataUri but we won't use it for this action
+  const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput); 
    if (!validationResult.success) {
     const flatErrors = validationResult.error.flatten();
     const errorMessage = `Invalid notification data. Errors: ${JSON.stringify(flatErrors.fieldErrors)}`;
@@ -302,7 +314,6 @@ export async function notifyGroupCampaignCreatedAction(
     const result = await sendWhatsAppMessage({
       phoneNumber: input.groupId, 
       message: message,
-      // No mediaDataUri for campaign creation notification
     });
      if (result.success) {
       console.info("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_SUCCESS] WhatsApp notification for new campaign sent successfully:", { groupId: input.groupId, messageId: result.messageId });
@@ -318,3 +329,23 @@ export async function notifyGroupCampaignCreatedAction(
     };
   }
 }
+
+// Placeholder for a future action to process scheduled recurring donations
+// This would typically be triggered by a cron job / scheduler, not a user action.
+/*
+export async function processScheduledRecurringDonationsAction(): Promise<void> {
+  console.log("[RECURRING_PROCESSING_ACTION] Checking for due recurring donations...");
+  // 1. Query DB for active recurring donations where nextDonationDate is today or past.
+  // 2. For each due donation:
+  //    a. Attempt to charge the stored payment method (if tokenized and gateway supports it).
+  //    b. If successful:
+  //        i. Create a new Donation record.
+  //        ii. Update the RecurringDonationDetails (nextDonationDate, status if completed).
+  //        iii. Send receipt.
+  //    c. If failed:
+  //        i. Log failure.
+  //        ii. Notify donor of payment failure.
+  //        iii. Potentially update RecurringDonationDetails status (e.g., 'paused' after X failures).
+  // 3. This is a complex process involving secure payment handling and robust error management.
+}
+*/

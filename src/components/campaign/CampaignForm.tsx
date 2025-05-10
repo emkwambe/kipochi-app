@@ -22,9 +22,10 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import type { Campaign } from "@/lib/types";
 import { useState } from "react";
-import { Loader2, Link as LinkIcon } from "lucide-react"; 
+import { Loader2, Link as LinkIcon, RefreshCwIcon } from "lucide-react"; 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 
 
 const campaignFormSchema = z.object({
@@ -43,6 +44,7 @@ const campaignFormSchema = z.object({
   isGroupOnly: z.boolean().default(false).optional(),
   whatsAppGroupId: z.string().optional().or(z.literal('')),
   whatsAppGroupInviteLink: z.string().url("Must be a valid URL for WhatsApp group invite link").optional().or(z.literal('')),
+  allowsRecurringDonations: z.boolean().default(true).optional(),
 }).refine(data => {
   if (data.isGroupOnly && (!data.whatsAppGroupId || data.whatsAppGroupId.length < 5)) {
      // If it's a group campaign, a group ID of at least 5 chars is preferred for simulation
@@ -97,6 +99,7 @@ export function CampaignForm() {
       isGroupOnly: false,
       whatsAppGroupId: "",
       whatsAppGroupInviteLink: "",
+      allowsRecurringDonations: true,
     },
   });
 
@@ -104,9 +107,6 @@ export function CampaignForm() {
 
   async function onSubmit(values: CampaignFormValues) {
     setIsSubmitting(true);
-    // Note on KYC/AML: In a production system, more details might be collected here
-    // or during an organization/creator onboarding process (e.g., identity verification).
-    // For this prototype, we rely on minimal information from the creator.
     console.log("[FORM_KYC_NOTE] Creator details collected are minimal. Production systems would require more robust creator verification.");
     
     try {
@@ -118,10 +118,11 @@ export function CampaignForm() {
         currency: values.currency,
         category: values.category,
         endDate: values.endDate ? new Date(values.endDate).toISOString() : undefined,
-        coverImage: values.coverImage || `https://picsum.photos/seed/${values.name.replace(/\s+/g, '-')}/600/400`, // default placeholder
+        coverImage: values.coverImage || `https://picsum.photos/seed/${values.name.replace(/\s+/g, '-')}/600/400`, 
         isGroupOnly: values.isGroupOnly,
         whatsAppGroupId: values.isGroupOnly ? values.whatsAppGroupId : undefined,
         whatsAppGroupInviteLink: values.isGroupOnly ? values.whatsAppGroupInviteLink : undefined,
+        allowsRecurringDonations: values.allowsRecurringDonations,
       };
       
       const newCampaign = await createCampaignAction(campaignData);
@@ -289,7 +290,7 @@ export function CampaignForm() {
                   <FormLabel>Optional: Campaign End Date</FormLabel>
                   <FormControl>
                     <Input type="date" {...field} 
-                      min={new Date(Date.now() + 86400000).toISOString().split('T')[0]} // Tomorrow
+                      min={new Date(Date.now() + 86400000).toISOString().split('T')[0]} 
                     />
                   </FormControl>
                    <FormDescription>Leave blank if campaign is ongoing.</FormDescription>
@@ -316,17 +317,18 @@ export function CampaignForm() {
               control={form.control}
               name="isGroupOnly"
               render={({ field }) => (
-                <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4 shadow">
+                <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4 shadow-sm">
                   <FormControl>
                     <Checkbox
                       checked={field.value}
                       onCheckedChange={field.onChange}
+                      id="isGroupOnlyCampaign"
                     />
                   </FormControl>
                   <div className="space-y-1 leading-none">
-                    <FormLabel>
+                    <Label htmlFor="isGroupOnlyCampaign" className="cursor-pointer">
                       This is a WhatsApp Group-Only Campaign
-                    </FormLabel>
+                    </Label>
                     <FormDescription>
                       Primary interactions and updates for this campaign will be managed within a specific WhatsApp group.
                     </FormDescription>
@@ -374,6 +376,30 @@ export function CampaignForm() {
                 />
               </>
             )}
+
+            <FormField
+              control={form.control}
+              name="allowsRecurringDonations"
+              render={({ field }) => (
+                <FormItem className="flex flex-row items-center space-x-3 space-y-0 rounded-md border p-4 shadow-sm">
+                  <FormControl>
+                    <Checkbox
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                      id="allowsRecurringDonations"
+                    />
+                  </FormControl>
+                  <div className="space-y-1 leading-none">
+                    <Label htmlFor="allowsRecurringDonations" className="cursor-pointer">
+                      Allow Recurring Donations <RefreshCwIcon className="inline h-4 w-4 ml-1 text-primary"/>
+                    </Label>
+                    <FormDescription>
+                      Enable donors to set up automatic weekly or monthly contributions for this campaign.
+                    </FormDescription>
+                  </div>
+                </FormItem>
+              )}
+            />
             
             <Button type="submit" className="w-full" disabled={isSubmitting}>
               {isSubmitting ? (

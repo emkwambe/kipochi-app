@@ -23,15 +23,6 @@ export const metadata: Metadata = {
 
 // Simulate fetching initial campaign data (replace with actual DB call in a real app)
 async function getInitialCampaignsData(): Promise<Campaign[]> {
-  // In a real application, this would fetch from your PostgreSQL database
-  // For now, we'll use the mock data structure.
-  // This data should ideally be structured exactly as your Campaign type.
-  // To avoid circular dependencies or directly importing mock data here,
-  // we'll return a structure that CampaignsContext expects.
-  // For the purpose of this simulation, we'll return the same structure as initialCampaigns from CampaignsContext.
-  // A more robust solution would be to have a dedicated service or API endpoint for this.
-  
-  // Replicating the structure of initialCampaigns for simulation purposes
   const pseudoUuidV4 = () => {
     if (typeof crypto !== 'undefined' && crypto.randomUUID) {
       return crypto.randomUUID();
@@ -57,9 +48,24 @@ async function getInitialCampaignsData(): Promise<Campaign[]> {
       category: 'Education',
       coverImage: 'https://picsum.photos/seed/kibera-school/600/400',
       isGroupOnly: false,
+      allowsRecurringDonations: true,
       donations: [
-        { id: pseudoUuidV4(), donorName: 'John Doe', amount: 5000, transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), date: new Date(2024, 5, 15, 10, 30).toISOString(), currency: 'KES', receiptImage: 'https://picsum.photos/seed/receipt1/300/450' },
-        { id: pseudoUuidV4(), donorName: 'Jane Smith', amount: 10000, transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), date: new Date(2024, 5, 16, 14,0).toISOString(), currency: 'KES', receiptImage: 'https://picsum.photos/seed/receipt2/300/450'  },
+        { id: pseudoUuidV4(), donorName: 'John Doe', amount: 5000, transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), date: new Date(2024, 5, 15, 10, 30).toISOString(), currency: 'KES', receiptImage: 'https://picsum.photos/seed/receipt1/300/450', paymentMethod: 'M-Pesa' },
+        { 
+          id: pseudoUuidV4(), 
+          donorName: 'Jane Smith', 
+          amount: 10000, 
+          transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), 
+          date: new Date(2024, 5, 16, 14,0).toISOString(), 
+          currency: 'KES', 
+          receiptImage: 'https://picsum.photos/seed/receipt2/300/450',
+          paymentMethod: 'Card',
+          recurringDetails: {
+            frequency: 'monthly',
+            status: 'active',
+            nextDonationDate: new Date(2024, 6, 16).toISOString(),
+          }
+        },
       ],
       impactStories: [
         {id: pseudoUuidV4(), campaignId: 'school-fees-drive-1', title: "Mary's New Books!", summary: "Thanks to your generous donations, little Mary received her new school books and uniform today! She's excited to start the new term.", date: new Date(2024, 5, 20).toISOString(), mediaDataUri: 'https://picsum.photos/seed/story_mary/400/300', mediaUrl: 'https://picsum.photos/seed/story_mary/400/300' }
@@ -78,8 +84,9 @@ async function getInitialCampaignsData(): Promise<Campaign[]> {
       coverImage: 'https://picsum.photos/seed/maji-moto-clinic/600/400',
       isGroupOnly: true,
       whatsAppGroupId: 'XYZ123GROUPID456',
+      allowsRecurringDonations: false,
       donations: [
-         { id: pseudoUuidV4(), donorName: 'Global Charity Fund', amount: 150000, transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), date: new Date(2024, 6, 10, 9,0).toISOString(), currency: 'KES', receiptImage: 'https://picsum.photos/seed/receipt3/300/450'  },
+         { id: pseudoUuidV4(), donorName: 'Global Charity Fund', amount: 150000, transactionId: pseudoUuidV4().slice(0,8).toUpperCase(), date: new Date(2024, 6, 10, 9,0).toISOString(), currency: 'KES', receiptImage: 'https://picsum.photos/seed/receipt3/300/450', paymentMethod: 'WorldRemit'  },
       ],
       impactStories: [],
     },

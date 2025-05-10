@@ -25,6 +25,7 @@ const FX_BUFFER_PERCENTAGE = 0.05; // 5% buffer
  * @param donorName The name of the donor.
  * @param campaignName The name of the campaign.
  * @param phoneNumber Optional phone number for mobile money transactions.
+ * @param isRecurring Optional flag to indicate if this is the first payment of a recurring series.
  * @returns A promise resolving to a PaymentResult object.
  */
 export async function processPayment(
@@ -33,47 +34,47 @@ export async function processPayment(
   currency: string,
   donorName: string,
   campaignName: string,
-  phoneNumber?: string // Optional, might be relevant for mobile money
+  phoneNumber?: string, 
+  isRecurring: boolean = false
 ): Promise<PaymentResult> {
   console.log(
-    `[PAYMENT_SERVICE_INFO] Simulating payment process for: ${method}, Amount: ${amount} ${currency}, Donor: ${donorName}, Campaign: ${campaignName}${phoneNumber ? `, Phone: ${phoneNumber}` : ''}`
+    `[PAYMENT_SERVICE_INFO] Simulating payment process for: ${method}, Amount: ${amount} ${currency}, Donor: ${donorName}, Campaign: ${campaignName}${phoneNumber ? `, Phone: ${phoneNumber}` : ''}${isRecurring ? ', Type: Recurring (Initial)' : ''}`
   );
 
   // Simulate network delay
   await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 1000));
 
   let paymentGatewayResult: PaymentResult;
+  let successMessageSuffix = isRecurring ? ' This is the first payment of a recurring series.' : '';
+
 
   // Simulate different outcomes based on payment method for demonstration
   switch (method.toLowerCase()) {
     case 'm-pesa':
     case 'airtel money':
-      // Simulate a higher chance of success for mobile money
-      if (Math.random() > 0.1) { // 90% success rate for direct API
+      if (Math.random() > 0.1) { 
         paymentGatewayResult = {
           success: true,
           transactionId: `SIM_MP_${Date.now()}${Math.random().toString(36).substring(2, 8)}`,
           paymentGatewayReference: `REF_MOB_${Date.now()}`,
-          message: `Payment of ${currency} ${amount} via ${method} for "${campaignName}" initiated successfully. Waiting for confirmation.`,
+          message: `Payment of ${currency} ${amount} via ${method} for "${campaignName}" initiated successfully. Waiting for confirmation.${successMessageSuffix}`,
         };
-      } else { // 10% failure - simulate USSD fallback
+      } else { 
         console.log(`[PAYMENT_SERVICE_INFO] Direct API for ${method} failed. Simulating USSD push fallback to user ${donorName} (phone: ${phoneNumber || 'N/A'}) for amount ${amount} ${currency}.`);
         paymentGatewayResult = {
-          success: false, // The direct API call failed
+          success: false, 
           error: `Simulated ${method} API failure. A USSD prompt would be sent to your phone to complete the payment of ${amount} ${currency}. Please check your phone.`,
-          // In a real system, we might have a status like 'PENDING_USSD_CONFIRMATION'
         };
       }
       break;
     case 'card':
     case 'paypal':
-      // Simulate a slightly lower success rate for card/paypal or more complex flows
-       if (Math.random() > 0.2) { // 80% success rate
+       if (Math.random() > 0.2) { 
         paymentGatewayResult = {
           success: true,
           transactionId: `SIM_CARD_${Date.now()}${Math.random().toString(36).substring(2, 8)}`,
           paymentGatewayReference: `REF_EXT_${Date.now()}`,
-          message: `Payment of ${currency} ${amount} via ${method} for "${campaignName}" processed successfully.`,
+          message: `Payment of ${currency} ${amount} via ${method} for "${campaignName}" processed successfully.${successMessageSuffix}`,
         };
       } else {
         paymentGatewayResult = {
@@ -89,13 +90,11 @@ export async function processPayment(
        const bufferedAmount = originalAmount * (1 + FX_BUFFER_PERCENTAGE);
        console.log(`[PAYMENT_SERVICE_INFO] International payment via ${method}. Original amount: ${originalAmount} ${currency}. FX Buffer: ${FX_BUFFER_PERCENTAGE*100}%. Buffered amount for processing: ${bufferedAmount.toFixed(2)} ${currency}.`);
        
-       // For simulation, the success message will reflect the original amount for user clarity,
-       // while acknowledging the internal buffer application.
        paymentGatewayResult = {
           success: true,
           transactionId: `SIM_INTL_${Date.now()}${Math.random().toString(36).substring(2, 8)}`,
           paymentGatewayReference: `REF_INTL_${Date.now()}`,
-          message: `International payment via ${method} for "${campaignName}" of ${currency} ${originalAmount} acknowledged. An FX buffer was applied for processing.`,
+          message: `International payment via ${method} for "${campaignName}" of ${currency} ${originalAmount} acknowledged. An FX buffer was applied for processing.${successMessageSuffix}`,
         };
         break;
     default:
@@ -106,13 +105,10 @@ export async function processPayment(
       break;
   }
 
-  // Conceptual AML/Transaction Monitoring (Basic Example)
   if (paymentGatewayResult.success) {
-    if (amount > 100000 && currency === "KES") { // Example threshold: 100,000 KES
+    if (amount > 100000 && currency === "KES") { 
       console.warn(`[AML_FLAG] Large transaction detected: ${amount} ${currency} from ${donorName} for campaign "${campaignName}". Transaction ID: ${paymentGatewayResult.transactionId}. Further review may be needed in a production system.`);
     }
-    // In a real system, you'd log this transaction to a database and have rules to flag suspicious patterns
-    // (e.g., multiple high-value donations from the same source in a short period, donations to high-risk campaigns, etc.)
     console.log(`[PAYMENT_SERVICE_INFO] Transaction ${paymentGatewayResult.transactionId} recorded (simulated).`);
   }
 

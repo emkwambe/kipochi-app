@@ -10,8 +10,8 @@ import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DonationForm } from '@/components/campaign/DonationForm';
-import { AlertTriangle, CalendarDays, DollarSign, Gift, Info, Link as LinkIcon, Loader2, MessageSquare, ShieldCheck, User, Users, Shapes } from 'lucide-react';
-import { formatDistanceToNow } from 'date-fns';
+import { AlertTriangle, CalendarDays, DollarSign, Gift, Info, Link as LinkIcon, Loader2, MessageSquare, ShieldCheck, User, Users, Shapes, RefreshCw } from 'lucide-react';
+import { formatDistanceToNow, format } from 'date-fns';
 import React, { useState, useEffect, useCallback } from 'react';
 import { ImpactStoryForm } from '@/components/campaign/ImpactStoryForm';
 import type { Campaign as CampaignType, ImpactStory } from '@/lib/types';
@@ -104,11 +104,18 @@ export default function CampaignDetailPage() {
               <CardHeader>
                 <div className="flex justify-between items-start">
                     <CardTitle className="text-3xl">{campaign.name}</CardTitle>
-                    {campaign.isGroupOnly && (
-                        <Badge variant="secondary" className="flex items-center gap-1.5">
-                            <MessageSquare className="h-4 w-4" /> WhatsApp Group Campaign
+                    <div className="flex flex-col items-end gap-2">
+                      {campaign.isGroupOnly && (
+                          <Badge variant="secondary" className="flex items-center gap-1.5">
+                              <MessageSquare className="h-4 w-4" /> WhatsApp Group Campaign
+                          </Badge>
+                      )}
+                      {campaign.allowsRecurringDonations && (
+                        <Badge variant="outline" className="flex items-center gap-1.5 border-primary text-primary">
+                          <RefreshCw className="h-4 w-4" /> Recurring Donations Enabled
                         </Badge>
-                    )}
+                      )}
+                    </div>
                 </div>
                 <CardDescription className="text-base pt-2">{campaign.description}</CardDescription>
                  {campaign.isGroupOnly && (
@@ -249,12 +256,19 @@ export default function CampaignDetailPage() {
                 {campaign.donations.length > 0 ? (
                   <ul className="space-y-3">
                     {campaign.donations.slice(0, 5).map(donation => ( 
-                      <li key={donation.id} className="flex justify-between items-center p-3 bg-muted/30 rounded-md">
+                      <li key={donation.id} className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-3 bg-muted/30 rounded-md">
                         <div>
                           <p className="font-medium">{donation.donorName}</p>
                           <p className="text-xs text-muted-foreground">{formatDistanceToNow(new Date(donation.date), { addSuffix: true })}</p>
+                          {donation.recurringDetails && donation.recurringDetails.status === 'active' && (
+                            <Badge variant="outline" className="mt-1 text-xs flex items-center gap-1 border-primary/50 text-primary/80">
+                              <RefreshCw className="h-3 w-3" />
+                              {donation.recurringDetails.frequency === 'weekly' ? 'Weekly' : 'Monthly'}
+                              {donation.recurringDetails.nextDonationDate && ` (Next: ${format(new Date(donation.recurringDetails.nextDonationDate), 'MMM d')})`}
+                            </Badge>
+                          )}
                         </div>
-                        <span className="font-semibold text-primary">
+                        <span className="font-semibold text-primary mt-1 sm:mt-0">
                           {new Intl.NumberFormat('en-US', { style: 'currency', currency: donation.currency || campaign.currency || 'KES' }).format(donation.amount)}
                         </span>
                       </li>

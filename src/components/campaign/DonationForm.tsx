@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import {
   Form,
   FormControl,
+  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -17,15 +18,27 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { makeDonationAction } from "@/lib/actions";
 import { useCampaignsContext } from "@/contexts/CampaignsContext";
 import { useToast } from "@/hooks/use-toast";
-import type { Campaign } from "@/lib/types";
+import type { Campaign, RecurringDonationDetails } from "@/lib/types";
 import React, { useState } from "react";
-import { Loader2, Send } from "lucide-react";
+import { Loader2, Send, RefreshCw } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 
 const donationFormSchema = z.object({
   donorName: z.string().min(2, "Name must be at least 2 characters long."),
   amount: z.coerce.number().positive("Amount must be a positive number."),
   paymentMethod: z.string().min(3, "Payment method is required.").default("M-Pesa"),
+  isRecurring: z.boolean().default(false),
+  recurringFrequency: z.enum(["weekly", "monthly"]).optional(),
+}).refine(data => {
+  if (data.isRecurring && !data.recurringFrequency) {
+    return false;
+  }
+  return true;
+}, {
+  message: "Please select a frequency for recurring donations.",
+  path: ["recurringFrequency"],
 });
 
 type DonationFormValues = z.infer<typeof donationFormSchema>;
@@ -57,15 +70,31 @@ const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProp
       donorName: "",
       amount: 100, 
       paymentMethod: "M-Pesa",
+      isRecurring: false,
+      recurringFrequency: undefined,
     },
   });
 
+  const watchIsRecurring = form.watch("isRecurring");
+
   async function onSubmit(values: DonationFormValues) {
     setIsSubmitting(true);
-    // Note on KYC/AML: For donations, the information collected (donor name, amount) is minimal.
-    // Payment gateways might perform their own KYC/AML checks.
-    // Transaction monitoring (e.g., for large or suspicious donations) would be handled by backend services/actions.
     console.log("[FORM_KYC_NOTE] Donor details for donation are minimal. Payment gateways and backend services handle more detailed checks.");
+
+    let recurringDetails: RecurringDonationDetails | undefined = undefined;
+    if (values.isRecurring && values.recurringFrequency) {
+      const nextDonationDate = new Date();
+      if (values.recurringFrequency === 'weekly') {
+        nextDonationDate.setDate(nextDonationDate.getDate() + 7);
+      } else { // monthly
+        nextDonationDate.setMonth(nextDonationDate.getMonth() + 1);
+      }
+      recurringDetails = {
+        frequency: values.recurringFrequency,
+        status: 'active',
+        nextDonationDate: nextDonationDate.toISOString(),
+      };
+    }
 
     try {
       const donationInput = {
@@ -74,7 +103,8 @@ const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProp
         donorName: values.donorName,
         amount: values.amount,
         currency: campaign.currency || "KES",
-        paymentMethod: values.paymentMethod, 
+        paymentMethod: values.paymentMethod,
+        recurringDetails: recurringDetails,
       };
       
       const newDonationFromServer = await makeDonationAction(donationInput);
@@ -84,7 +114,7 @@ const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProp
 
       toast({
         title: "Donation Successful!",
-        description: `Thank you, ${values.donorName}, for your generous donation of ${values.amount} ${campaign.currency || "KES"} via ${values.paymentMethod}. Transaction ID: ${newDonationFromServer.transactionId}`,
+        description: `Thank you, ${values.donorName}, for your generous donation of ${values.amount} ${campaign.currency || "KES"} via ${values.paymentMethod}. Transaction ID: ${newDonationFromServer.transactionId}${recurringDetails ? ` This is the first of your ${recurringDetails.frequency} donations.` : ''}`,
         variant: "default",
       });
       form.reset();
@@ -160,6 +190,59 @@ const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProp
                 </FormItem>
               )}
             />
+
+            {campaign.allowsRecurringDonations && (
+              <>
+                <FormField
+                  control={form.control}
+                  name="isRecurring"
+                  render={({ field }) => (
+                    <FormItem className="flex flex-row items-center space-x-3 space-y-0 rounded-md border p-3 shadow-sm">
+                      <FormControl>
+                        <Checkbox
+                          checked={field.value}
+                          onCheckedChange={field.onChange}
+                          id="isRecurringDonation"
+                        />
+                      </FormControl>
+                      <div className="space-y-1 leading-none">
+                        <Label htmlFor="isRecurringDonation" className="font-medium cursor-pointer">
+                          Make this a recurring donation <RefreshCw className="inline h-4 w-4 ml-1 text-primary" />
+                        </Label>
+                         <FormDescription>
+                          Set up automatic weekly or monthly donations.
+                        </FormDescription>
+                      </div>
+                    </FormItem>
+                  )}
+                />
+
+                {watchIsRecurring && (
+                  <FormField
+                    control={form.control}
+                    name="recurringFrequency"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Recurring Frequency</FormLabel>
+                        <Select onValueChange={field.onChange} defaultValue={field.value}>
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select frequency" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="weekly">Weekly</SelectItem>
+                            <SelectItem value="monthly">Monthly</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
+              </>
+            )}
+            
             <Button type="submit" className="w-full bg-accent hover:bg-accent/90 text-accent-foreground" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
