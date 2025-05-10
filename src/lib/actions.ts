@@ -13,7 +13,7 @@ import type { Campaign, Donation, ImpactStory, RecurringDonationDetails } from "
 const getCurrentUserRole = async (): Promise<'admin' | 'organizer' | 'donor' | 'anonymous'> => {
   // Simulate fetching user role. Default to 'donor' for unauthenticated actions for now.
   // In a real app, this would check session cookies, JWT tokens, etc.
-  console.warn("[SECURITY_NOTE] getCurrentUserRole is a placeholder. Implement real authentication and session management.");
+  // console.warn("[SECURITY_NOTE] getCurrentUserRole is a placeholder. Implement real authentication and session management.");
   return 'organizer'; // Placeholder: Assume 'organizer' for campaign creation for now.
 };
 
@@ -153,6 +153,9 @@ interface MakeDonationOutput extends Omit<Donation, 'id' | 'date'> {
   date: string;
   receiptImage: string;
   recurringDetails?: RecurringDonationDetails;
+  fees?: number;
+  netAmount?: number;
+  status: 'succeeded' | 'pending' | 'failed' | 'refunded' | 'disputed';
 }
 
 export async function makeDonationAction(
@@ -168,10 +171,6 @@ export async function makeDonationAction(
   const input = validationResult.data;
   console.info("[MAKE_DONATION_ACTION_INFO] Validated data. Attempting to process donation:", { campaignId: input.campaignId, amount: input.amount, donor: input.donorName, recurring: !!input.recurringDetails });
   
-  // [COMPLIANCE_NOTE] Ensure donorName is handled according to data protection regulations.
-  // [ENCRYPTION_NOTE] Encrypt donorName before storage if PII.
-  // Example: const encryptedDonorName = await encryptData(input.donorName);
-
   console.log("[AML_NOTE] Donation processing: For production, more robust AML checks on donors and transaction patterns would be performed.");
   if (input.amount > 100000) { 
       console.warn(`[AML_POTENTIAL_FLAG] Donation amount ${input.amount} ${input.currency} by ${input.donorName} for campaign ${input.campaignName} is relatively large. Manual review might be needed in a production system.`);
@@ -187,7 +186,7 @@ export async function makeDonationAction(
       input.paymentMethod,
       input.amount,
       input.currency,
-      input.donorName, // Pass original for payment processing, encrypt before local DB storage if necessary
+      input.donorName, 
       input.campaignName,
       undefined, 
       !!input.recurringDetails
@@ -199,7 +198,7 @@ export async function makeDonationAction(
       console.error("[MAKE_DONATION_ACTION_ERROR] Payment processing failed via paymentService:", { paymentError: paymentResult.error, inputData: input });
       throw new Error(paymentResult.error || "Payment processing failed.");
     }
-    console.info("[MAKE_DONATION_ACTION_INFO] Payment successful via paymentService:", { transactionId: paymentResult.transactionId });
+    console.info("[MAKE_DONATION_ACTION_INFO] Payment successful via paymentService:", { transactionId: paymentResult.transactionId, fees: paymentResult.fees });
 
     const donationDate = new Date();
     let receiptImage = "https://picsum.photos/seed/defaultreceipt/300/450"; 
@@ -226,12 +225,18 @@ export async function makeDonationAction(
       console.error("[MAKE_DONATION_ACTION_ERROR] Error generating AI receipt:", { errorMessage: receiptError.message, errorStack: receiptError.stack, transactionId: paymentResult.transactionId });
     }
     
+    const fees = paymentResult.fees || 0;
+    const netAmount = input.amount - fees;
+
     // Simulate further processing delay
     await new Promise(resolve => setTimeout(resolve, 300)); 
 
     const donationOutput: MakeDonationOutput = {
-      donorName: input.donorName, // Store original or encrypted version based on policy
+      donorName: input.donorName, 
       amount: input.amount,
+      fees: fees,
+      netAmount: netAmount,
+      status: 'succeeded', // Default status for new donations
       transactionId: paymentResult.transactionId,
       paymentMethod: input.paymentMethod,
       date: donationDate.toISOString(),
@@ -240,8 +245,15 @@ export async function makeDonationAction(
       paymentGatewayReference: paymentResult.paymentGatewayReference,
       recurringDetails: input.recurringDetails,
     };
-    console.info("[MAKE_DONATION_ACTION_SUCCESS] Donation processed and receipt prepared:", { transactionId: donationOutput.transactionId, recurring: !!donationOutput.recurringDetails, receiptImageProvided: !!donationOutput.receiptImage });
-    // [COMPLIANCE_NOTE] Log this action for audit trail purposes.
+    console.info("[MAKE_DONATION_ACTION_SUCCESS] Donation processed and receipt prepared:", { 
+      transactionId: donationOutput.transactionId, 
+      amount: donationOutput.amount,
+      fees: donationOutput.fees,
+      netAmount: donationOutput.netAmount,
+      status: donationOutput.status,
+      recurring: !!donationOutput.recurringDetails, 
+      receiptImageProvided: !!donationOutput.receiptImage 
+    });
     return donationOutput;
 
   } catch (error: any) {
@@ -266,14 +278,6 @@ export async function generateStorySummaryAction(
   const input = validationResult.data;
   console.info("[GENERATE_STORY_SUMMARY_ACTION_INFO] Validated data. Attempting to generate story summary for campaign:", input.campaignId);
   
-  // RBAC Check (Conceptual - who can add impact stories? Organizers of that campaign, or admins)
-  // const userRole = await getCurrentUserRole();
-  // const userId = await getCurrentUserId(); // Assume this exists
-  // const campaign = await getCampaignFromDb(input.campaignId); // Fetch campaign to check ownership
-  // if (userRole !== 'admin' && (userRole !== 'organizer' || campaign.creatorId !== userId)) {
-  //   throw new Error("Unauthorized: You cannot add stories to this campaign.");
-  // }
-
   let summary = "Impact story summary generated by AI."; 
   try {
     const flowInput = { mediaDataUri: input.mediaDataUri };
@@ -289,10 +293,8 @@ export async function generateStorySummaryAction(
     }
   } catch (aiError: any) {
     console.error("[GENERATE_STORY_SUMMARY_ACTION_ERROR] Error generating AI story summary:", { errorMessage: aiError.message, errorStack: aiError.stack, campaignId: input.campaignId });
-    // Continue with default summary, but log the error
   }
 
-  // Simulate AI processing delay
   await new Promise(resolve => setTimeout(resolve, 1500));
 
   const result: GenerateStorySummaryOutput = {
@@ -318,9 +320,6 @@ export async function notifyWhatsAppGroupAboutStoryAction(
   }
   const input = validationResult.data;
 
-  // [COMPLIANCE_NOTE] Ensure whatsAppGroupId is handled carefully if it's considered sensitive.
-  // It should only be used for its intended purpose of sending notifications to the specified group.
-
   console.info("[NOTIFY_WHATSAPP_STORY_ACTION_INFO] Validated data. Attempting to notify WhatsApp group about new story:", { groupId: input.groupId, campaignName: input.campaignName, storyTitle: input.storyTitle, mediaProvided: !!input.mediaDataUri });
   
   let message = `📣 New Impact Story for "${input.campaignName}"!\n\nTitle: ${input.storyTitle || 'Update'}\n${input.storySummary ? `Summary: ${input.storySummary}\n` : ''}\nCheck out the campaign page for more details.`;
@@ -344,7 +343,6 @@ export async function notifyWhatsAppGroupAboutStoryAction(
     } else {
       console.error("[NOTIFY_WHATSAPP_STORY_ACTION_FAILURE] Failed to send WhatsApp notification:", { groupId: input.groupId, error: result.error });
     }
-    // [COMPLIANCE_NOTE] Log this notification attempt and its outcome.
     return result;
   } catch (error: any) {
     console.error("[NOTIFY_WHATSAPP_STORY_ACTION_ERROR] Unexpected error sending WhatsApp notification:", { errorMessage: error.message, errorStack: error.stack, inputData: input });
@@ -368,7 +366,6 @@ export async function notifyGroupCampaignCreatedAction(
     throw new Error(errorMessage);
   }
   const input = validationResult.data;
-  // [COMPLIANCE_NOTE] As above, handle whatsAppGroupId with care.
 
   console.info("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_INFO] Validated data. Attempting to notify WhatsApp group about new campaign:", { groupId: input.groupId, campaignName: input.campaignName });
   const message = `Salaam! A new Kipochi fundraising campaign "${input.campaignName}" has been set up for this group. Let's make it a success! 🎉`;
@@ -387,7 +384,6 @@ export async function notifyGroupCampaignCreatedAction(
     } else {
       console.error("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_FAILURE] Failed to send WhatsApp notification for new campaign:", { groupId: input.groupId, error: result.error });
     }
-    // [COMPLIANCE_NOTE] Log this notification attempt and its outcome.
     return result;
   } catch (error: any) {
     console.error("[NOTIFY_WHATSAPP_CAMPAIGN_ACTION_ERROR] Unexpected error sending WhatsApp notification for new campaign:", { errorMessage: error.message, errorStack: error.stack, inputData: input });
@@ -397,19 +393,3 @@ export async function notifyGroupCampaignCreatedAction(
     };
   }
 }
-
-// [ENCRYPTION_NOTE] Placeholder for encryption/decryption functions.
-// In a real app, use a robust library like 'crypto' (Node.js built-in) or 'bcrypt' for hashing.
-// Ensure proper key management.
-// async function encryptData(data: string): Promise<string> {
-//   console.warn("[SECURITY_NOTE] encryptData is a placeholder. Implement actual encryption.");
-//   return `encrypted_${data}`;
-// }
-// async function decryptData(encryptedData: string): Promise<string> {
-//   console.warn("[SECURITY_NOTE] decryptData is a placeholder. Implement actual decryption.");
-//   return encryptedData.replace(/^encrypted_/, '');
-// }
-
-// [COMPLIANCE_NOTE] All server actions involving PII or financial transactions should be logged securely
-// for audit trails, including who performed the action, when, and the outcome.
-// Ensure data retention policies are defined and followed.

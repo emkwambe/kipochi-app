@@ -10,11 +10,11 @@ import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DonationForm } from '@/components/campaign/DonationForm';
-import { AlertTriangle, CalendarDays, DollarSign, Gift, Info, Link as LinkIcon, Loader2, MessageSquare, ShieldCheck, User, Users, Shapes, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CalendarDays, DollarSign, Gift, Info, Link as LinkIcon, Loader2, MessageSquare, ShieldCheck, User, Users, Shapes, RefreshCw, MinusCircle, CheckCircle2 } from 'lucide-react';
 import { formatDistanceToNow, format } from 'date-fns';
 import React, { useState, useEffect, useCallback } from 'react';
 import { ImpactStoryForm } from '@/components/campaign/ImpactStoryForm';
-import type { Campaign as CampaignType, ImpactStory } from '@/lib/types';
+import type { Campaign as CampaignType, ImpactStory, Donation } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -83,6 +83,24 @@ export default function CampaignDetailPage() {
   const progress = campaign.goalAmount > 0 ? (campaign.currentAmount / campaign.goalAmount) * 100 : 0;
   const timeAgo = campaign.startDate ? formatDistanceToNow(new Date(campaign.startDate), { addSuffix: true }) : 'N/A';
   const endDateFormatted = campaign.endDate ? new Date(campaign.endDate).toLocaleDateString() : 'Ongoing';
+
+  const getDonationStatusIcon = (status?: Donation['status']) => {
+    switch (status) {
+      case 'succeeded':
+        return <CheckCircle2 className="h-3 w-3 text-green-500" />;
+      case 'pending':
+        return <Loader2 className="h-3 w-3 text-yellow-500 animate-spin" />;
+      case 'failed':
+        return <MinusCircle className="h-3 w-3 text-red-500" />;
+      case 'refunded':
+        return <RefreshCw className="h-3 w-3 text-blue-500" />; // Or a specific refund icon
+      case 'disputed':
+        return <AlertTriangle className="h-3 w-3 text-orange-500" />;
+      default:
+        return null;
+    }
+  };
+
 
   return (
     <AppLayout>
@@ -153,7 +171,7 @@ export default function CampaignDetailPage() {
                 <div>
                   <div className="flex justify-between items-center mb-1">
                     <span className="text-lg font-semibold text-primary">
-                      {new Intl.NumberFormat('en-US', { style: 'currency', currency: campaign.currency || 'KES' }).format(campaign.currentAmount)} raised
+                      {new Intl.NumberFormat('en-US', { style: 'currency', currency: campaign.currency || 'KES' }).format(campaign.currentAmount)} net raised
                     </span>
                     <span className="text-sm text-muted-foreground">
                       Goal: {new Intl.NumberFormat('en-US', { style: 'currency', currency: campaign.currency || 'KES' }).format(campaign.goalAmount)}
@@ -196,7 +214,7 @@ export default function CampaignDetailPage() {
                     <Users className="h-5 w-5 text-primary" />
                     <div>
                         <p className="text-muted-foreground">Donations</p>
-                        <p className="font-medium">{campaign.donations.length} received</p>
+                        <p className="font-medium">{campaign.donations.filter(d => d.status === 'succeeded').length} successful</p>
                     </div>
                   </div>
                    <div className="flex items-center gap-2 p-3 bg-muted/50 rounded-md">
@@ -264,10 +282,18 @@ export default function CampaignDetailPage() {
                     {campaign.donations.slice(0, 5).map(donation => ( 
                       <li key={donation.id} className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-3 bg-muted/30 rounded-md">
                         <div>
-                          <p className="font-medium">{donation.donorName}</p>
-                          <p className="text-xs text-muted-foreground">{formatDistanceToNow(new Date(donation.date), { addSuffix: true })}</p>
+                          <div className="flex items-center gap-1.5">
+                            {getDonationStatusIcon(donation.status)}
+                            <p className="font-medium">{donation.donorName}</p>
+                          </div>
+                          <p className="text-xs text-muted-foreground ml-5">{formatDistanceToNow(new Date(donation.date), { addSuffix: true })}</p>
+                          {donation.fees !== undefined && donation.fees > 0 && (
+                            <p className="text-xs text-muted-foreground/80 ml-5">
+                              (Fees: {new Intl.NumberFormat('en-US', { style: 'currency', currency: donation.currency || campaign.currency || 'KES' }).format(donation.fees)})
+                            </p>
+                          )}
                           {donation.recurringDetails && donation.recurringDetails.status === 'active' && (
-                            <Badge variant="outline" className="mt-1 text-xs flex items-center gap-1 border-primary/50 text-primary/80">
+                            <Badge variant="outline" className="mt-1 text-xs flex items-center gap-1 border-primary/50 text-primary/80 ml-5">
                               <RefreshCw className="h-3 w-3" />
                               {donation.recurringDetails.frequency === 'weekly' ? 'Weekly' : 'Monthly'}
                               {donation.recurringDetails.nextDonationDate && ` (Next: ${format(new Date(donation.recurringDetails.nextDonationDate), 'MMM d')})`}
@@ -294,4 +320,5 @@ export default function CampaignDetailPage() {
     </AppLayout>
   );
 }
+
 

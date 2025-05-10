@@ -21,7 +21,8 @@ interface CampaignsContextType {
   getCampaignById: (id: string) => Campaign | undefined;
   addDonation: (
     campaignId: string, 
-    donationData: Omit<Donation, 'id'>, 
+    // The donationData now includes potential fees, netAmount, and status from the server action
+    donationData: Omit<Donation, 'id'> & { fees?: number; netAmount?: number; status?: Donation['status'] }, 
     receiptImage: string 
   ) => Donation | undefined;
   addImpactStory: (campaignId: string, storyData: Omit<ImpactStory, 'id' | 'date'>) => ImpactStory | undefined;
@@ -40,24 +41,14 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
   const [isLoading, setIsLoading] = useState<boolean>(!initialData);
 
   useEffect(() => {
-    // [ENCRYPTION_NOTE] If sensitive fields like creatorName or donorName were encrypted in the database,
-    // they would need to be decrypted after fetching and before setting them in the state here.
-    // Example:
-    // const decryptedCampaigns = initialData?.map(c => ({
-    //   ...c,
-    //   creatorName: decryptData(c.creatorName), // Assuming decryptData function exists
-    //   donations: c.donations.map(d => ({ ...d, donorName: decryptData(d.donorName) }))
-    // }));
-    // setCampaigns(decryptedCampaigns || []);
-
     if (!initialData && campaigns.length === 0) {
       setIsLoading(true);
       if (initialData) {
-        setCampaigns(initialData); // Use decryptedCampaigns if implementing decryption
+        setCampaigns(initialData); 
         setIsLoading(false);
       }
     } else if (initialData && campaigns.length === 0 && initialData.length > 0) {
-        setCampaigns(initialData); // Use decryptedCampaigns
+        setCampaigns(initialData); 
         setIsLoading(false);
     } else if (!initialData) {
       setIsLoading(false); 
@@ -66,9 +57,6 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
 
 
   const addCampaign = useCallback((campaignData: Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'startDate'>) => {
-    // [ENCRYPTION_NOTE] campaignData received here from a server action might already contain encrypted PII.
-    // Or, if PII is passed plain and encrypted in the action, this context would receive the plain version (or the action's return value).
-    // If this context were to fetch directly, decryption would happen after fetch.
     const newCampaignFromAction = campaignData as Campaign; 
     setCampaigns(prev => [newCampaignFromAction, ...prev]);
     return newCampaignFromAction;
@@ -78,22 +66,32 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
 
   const addDonation = useCallback((
     campaignId: string, 
-    donationData: Omit<Donation, 'id'>, 
+    donationData: Omit<Donation, 'id'> & { fees?: number; netAmount?: number; status?: Donation['status'] }, 
     receiptImage: string 
   ) => {
-    // [ENCRYPTION_NOTE] Similar to addCampaign, donationData (especially donorName) might need decryption handling
-    // if fetched directly, or is handled at the server action level.
     let newDonationEntry : Donation | undefined = undefined;
     setCampaigns(prevCampaigns => prevCampaigns.map(campaign => {
       if (campaign.id === campaignId) {
+        // Ensure netAmount is calculated if not provided (should be from action)
+        const netAmount = donationData.netAmount ?? (donationData.amount - (donationData.fees || 0));
+        
         newDonationEntry = {
           id: pseudoUuidV4(), 
-          ...donationData, 
+          ...donationData,
+          netAmount: netAmount, // Ensure netAmount is set
+          status: donationData.status || 'succeeded', // Default to succeeded if not provided
           receiptImage: receiptImage, 
         };
+
+        // Update campaign's currentAmount with the net amount of the donation
+        // Only add to currentAmount if the donation is successful
+        const updatedCurrentAmount = (newDonationEntry.status === 'succeeded')
+          ? campaign.currentAmount + (newDonationEntry.netAmount || 0)
+          : campaign.currentAmount;
+
         return {
           ...campaign,
-          currentAmount: campaign.currentAmount + newDonationEntry.amount,
+          currentAmount: updatedCurrentAmount,
           donations: [newDonationEntry, ...campaign.donations],
         };
       }
@@ -136,3 +134,4 @@ export const useCampaignsContext = () => {
   }
   return context;
 };
+

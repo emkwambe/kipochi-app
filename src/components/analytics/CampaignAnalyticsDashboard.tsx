@@ -7,7 +7,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent, ChartLegend, ChartLe
 import { Bar, BarChart, CartesianGrid, Line, LineChart, Pie, PieChart as RechartsPieChart, Cell as RechartsCell, ResponsiveContainer, Tooltip as RechartsTooltip, XAxis, YAxis, Legend as RechartsLegend } from 'recharts';
 import type { Campaign as ContextCampaign, Donation as ContextDonation } from '@/lib/types';
 import { format, parseISO, isValid, startOfDay, endOfDay } from 'date-fns';
-import { DollarSign, Users, ListChecks, Percent, TrendingUp, Download, Filter } from 'lucide-react';
+import { DollarSign, Users, ListChecks, Percent, TrendingUp, Download, Filter, AlertTriangle } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -53,25 +53,20 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
   const filteredCampaigns = useMemo(() => {
     let tempCampaigns = [...initialCampaigns];
 
-    // Apply date range filter
     if (dateRange.from || dateRange.to) {
       const fromDateValid = dateRange.from && isValid(new Date(dateRange.from));
       const toDateValid = dateRange.to && isValid(new Date(dateRange.to));
 
-      const filterFromDate = fromDateValid ? startOfDay(new Date(dateRange.from!)) : new Date(0); // Start of time if no fromDate
-      const filterToDate = toDateValid ? endOfDay(new Date(dateRange.to!)) : new Date(8640000000000000); // End of time if no toDate
+      const filterFromDate = fromDateValid ? startOfDay(new Date(dateRange.from!)) : new Date(0); 
+      const filterToDate = toDateValid ? endOfDay(new Date(dateRange.to!)) : new Date(8640000000000000); 
 
       tempCampaigns = tempCampaigns.filter(c => {
         const campaignStartDate = parseISO(c.startDate);
-        // If endDate is undefined or invalid, consider it ongoing (effectively infinite end date for filtering purposes)
         const campaignEndDate = c.endDate && isValid(parseISO(c.endDate)) ? parseISO(c.endDate) : new Date(8640000000000000);
-        
-        // Check for overlap: Campaign starts before or at filterToDate AND Campaign ends after or at filterFromDate
         return campaignStartDate <= filterToDate && campaignEndDate >= filterFromDate;
       });
     }
 
-    // Apply category filter
     if (selectedCategory !== 'all') {
       tempCampaigns = tempCampaigns.filter(c => c.category === selectedCategory);
     }
@@ -82,42 +77,58 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
   const analyticsData = useMemo(() => {
     if (!filteredCampaigns || filteredCampaigns.length === 0) {
       return {
-        totalRaised: 0,
+        totalNetRaised: 0,
+        totalGrossRaised: 0,
+        totalFees: 0,
         totalCampaigns: 0,
         totalDonationsCount: 0,
+        successfulDonationsCount: 0,
         uniqueDonors: 0,
-        averageDonation: 0,
-        donationsOverTime: [],
-        donationsPerCampaign: [],
-        donationsByCategory: [],
-        donationsByPaymentMethod: [],
+        averageNetDonation: 0,
+        donationsOverTime: [], // Will store net amounts
+        donationsPerCampaign: [], // Based on campaign.currentAmount (net)
+        donationsByCategory: [], // Based on campaign.currentAmount (net)
+        donationsByPaymentMethod: [], // Based on gross donation amount
         campaignSuccessRate: 0,
       };
     }
 
-    let totalRaised = 0;
+    let totalNetRaised = 0;
+    let totalGrossRaised = 0;
+    let totalFees = 0;
     let totalDonationsCount = 0;
+    let successfulDonationsCount = 0;
+
     const allDonors = new Set<string>();
-    const allDonations: ContextDonation[] = [];
+    const allSuccessfulDonations: ContextDonation[] = [];
 
     filteredCampaigns.forEach(campaign => {
-      totalRaised += campaign.currentAmount;
-      totalDonationsCount += campaign.donations.length;
+      // campaign.currentAmount should already be net
+      totalNetRaised += campaign.currentAmount; 
+      
       campaign.donations.forEach(donation => {
-        allDonors.add(donation.donorName); // Assuming donorName is unique identifier for simplicity
-        allDonations.push(donation);
+        totalDonationsCount++;
+        if (donation.status === 'succeeded') {
+          successfulDonationsCount++;
+          allDonors.add(donation.donorName); 
+          allSuccessfulDonations.push(donation);
+          totalGrossRaised += donation.amount;
+          totalFees += donation.fees || 0;
+        }
       });
     });
 
-    const donationsOverTime = allDonations
+    const donationsOverTime = allSuccessfulDonations
       .sort((a, b) => parseISO(a.date).getTime() - parseISO(b.date).getTime())
       .reduce((acc, donation) => {
         const monthYear = format(parseISO(donation.date), 'yyyy-MM');
         const existingEntry = acc.find(entry => entry.month === monthYear);
+        // Use netAmount for trend analysis
+        const donationValue = donation.netAmount ?? (donation.amount - (donation.fees || 0));
         if (existingEntry) {
-          existingEntry.total += donation.amount;
+          existingEntry.total += donationValue;
         } else {
-          acc.push({ month: monthYear, total: donation.amount, name: format(parseISO(donation.date), 'MMM yy') });
+          acc.push({ month: monthYear, total: donationValue, name: format(parseISO(donation.date), 'MMM yy') });
         }
         return acc;
       }, [] as { month: string; total: number; name: string }[])
@@ -126,25 +137,25 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
 
     const donationsPerCampaign = filteredCampaigns.map(campaign => ({
       name: campaign.name,
-      total: campaign.currentAmount,
-    })).sort((a,b) => b.total - a.total).slice(0,10); // Top 10
+      total: campaign.currentAmount, // This is net
+    })).sort((a,b) => b.total - a.total).slice(0,10); 
 
     const donationsByCategory = filteredCampaigns.reduce((acc, campaign) => {
       const category = campaign.category || 'Uncategorized';
       const existing = acc.find(item => item.name === category);
       if (existing) {
-        existing.value += campaign.currentAmount;
+        existing.value += campaign.currentAmount; // campaign.currentAmount is net
       } else {
         acc.push({ name: category, value: campaign.currentAmount });
       }
       return acc;
     }, [] as { name: string; value: number }[]).filter(c => c.value > 0);
 
-    const donationsByPaymentMethod = allDonations.reduce((acc, donation) => {
+    const donationsByPaymentMethod = allSuccessfulDonations.reduce((acc, donation) => {
         const method = donation.paymentMethod || 'Unknown';
         const existing = acc.find(item => item.name === method);
         if (existing) {
-            existing.value += donation.amount;
+            existing.value += donation.amount; // Gross amount by payment method
         } else {
             acc.push({ name: method, value: donation.amount});
         }
@@ -156,11 +167,14 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
 
 
     return {
-      totalRaised,
+      totalNetRaised,
+      totalGrossRaised,
+      totalFees,
       totalCampaigns: filteredCampaigns.length,
       totalDonationsCount,
+      successfulDonationsCount,
       uniqueDonors: allDonors.size,
-      averageDonation: totalDonationsCount > 0 ? totalRaised / totalDonationsCount : 0,
+      averageNetDonation: successfulDonationsCount > 0 ? totalNetRaised / successfulDonationsCount : 0,
       donationsOverTime,
       donationsPerCampaign,
       donationsByCategory,
@@ -170,7 +184,7 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
   }, [filteredCampaigns]);
 
   const chartConfigBase = {
-    total: { label: "Total Raised", color: "hsl(var(--chart-1))" },
+    total: { label: "Total Raised (Net)", color: "hsl(var(--chart-1))" },
   } satisfies ChartConfig;
 
   const categoryChartConfig = useMemo(() => {
@@ -195,34 +209,42 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
       return;
     }
 
+    const campaignRows: string[] = [];
+    filteredCampaigns.forEach(campaign => {
+        campaign.donations.forEach(donation => {
+            const row = [
+                `"${campaign.name.replace(/"/g, '""')}"`,
+                campaign.category || "N/A",
+                isValid(parseISO(donation.date)) ? format(parseISO(donation.date), 'yyyy-MM-dd HH:mm:ss') : "Invalid Date",
+                `"${(donation.donorName || "N/A").replace(/"/g, '""')}"`,
+                donation.amount,
+                donation.fees || 0,
+                donation.netAmount || (donation.amount - (donation.fees || 0)),
+                donation.currency || campaign.currency || "KES",
+                donation.paymentMethod || "N/A",
+                donation.status || "succeeded",
+                donation.transactionId || "N/A",
+                donation.paymentGatewayReference || "N/A",
+                donation.recurringDetails ? donation.recurringDetails.frequency : "N/A",
+                donation.recurringDetails && donation.recurringDetails.nextDonationDate && isValid(parseISO(donation.recurringDetails.nextDonationDate)) ? format(parseISO(donation.recurringDetails.nextDonationDate), 'yyyy-MM-dd') : "N/A",
+            ].join(',');
+            campaignRows.push(row);
+        });
+    });
+    
     const headers = [
-      "Campaign Name", "Category", "Start Date", "End Date", "Currency",
-      "Goal Amount", "Current Amount", "% Funded", "Total Donations", "Organizer"
+      "Campaign Name", "Campaign Category", "Donation Date", "Donor Name",
+      "Gross Amount", "Fees", "Net Amount", "Currency", "Payment Method", "Status", 
+      "Transaction ID", "Gateway Ref", "Recurring Freq", "Next Recurring Date"
     ];
 
-    const rows = filteredCampaigns.map(campaign => {
-      const progress = campaign.goalAmount > 0 ? (campaign.currentAmount / campaign.goalAmount) * 100 : 0;
-      return [
-        `"${campaign.name.replace(/"/g, '""')}"`, // Escape double quotes for CSV
-        campaign.category || "N/A",
-        isValid(parseISO(campaign.startDate)) ? format(parseISO(campaign.startDate), 'yyyy-MM-dd') : "Invalid Date",
-        campaign.endDate && isValid(parseISO(campaign.endDate)) ? format(parseISO(campaign.endDate), 'yyyy-MM-dd') : "Ongoing",
-        campaign.currency || "KES",
-        campaign.goalAmount,
-        campaign.currentAmount,
-        progress.toFixed(1),
-        campaign.donations.length,
-        `"${(campaign.creatorName || "N/A").replace(/"/g, '""')}"`,
-      ].join(',');
-    });
-
-    const csvContent = [headers.join(','), ...rows].join('\n');
+    const csvContent = [headers.join(','), ...campaignRows].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement("a");
     if (link.download !== undefined) {
       const url = URL.createObjectURL(blob);
       link.setAttribute("href", url);
-      link.setAttribute("download", `kipochi_campaign_report_${new Date().toISOString().split('T')[0]}.csv`);
+      link.setAttribute("download", `kipochi_donations_report_${new Date().toISOString().split('T')[0]}.csv`);
       link.style.visibility = 'hidden';
       document.body.appendChild(link);
       link.click();
@@ -234,27 +256,31 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
   }, [analyticsData, filteredCampaigns, toast]);
 
   const handleDownloadPDF = useCallback(() => {
+    // PDF generation remains simulated
     if (!analyticsData || filteredCampaigns.length === 0) {
       toast({ title: "No data for PDF", description: "Please adjust filters or ensure campaigns exist.", variant: "destructive" });
       return;
     }
     console.log("[PDF_REPORT_DATA] Data for PDF generation:", {
       summary: {
-        totalRaised: analyticsData.totalRaised,
+        totalNetRaised: analyticsData.totalNetRaised,
+        totalGrossRaised: analyticsData.totalGrossRaised,
+        totalFees: analyticsData.totalFees,
         totalCampaigns: analyticsData.totalCampaigns,
         totalDonationsCount: analyticsData.totalDonationsCount,
+        successfulDonationsCount: analyticsData.successfulDonationsCount,
         uniqueDonors: analyticsData.uniqueDonors,
-        averageDonation: analyticsData.averageDonation,
+        averageNetDonation: analyticsData.averageNetDonation,
         campaignSuccessRate: analyticsData.campaignSuccessRate,
       },
       campaigns: filteredCampaigns.map(c => ({ 
         name: c.name, 
         category: c.category,
-        raised: c.currentAmount, 
+        netRaised: c.currentAmount, 
         goal: c.goalAmount,
         startDate: c.startDate,
         endDate: c.endDate,
-        donationsCount: c.donations.length,
+        successfulDonationsCount: c.donations.filter(d => d.status === 'succeeded').length,
       })),
       donationsOverTime: analyticsData.donationsOverTime,
       donationsByCategory: analyticsData.donationsByCategory,
@@ -343,7 +369,8 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
       {filteredCampaigns.length === 0 && (
          <Card>
             <CardContent className="py-10 text-center">
-              <p className="text-muted-foreground">No campaigns match the current filters.</p>
+              <AlertTriangle className="mx-auto h-12 w-12 text-muted-foreground mb-2" />
+              <p className="text-muted-foreground">No campaigns or donations match the current filters.</p>
             </CardContent>
          </Card>
       )}
@@ -353,34 +380,39 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
           <Card>
             <CardHeader>
               <CardTitle>Overall Performance (Filtered)</CardTitle>
-              <CardDescription>Key metrics for the selected campaigns.</CardDescription>
+              <CardDescription>Key metrics for the selected campaigns and their donations.</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 text-center">
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-4 text-center">
                 <Card className="p-4">
                   <DollarSign className="h-8 w-8 mx-auto text-primary mb-2" />
-                  <p className="text-2xl font-bold">{formatCurrency(analyticsData.totalRaised)}</p>
-                  <p className="text-sm text-muted-foreground">Total Raised</p>
+                  <p className="text-2xl font-bold">{formatCurrency(analyticsData.totalNetRaised)}</p>
+                  <p className="text-sm text-muted-foreground">Total Net Raised</p>
                 </Card>
                 <Card className="p-4">
                   <ListChecks className="h-8 w-8 mx-auto text-primary mb-2" />
                   <p className="text-2xl font-bold">{analyticsData.totalCampaigns}</p>
                   <p className="text-sm text-muted-foreground">Filtered Campaigns</p>
                 </Card>
-                <Card className="p-4">
+                 <Card className="p-4">
                   <Users className="h-8 w-8 mx-auto text-primary mb-2" />
                   <p className="text-2xl font-bold">{analyticsData.uniqueDonors}</p>
                   <p className="text-sm text-muted-foreground">Unique Donors</p>
                 </Card>
                 <Card className="p-4">
                   <TrendingUp className="h-8 w-8 mx-auto text-primary mb-2" />
-                  <p className="text-2xl font-bold">{formatCurrency(analyticsData.averageDonation)}</p>
-                  <p className="text-sm text-muted-foreground">Avg. Donation</p>
+                  <p className="text-2xl font-bold">{formatCurrency(analyticsData.averageNetDonation)}</p>
+                  <p className="text-sm text-muted-foreground">Avg. Net Donation</p>
                 </Card>
                 <Card className="p-4">
                   <Percent className="h-8 w-8 mx-auto text-primary mb-2" />
                   <p className="text-2xl font-bold">{analyticsData.campaignSuccessRate.toFixed(1)}%</p>
-                  <p className="text-sm text-muted-foreground">Campaign Success</p>
+                  <p className="text-sm text-muted-foreground">Campaign Success Rate</p>
+                </Card>
+                 <Card className="p-4">
+                  <DollarSign className="h-8 w-8 mx-auto text-destructive mb-2" />
+                  <p className="text-2xl font-bold">{formatCurrency(analyticsData.totalFees)}</p>
+                  <p className="text-sm text-muted-foreground">Total Fees (Est.)</p>
                 </Card>
               </div>
             </CardContent>
@@ -389,8 +421,8 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card>
               <CardHeader>
-                <CardTitle>Donations Over Time</CardTitle>
-                <CardDescription>Monthly fundraising trends for filtered campaigns.</CardDescription>
+                <CardTitle>Donations Over Time (Net)</CardTitle>
+                <CardDescription>Monthly net fundraising trends for filtered campaigns.</CardDescription>
               </CardHeader>
               <CardContent>
                 {analyticsData.donationsOverTime.length > 0 ? (
@@ -403,7 +435,7 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
                         <RechartsTooltip 
                             contentStyle={{backgroundColor: 'hsl(var(--background))', border: '1px solid hsl(var(--border))', borderRadius: 'var(--radius)'}}
                             labelStyle={{color: 'hsl(var(--foreground))'}}
-                            formatter={(value) => [formatCurrency(value as number), "Total Raised"]}
+                            formatter={(value) => [formatCurrency(value as number), "Total Net Raised"]}
                         />
                         <Line type="monotone" dataKey="total" stroke="var(--color-total)" strokeWidth={2} dot={false} />
                       </LineChart>
@@ -415,8 +447,8 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
 
             <Card>
               <CardHeader>
-                <CardTitle>Top Campaigns by Amount Raised</CardTitle>
-                <CardDescription>Performance of top filtered fundraising campaigns.</CardDescription>
+                <CardTitle>Top Campaigns by Net Amount Raised</CardTitle>
+                <CardDescription>Performance of top filtered fundraising campaigns (net amounts).</CardDescription>
               </CardHeader>
               <CardContent>
                 {analyticsData.donationsPerCampaign.length > 0 ? (
@@ -426,12 +458,12 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
                             <CartesianGrid strokeDasharray="3 3" horizontal={false} />
                             <XAxis type="number" tickFormatter={(value) => formatCurrency(value as number)} tickLine={false} axisLine={false} tickMargin={8} />
                             <YAxis dataKey="name" type="category" tickLine={false} axisLine={false} tickMargin={8} width={100} 
-                                   tickFormatter={(value) => value.length > 15 ? `${value.substring(0,15)}...` : value} // Truncate long names
+                                   tickFormatter={(value) => value.length > 15 ? `${value.substring(0,15)}...` : value} 
                             />
                             <RechartsTooltip 
                                 contentStyle={{backgroundColor: 'hsl(var(--background))', border: '1px solid hsl(var(--border))', borderRadius: 'var(--radius)'}}
                                 labelStyle={{color: 'hsl(var(--foreground))'}}
-                                formatter={(value) => [formatCurrency(value as number), "Total Raised"]}
+                                formatter={(value) => [formatCurrency(value as number), "Total Net Raised"]}
                             />
                             <Bar dataKey="total" fill="var(--color-total)" radius={[0, 4, 4, 0]} />
                         </BarChart>
@@ -445,8 +477,8 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <Card>
               <CardHeader>
-                <CardTitle>Donations by Category</CardTitle>
-                <CardDescription>Distribution of funds across campaign categories for filtered data.</CardDescription>
+                <CardTitle>Net Donations by Category</CardTitle>
+                <CardDescription>Distribution of net funds across campaign categories for filtered data.</CardDescription>
               </CardHeader>
               <CardContent className="flex items-center justify-center">
                 {analyticsData.donationsByCategory.length > 0 ? (
@@ -475,8 +507,8 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
 
             <Card>
                 <CardHeader>
-                    <CardTitle>Donations by Payment Method</CardTitle>
-                    <CardDescription>Distribution of funds by payment method used for filtered data.</CardDescription>
+                    <CardTitle>Gross Donations by Payment Method</CardTitle>
+                    <CardDescription>Distribution of gross funds by payment method used for filtered data.</CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-center justify-center">
                     {analyticsData.donationsByPaymentMethod.length > 0 ? (
@@ -492,7 +524,7 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
                                     label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
                                 >
                                     {analyticsData.donationsByPaymentMethod.map((entry, index) => (
-                                        <RechartsCell key={`cell-pm-${index}`} fill={chartColors[(index + 2) % chartColors.length]} /> // Offset colors
+                                        <RechartsCell key={`cell-pm-${index}`} fill={chartColors[(index + 2) % chartColors.length]} /> 
                                     ))}
                                 </Pie>
                                 <RechartsLegend content={<ChartLegendContent />} />

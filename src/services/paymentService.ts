@@ -12,10 +12,15 @@ export interface PaymentResult {
   paymentGatewayReference?: string; // Additional reference from the gateway
   error?: string;
   message?: string; // User-friendly message
+  fees?: number; // Transaction fees charged by the gateway
 }
 
 // Define FX Buffer Percentage
 const FX_BUFFER_PERCENTAGE = 0.05; // 5% buffer
+// Define placeholder fee percentages
+const MOCK_FEE_PERCENTAGE_MOBILE = 0.015; // 1.5% for mobile money
+const MOCK_FEE_PERCENTAGE_CARD = 0.029; // 2.9% for card/paypal
+const MOCK_FEE_PERCENTAGE_INTL = 0.035; // 3.5% for international + fixed
 
 /**
  * Simulates processing a payment through a specified payment gateway.
@@ -49,6 +54,7 @@ export async function processPayment(
 
   let paymentGatewayResult: PaymentResult;
   let successMessageSuffix = isRecurring ? ' This is the first payment of a recurring series.' : '';
+  let simulatedFees = 0;
 
 
   // Simulate different outcomes based on payment method for demonstration
@@ -57,13 +63,15 @@ export async function processPayment(
     case 'airtel money':
       const mobileMoneySuccessRate = 0.9; // 90% success rate
       if (Math.random() < mobileMoneySuccessRate) { 
+        simulatedFees = Math.round(amount * MOCK_FEE_PERCENTAGE_MOBILE * 100) / 100; // Calculate fees
         paymentGatewayResult = {
           success: true,
           transactionId: `SIM_MP_${Date.now()}${Math.random().toString(36).substring(2, 8)}`,
           paymentGatewayReference: `REF_MOB_${Date.now()}`,
           message: `Payment of ${currency} ${amount} via ${method} for "${campaignName}" initiated successfully. Waiting for confirmation.${successMessageSuffix}`,
+          fees: simulatedFees,
         };
-        console.log(`[PAYMENT_SERVICE_SUCCESS] Simulated ${method} direct API success. TxID: ${paymentGatewayResult.transactionId}`);
+        console.log(`[PAYMENT_SERVICE_SUCCESS] Simulated ${method} direct API success. TxID: ${paymentGatewayResult.transactionId}, Fees: ${simulatedFees}`);
       } else { 
         console.log(`[PAYMENT_SERVICE_INFO] Simulated ${method} direct API failure. Simulating USSD push fallback to user ${donorName} (phone: ${phoneNumber || 'N/A'}) for amount ${amount} ${currency}.`);
         paymentGatewayResult = {
@@ -78,13 +86,15 @@ export async function processPayment(
     case 'paypal':
        const cardSuccessRate = 0.8; // 80% success rate
        if (Math.random() < cardSuccessRate) { 
+        simulatedFees = Math.round(amount * MOCK_FEE_PERCENTAGE_CARD * 100) / 100; // Calculate fees
         paymentGatewayResult = {
           success: true,
           transactionId: `SIM_CARD_${Date.now()}${Math.random().toString(36).substring(2, 8)}`,
           paymentGatewayReference: `REF_EXT_${Date.now()}`,
           message: `Payment of ${currency} ${amount} via ${method} for "${campaignName}" processed successfully.${successMessageSuffix}`,
+          fees: simulatedFees,
         };
-        console.log(`[PAYMENT_SERVICE_SUCCESS] Simulated ${method} success. TxID: ${paymentGatewayResult.transactionId}`);
+        console.log(`[PAYMENT_SERVICE_SUCCESS] Simulated ${method} success. TxID: ${paymentGatewayResult.transactionId}, Fees: ${simulatedFees}`);
       } else {
         paymentGatewayResult = {
           success: false,
@@ -99,15 +109,17 @@ export async function processPayment(
     case 'sendwave':
        const originalAmount = amount;
        const bufferedAmount = originalAmount * (1 + FX_BUFFER_PERCENTAGE);
-       console.log(`[PAYMENT_SERVICE_INFO] International payment via ${method}. Original amount: ${originalAmount} ${currency}. FX Buffer: ${FX_BUFFER_PERCENTAGE*100}%. Buffered amount for processing: ${bufferedAmount.toFixed(2)} ${currency}.`);
+       simulatedFees = Math.round(originalAmount * MOCK_FEE_PERCENTAGE_INTL * 100) / 100 + 50; // Example: % + fixed fee in KES
+       console.log(`[PAYMENT_SERVICE_INFO] International payment via ${method}. Original amount: ${originalAmount} ${currency}. FX Buffer: ${FX_BUFFER_PERCENTAGE*100}%. Buffered amount for processing: ${bufferedAmount.toFixed(2)} ${currency}. Simulated fees: ${simulatedFees}`);
        
        paymentGatewayResult = {
           success: true, // Acknowledged, not necessarily instantly successful
           transactionId: `SIM_INTL_${Date.now()}${Math.random().toString(36).substring(2, 8)}`,
           paymentGatewayReference: `REF_INTL_${Date.now()}`,
           message: `International payment via ${method} for "${campaignName}" of ${currency} ${originalAmount} acknowledged. This may take some time to reflect due to FX processing.${successMessageSuffix}`,
+          fees: simulatedFees,
         };
-        console.log(`[PAYMENT_SERVICE_SUCCESS] Simulated ${method} acknowledgement. TxID: ${paymentGatewayResult.transactionId}`);
+        console.log(`[PAYMENT_SERVICE_SUCCESS] Simulated ${method} acknowledgement. TxID: ${paymentGatewayResult.transactionId}, Fees: ${simulatedFees}`);
         break;
     default:
       console.error(`[PAYMENT_SERVICE_ERROR] Unsupported payment method: ${method}`);
@@ -123,7 +135,7 @@ export async function processPayment(
     if (amount > 100000 && currency === "KES") { 
       console.warn(`[AML_FLAG_TRIGGERED] Large transaction detected: ${amount} ${currency} from ${donorName} for campaign "${campaignName}". Transaction ID: ${paymentGatewayResult.transactionId}. Further review may be needed in a production system.`);
     }
-    console.log(`[PAYMENT_SERVICE_INFO] Transaction ${paymentGatewayResult.transactionId} processed with status: ${paymentGatewayResult.success ? 'Success/Acknowledged' : 'Failed'}. Message: ${paymentGatewayResult.message}`);
+    console.log(`[PAYMENT_SERVICE_INFO] Transaction ${paymentGatewayResult.transactionId} processed with status: ${paymentGatewayResult.success ? 'Success/Acknowledged' : 'Failed'}. Message: ${paymentGatewayResult.message}, Fees: ${paymentGatewayResult.fees || 0}`);
   } else if (!paymentGatewayResult.success) {
      console.warn(`[PAYMENT_SERVICE_INFO] Payment attempt failed or requires external action. Method: ${method}, Error: ${paymentGatewayResult.error}`);
   }
@@ -131,3 +143,4 @@ export async function processPayment(
 
   return paymentGatewayResult;
 }
+

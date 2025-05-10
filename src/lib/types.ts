@@ -10,7 +10,7 @@ export interface Campaign {
   name: string;
   description: string;
   goalAmount: number;
-  currentAmount: number;
+  currentAmount: number; // This will represent the sum of netAmounts from successful donations
   creatorName: string;
   startDate: string; // ISO date string
   endDate?: string; // ISO date string
@@ -28,7 +28,9 @@ export interface Campaign {
 export interface Donation {
   id: string;
   donorName: string;
-  amount: number;
+  amount: number; // Gross amount donated
+  fees?: number; // Transaction fees
+  netAmount?: number; // Amount after fees (amount - fees)
   transactionId: string; // This will now be the ID from the payment gateway simulation
   paymentMethod: string; // The method used for payment (e.g., "M-Pesa", "Card")
   date: string; // ISO date string
@@ -36,6 +38,7 @@ export interface Donation {
   currency?: string;
   paymentGatewayReference?: string; // Optional additional reference from the payment gateway
   recurringDetails?: RecurringDonationDetails; // Details if this is a recurring donation
+  status?: 'succeeded' | 'pending' | 'failed' | 'refunded' | 'disputed'; // Status of the donation
 }
 
 export interface ImpactStory {
@@ -47,4 +50,5 @@ export interface ImpactStory {
   mediaDataUri?: string; // Data URI for AI processing
   date: string; // ISO date string
 }
+
 

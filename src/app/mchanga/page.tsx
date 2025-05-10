@@ -20,7 +20,11 @@ import {
     Banknote,
     Link as LinkIcon, 
     ShieldCheck, 
-    ShieldAlert, // For compliance/privacy note
+    ShieldAlert, 
+    CheckCircle2, 
+    MinusCircle,
+    RefreshCw,
+    AlertTriangle as AlertTriangleIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -53,7 +57,7 @@ const mockUser: User = {
     id: 'user-mchanga-admin',
     name: 'Mchanga Admin',
     phoneNumber: '+254700000000',
-    role: 'admin', // Change to 'donor' or 'organizer' to test RBAC on tabs
+    role: 'admin', 
 };
 
 const mockUsers: User[] = [ 
@@ -69,6 +73,8 @@ const paymentMethods = [
     { value: 'WorldRemit', label: 'WorldRemit' },
     { value: 'NALA', label: 'NALA' },
     { value: 'Sendwave', label: 'Sendwave' },
+    { value: 'Card', label: 'Credit/Debit Card' },
+    { value: 'PayPal', label: 'PayPal' },
 ];
 
 
@@ -88,6 +94,7 @@ const formatCurrency = (amount: number, currency: string = 'KES') => {
 
 
 const MchangaCampaignCardComponent = ({ campaign, onDonate }: { campaign: ContextCampaign; onDonate: (campaignId: string) => void }) => {
+    // Use campaign.currentAmount which is now net
     const progress = campaign.goalAmount > 0 ? (campaign.currentAmount / campaign.goalAmount) * 100 : 0;
     
     const daysLeft = campaign.endDate 
@@ -106,7 +113,7 @@ const MchangaCampaignCardComponent = ({ campaign, onDonate }: { campaign: Contex
                 </CardHeader>
                 <CardContent>
                     <div className="mb-4">
-                        <div className="font-semibold text-sm">Raised: {formatCurrency(campaign.currentAmount, campaign.currency)} / {formatCurrency(campaign.goalAmount, campaign.currency)}</div>
+                        <div className="font-semibold text-sm">Raised (Net): {formatCurrency(campaign.currentAmount, campaign.currency)} / {formatCurrency(campaign.goalAmount, campaign.currency)}</div>
                         <Progress value={progress} className="h-2.5 [&>div]:bg-secondary" />
                         {daysLeft !== null ? (
                              <p className="text-xs text-muted-foreground mt-1">{daysLeft > 0 ? `${daysLeft} days left` : 'Ended'}</p>
@@ -227,8 +234,25 @@ const MchangaContributionFormComponent = ({ campaign, onContribute, onCancel }: 
 };
 const MchangaContributionForm = React.memo(MchangaContributionFormComponent);
 
+const getDonationStatusIcon = (status?: ContextDonation['status']) => {
+    switch (status) {
+      case 'succeeded':
+        return <CheckCircle2 className="h-4 w-4 text-green-500" />;
+      case 'pending':
+        return <Loader2 className="h-4 w-4 text-yellow-500 animate-spin" />;
+      case 'failed':
+        return <MinusCircle className="h-4 w-4 text-red-500" />;
+      case 'refunded':
+        return <RefreshCw className="h-4 w-4 text-blue-500" />;
+      case 'disputed':
+        return <AlertTriangleIcon className="h-4 w-4 text-orange-500" />;
+      default:
+        return null;
+    }
+  };
 
 const MchangaCampaignDetailsComponent = ({ campaign }: { campaign: ContextCampaign }) => {
+    // Use campaign.currentAmount which is now net
     const progress = campaign.goalAmount > 0 ? (campaign.currentAmount / campaign.goalAmount) * 100 : 0;
     const daysLeft = campaign.endDate 
         ? Math.ceil((new Date(campaign.endDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
@@ -295,7 +319,7 @@ const MchangaCampaignDetailsComponent = ({ campaign }: { campaign: ContextCampai
                 
 
                 <div className="mb-4">
-                    <div className="font-semibold text-sm">Progress: {formatCurrency(campaign.currentAmount, campaign.currency)} / {formatCurrency(campaign.goalAmount, campaign.currency)}</div>
+                    <div className="font-semibold text-sm">Progress (Net): {formatCurrency(campaign.currentAmount, campaign.currency)} / {formatCurrency(campaign.goalAmount, campaign.currency)}</div>
                      <Progress value={progress} className="h-3 [&>div]:bg-secondary" />
                      {daysLeft !== null ? (
                          <p className="text-xs text-muted-foreground mt-1">{daysLeft > 0 ? `${daysLeft} days left` : 'Ended'}</p>
@@ -308,8 +332,13 @@ const MchangaCampaignDetailsComponent = ({ campaign }: { campaign: ContextCampai
                     {campaign.donations && campaign.donations.length > 0 ? (
                         <ul className="list-disc list-inside text-sm text-foreground max-h-40 overflow-y-auto">
                             {campaign.donations.slice(0, 5).map((donation: ContextDonation) => ( 
-                                <li key={donation.id}>
-                                    {formatCurrency(donation.amount, donation.currency)} by {donation.donorName} - {new Date(donation.date).toLocaleDateString()}
+                                <li key={donation.id} className="flex items-center gap-1.5">
+                                    {getDonationStatusIcon(donation.status)}
+                                    <span>
+                                        {formatCurrency(donation.amount, donation.currency)} by {donation.donorName} - {new Date(donation.date).toLocaleDateString()}
+                                        {donation.fees ? ` (Fees: ${formatCurrency(donation.fees, donation.currency)})` : ''}
+                                        {donation.netAmount ? ` (Net: ${formatCurrency(donation.netAmount, donation.currency)})` : ''}
+                                    </span>
                                 </li>
                             ))}
                              {campaign.donations.length > 5 && (
@@ -353,6 +382,7 @@ export default function FundraisingAppPage() {
         whatsAppGroupId?: string;
         whatsAppGroupInviteLink?: string; 
         coverImage?: string;
+        allowsRecurringDonations: boolean;
     }
     const initialNewCampaignState: NewCampaignFormState = {
         name: '',
@@ -365,6 +395,7 @@ export default function FundraisingAppPage() {
         whatsAppGroupId: '',
         whatsAppGroupInviteLink: '', 
         coverImage: '',
+        allowsRecurringDonations: true,
     };
     const [newCampaign, setNewCampaign] = useState<NewCampaignFormState>(initialNewCampaignState);
 
@@ -404,6 +435,7 @@ export default function FundraisingAppPage() {
             whatsAppGroupId: newCampaign.isGroupOnly ? newCampaign.whatsAppGroupId : undefined,
             whatsAppGroupInviteLink: newCampaign.isGroupOnly ? newCampaign.whatsAppGroupInviteLink : undefined, 
             coverImage: newCampaign.coverImage || `https://picsum.photos/seed/${newCampaign.name.replace(/\s+/g, '-')}/600/400`,
+            allowsRecurringDonations: newCampaign.allowsRecurringDonations,
         };
         
         try {
@@ -433,16 +465,22 @@ export default function FundraisingAppPage() {
             return;
         }
 
-        const placeholderReceipt = `https://picsum.photos/seed/receipt${Date.now()}/300/450`;
+        // In a real app, fees and netAmount would come from makeDonationAction
+        // For this simulation, we'll set fees to 0 and netAmount equal to amount
+        const simulatedFees = 0; 
+        const simulatedNetAmount = amount - simulatedFees;
 
         contextAddDonation(campaignId, { 
             donorName: user.name, 
             amount, 
+            fees: simulatedFees,
+            netAmount: simulatedNetAmount,
+            status: 'succeeded',
             currency: targetCampaign.currency || 'KES',
             transactionId: '', 
             paymentMethod: paymentMethod, 
             date: new Date().toISOString(), 
-        }, placeholderReceipt); 
+        }, `https://picsum.photos/seed/receipt${Date.now()}/300/450`); 
         
         setSelectedCampaignId(null); 
     }, [contextCampaigns, contextAddDonation, user.name, toast]);
@@ -565,7 +603,7 @@ export default function FundraisingAppPage() {
                                                 <SelectTrigger><SelectValue placeholder="Category" /></SelectTrigger>
                                                 <SelectContent>
                                                     {campaignCategories.map(cat => (
-                                                        <SelectItem key={cat} value={cat}>{cat}</SelectItem>
+                                                        <SelectItem key={cat} value={cat}>{cat === 'all' ? 'All Categories' : cat}</SelectItem>
                                                     ))}
                                                 </SelectContent>
                                             </Select>
@@ -610,6 +648,17 @@ export default function FundraisingAppPage() {
                                                 </div>
                                             </>
                                         )}
+                                         <div className="flex items-center space-x-2 pt-2">
+                                            <Checkbox 
+                                                id="allowsRecurringDonationsMchanga" 
+                                                checked={newCampaign.allowsRecurringDonations}
+                                                onCheckedChange={(checked) => setNewCampaign({...newCampaign, allowsRecurringDonations: !!checked})}
+                                                disabled={isCreatingCampaign}
+                                            />
+                                            <Label htmlFor="allowsRecurringDonationsMchanga" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                                                Allow Recurring Donations
+                                            </Label>
+                                        </div>
                                          <Alert variant="default" className="mt-4 text-xs">
                                             <ShieldAlert className="h-4 w-4" />
                                             <AlertTitle className="text-xs">Data Privacy Notice</AlertTitle>
@@ -677,7 +726,6 @@ export default function FundraisingAppPage() {
                                         <div className="font-semibold text-foreground">{u.name} (ID: {u.id})</div>
                                         <div className="text-sm text-muted-foreground">Phone: {u.phoneNumber}</div>
                                         <div className="text-sm text-muted-foreground">Role: <span className="capitalize font-medium text-accent">{u.role}</span></div>
-                                        {/* TODO: Add actions like Edit Role, View Activity etc. behind RBAC */}
                                     </div>
                                 ))}
                             </CardContent>
@@ -722,4 +770,5 @@ export default function FundraisingAppPage() {
         </div>
     );
 };
+
 
