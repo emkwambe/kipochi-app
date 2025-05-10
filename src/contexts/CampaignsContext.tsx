@@ -1,7 +1,7 @@
 // src/contexts/CampaignsContext.tsx
 "use client";
 
-import type { Campaign, Donation, ImpactStory } from '@/lib/types';
+import type { Campaign, Donation, ImpactStory, ReconciliationStatus } from '@/lib/types';
 import React, { createContext, useContext, useState, ReactNode, useCallback, useEffect } from 'react';
 
 const pseudoUuidV4 = () => {
@@ -21,11 +21,11 @@ interface CampaignsContextType {
   getCampaignById: (id: string) => Campaign | undefined;
   addDonation: (
     campaignId: string, 
-    // The donationData now includes potential fees, netAmount, and status from the server action
-    donationData: Omit<Donation, 'id'> & { fees?: number; netAmount?: number; status?: Donation['status'] }, 
+    donationData: Omit<Donation, 'id'> & { fees?: number; netAmount?: number; status?: Donation['status']; reconciliationStatus?: ReconciliationStatus }, 
     receiptImage: string 
   ) => Donation | undefined;
   addImpactStory: (campaignId: string, storyData: Omit<ImpactStory, 'id' | 'date'>) => ImpactStory | undefined;
+  updateDonationReconciliationStatus: (campaignId: string, donationId: string, status: ReconciliationStatus, gatewayTimestamp?: string) => void;
   isLoading: boolean;
 }
 
@@ -66,25 +66,23 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
 
   const addDonation = useCallback((
     campaignId: string, 
-    donationData: Omit<Donation, 'id'> & { fees?: number; netAmount?: number; status?: Donation['status'] }, 
+    donationData: Omit<Donation, 'id'> & { fees?: number; netAmount?: number; status?: Donation['status']; reconciliationStatus?: ReconciliationStatus }, 
     receiptImage: string 
   ) => {
     let newDonationEntry : Donation | undefined = undefined;
     setCampaigns(prevCampaigns => prevCampaigns.map(campaign => {
       if (campaign.id === campaignId) {
-        // Ensure netAmount is calculated if not provided (should be from action)
         const netAmount = donationData.netAmount ?? (donationData.amount - (donationData.fees || 0));
         
         newDonationEntry = {
           id: pseudoUuidV4(), 
           ...donationData,
-          netAmount: netAmount, // Ensure netAmount is set
-          status: donationData.status || 'succeeded', // Default to succeeded if not provided
+          netAmount: netAmount, 
+          status: donationData.status || 'succeeded', 
           receiptImage: receiptImage, 
+          reconciliationStatus: donationData.reconciliationStatus || 'unreconciled',
         };
 
-        // Update campaign's currentAmount with the net amount of the donation
-        // Only add to currentAmount if the donation is successful
         const updatedCurrentAmount = (newDonationEntry.status === 'succeeded')
           ? campaign.currentAmount + (newDonationEntry.netAmount || 0)
           : campaign.currentAmount;
@@ -120,8 +118,41 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
     return newStory;
   }, []);
 
+  const updateDonationReconciliationStatus = useCallback((
+    campaignId: string, 
+    donationId: string, 
+    status: ReconciliationStatus,
+    gatewayTimestamp?: string
+  ) => {
+    setCampaigns(prevCampaigns => 
+      prevCampaigns.map(campaign => {
+        if (campaign.id === campaignId) {
+          return {
+            ...campaign,
+            donations: campaign.donations.map(donation => {
+              if (donation.id === donationId) {
+                return { ...donation, reconciliationStatus: status, gatewayTimestamp: gatewayTimestamp || donation.gatewayTimestamp };
+              }
+              return donation;
+            }),
+          };
+        }
+        return campaign;
+      })
+    );
+  }, []);
+
+
   return (
-    <CampaignsContext.Provider value={{ campaigns, addCampaign, getCampaignById, addDonation, addImpactStory, isLoading }}>
+    <CampaignsContext.Provider value={{ 
+        campaigns, 
+        addCampaign, 
+        getCampaignById, 
+        addDonation, 
+        addImpactStory, 
+        updateDonationReconciliationStatus,
+        isLoading 
+    }}>
       {children}
     </CampaignsContext.Provider>
   );
@@ -134,4 +165,3 @@ export const useCampaignsContext = () => {
   }
   return context;
 };
-

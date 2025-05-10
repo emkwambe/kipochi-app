@@ -25,6 +25,8 @@ import {
     MinusCircle,
     RefreshCw,
     AlertTriangle as AlertTriangleIcon,
+    FileText,
+    Shuffle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -37,12 +39,14 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { useCampaignsContext } from '@/contexts/CampaignsContext';
-import type { Campaign as ContextCampaign, Donation as ContextDonation } from '@/lib/types';
+import type { Campaign as ContextCampaign, Donation as ContextDonation, ReconciliationReport, ReconciliationStatus } from '@/lib/types';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import Link from 'next/link';
 import { CampaignAnalyticsDashboard } from '@/components/analytics/CampaignAnalyticsDashboard';
+import { runReconciliationAction } from '@/lib/actions';
+import { format, subMonths, startOfDay, endOfDay } from 'date-fns';
 
 
 interface User {
@@ -66,6 +70,8 @@ const mockUsers: User[] = [
     { id: 'user3', name: 'Bob Johnson', phoneNumber: '+254733444555', role: 'donor' },
     { id: 'user4', name: 'Sarah Williams', phoneNumber: '+254799888777', role: 'donor' },
 ];
+
+const paymentGatewaysForRecon = ["M-Pesa", "Airtel Money", "Card", "PayPal", "WorldRemit", "NALA", "Sendwave"];
 
 const paymentMethods = [
     { value: 'M-Pesa', label: 'M-Pesa' },
@@ -91,6 +97,19 @@ const formatCurrency = (amount: number, currency: string = 'KES') => {
         currency: currency,
     }).format(amount);
 };
+
+const getReconciliationIcon = (status?: ReconciliationStatus) => {
+    switch (status) {
+        case 'reconciled': return <CheckCircle2 className="h-3 w-3 text-green-500" title="Reconciled" />;
+        case 'discrepancy': return <AlertTriangleIcon className="h-3 w-3 text-orange-500" title="Discrepancy Found" />;
+        case 'manual_review_needed': return <FileText className="h-3 w-3 text-blue-500" title="Manual Review Needed" />;
+        case 'pending_gateway': return <Loader2 className="h-3 w-3 text-yellow-500 animate-spin" title="Pending Gateway Confirmation" />;
+        case 'pending_internal': return <Loader2 className="h-3 w-3 text-purple-500 animate-spin" title="Pending Internal Update" />;
+        case 'unreconciled':
+        default:
+             return <MinusCircle className="h-3 w-3 text-gray-400" title="Unreconciled" />;
+    }
+}
 
 
 const MchangaCampaignCardComponent = ({ campaign, onDonate }: { campaign: ContextCampaign; onDonate: (campaignId: string) => void }) => {
@@ -331,18 +350,20 @@ const MchangaCampaignDetailsComponent = ({ campaign }: { campaign: ContextCampai
                     <div className="font-semibold text-muted-foreground">Recent Donations ({campaign.donations.length}):</div>
                     {campaign.donations && campaign.donations.length > 0 ? (
                         <ul className="list-disc list-inside text-sm text-foreground max-h-40 overflow-y-auto">
-                            {campaign.donations.slice(0, 5).map((donation: ContextDonation) => ( 
-                                <li key={donation.id} className="flex items-center gap-1.5">
+                            {campaign.donations.slice(0, 10).map((donation: ContextDonation) => ( 
+                                <li key={donation.id} className="flex items-center gap-1.5 py-0.5">
                                     {getDonationStatusIcon(donation.status)}
-                                    <span>
+                                    {getReconciliationIcon(donation.reconciliationStatus)}
+                                    <span className="ml-1">
                                         {formatCurrency(donation.amount, donation.currency)} by {donation.donorName} - {new Date(donation.date).toLocaleDateString()}
                                         {donation.fees ? ` (Fees: ${formatCurrency(donation.fees, donation.currency)})` : ''}
                                         {donation.netAmount ? ` (Net: ${formatCurrency(donation.netAmount, donation.currency)})` : ''}
+                                        {donation.gatewayTimestamp && ` (GW: ${new Date(donation.gatewayTimestamp).toLocaleDateString()})`}
                                     </span>
                                 </li>
                             ))}
-                             {campaign.donations.length > 5 && (
-                                <li className="text-muted-foreground">...and {campaign.donations.length - 5} more.</li>
+                             {campaign.donations.length > 10 && (
+                                <li className="text-muted-foreground">...and {campaign.donations.length - 10} more.</li>
                             )}
                         </ul>
                     ) : (
@@ -362,6 +383,7 @@ export default function FundraisingAppPage() {
         addCampaign: contextAddCampaign, 
         addDonation: contextAddDonation, 
         getCampaignById,
+        updateDonationReconciliationStatus,
         isLoading: isLoadingCampaigns 
     } = useCampaignsContext();
     const { toast } = useToast();
@@ -370,6 +392,12 @@ export default function FundraisingAppPage() {
     const [user, setUser] = useState<User>(mockUser); 
     const [isCreatingCampaign, setIsCreatingCampaign] = useState<boolean>(false);
     const [showCreateCampaign, setShowCreateCampaign] = useState(false);
+    const [reconciliationLoading, setReconciliationLoading] = useState(false);
+    const [lastReconReport, setLastReconReport] = useState<ReconciliationReport | null>(null);
+    const [reconCampaignId, setReconCampaignId] = useState<string>("");
+    const [reconGateway, setReconGateway] = useState<string>(paymentGatewaysForRecon[0]);
+    const [reconStartDate, setReconStartDate] = useState<string>(format(subMonths(new Date(), 1), 'yyyy-MM-dd'));
+    const [reconEndDate, setReconEndDate] = useState<string>(format(new Date(), 'yyyy-MM-dd'));
     
     interface NewCampaignFormState {
         name: string;
@@ -465,9 +493,7 @@ export default function FundraisingAppPage() {
             return;
         }
 
-        // In a real app, fees and netAmount would come from makeDonationAction
-        // For this simulation, we'll set fees to 0 and netAmount equal to amount
-        const simulatedFees = 0; 
+        const simulatedFees = Math.round(amount * 0.025); // Example 2.5% fee
         const simulatedNetAmount = amount - simulatedFees;
 
         contextAddDonation(campaignId, { 
@@ -475,9 +501,10 @@ export default function FundraisingAppPage() {
             amount, 
             fees: simulatedFees,
             netAmount: simulatedNetAmount,
-            status: 'succeeded',
+            status: 'succeeded', // Default to succeeded
+            reconciliationStatus: 'unreconciled', // New donations are unreconciled
             currency: targetCampaign.currency || 'KES',
-            transactionId: '', 
+            transactionId: `SIM_TX_${Date.now()}`, // Placeholder, real one from payment action
             paymentMethod: paymentMethod, 
             date: new Date().toISOString(), 
         }, `https://picsum.photos/seed/receipt${Date.now()}/300/450`); 
@@ -491,6 +518,37 @@ export default function FundraisingAppPage() {
     }, []);
     
     const selectedCampaignObject = selectedCampaignId ? getCampaignById(selectedCampaignId) : null;
+
+    const handleRunReconciliation = async () => {
+        if (!reconCampaignId || !reconGateway || !reconStartDate || !reconEndDate) {
+            toast({ title: "Missing Info", description: "Please select a campaign, gateway, and date range for reconciliation.", variant: "destructive" });
+            return;
+        }
+        setReconciliationLoading(true);
+        setLastReconReport(null);
+        try {
+            const result = await runReconciliationAction({
+                campaignId: reconCampaignId,
+                gatewayName: reconGateway,
+                startDate: startOfDay(new Date(reconStartDate)).toISOString(),
+                endDate: endOfDay(new Date(reconEndDate)).toISOString(),
+                allCampaignsForSim: contextCampaigns // Pass all campaigns for the simulation service
+            });
+            setLastReconReport(result.report);
+
+            // Update context with new reconciliation statuses
+            result.updatedDonationStatuses.forEach(update => {
+                updateDonationReconciliationStatus(reconCampaignId, update.donationId, update.newStatus, update.gatewayTimestamp);
+            });
+
+            toast({ title: "Reconciliation Complete", description: `Report generated for ${reconGateway}. Matched: ${result.report.matchedTransactions.length}, Discrepancies: ${result.report.discrepancies.length}.`, duration: 7000 });
+        } catch (error: any) {
+            console.error("Reconciliation Error:", error);
+            toast({ title: "Reconciliation Failed", description: error.message || "An error occurred during reconciliation.", variant: "destructive" });
+        } finally {
+            setReconciliationLoading(false);
+        }
+    };
 
 
     if (isLoadingCampaigns) {
@@ -513,7 +571,7 @@ export default function FundraisingAppPage() {
             </header>
 
             <Tabs defaultValue="campaigns" className="w-full">
-                <TabsList className="mb-4 grid w-full grid-cols-2 sm:grid-cols-4">
+                <TabsList className="mb-4 grid w-full grid-cols-2 sm:grid-cols-5">
                     <TabsTrigger value="campaigns" className="flex items-center gap-2">
                         <ListChecks className='h-4 w-4' />
                         Campaigns
@@ -527,6 +585,10 @@ export default function FundraisingAppPage() {
                         <TabsTrigger value="settings" className="flex items-center gap-2">
                             <Settings className='h-4 w-4' />
                             Settings
+                        </TabsTrigger>
+                         <TabsTrigger value="reconciliation" className="flex items-center gap-2">
+                            <Shuffle className='h-4 w-4' />
+                            Reconciliation
                         </TabsTrigger>
                         </>
                     )}
@@ -761,6 +823,79 @@ export default function FundraisingAppPage() {
                             </CardContent>
                         </Card>
                     </TabsContent>
+                    <TabsContent value="reconciliation">
+                        <Card className="shadow-lg">
+                            <CardHeader>
+                                <CardTitle className="text-primary flex items-center gap-2"><Shuffle className="h-5 w-5"/>Payment Gateway Reconciliation</CardTitle>
+                                <CardDescription>Run and view reconciliation reports between Kipochi records and payment gateway statements (Simulated).</CardDescription>
+                            </CardHeader>
+                            <CardContent className="space-y-6">
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+                                    <div>
+                                        <Label htmlFor="recon-campaign">Campaign</Label>
+                                        <Select value={reconCampaignId} onValueChange={setReconCampaignId}>
+                                            <SelectTrigger id="recon-campaign"><SelectValue placeholder="Select Campaign" /></SelectTrigger>
+                                            <SelectContent>
+                                                {contextCampaigns.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="recon-gateway">Payment Gateway</Label>
+                                        <Select value={reconGateway} onValueChange={setReconGateway}>
+                                            <SelectTrigger id="recon-gateway"><SelectValue placeholder="Select Gateway" /></SelectTrigger>
+                                            <SelectContent>
+                                                {paymentGatewaysForRecon.map(g => <SelectItem key={g} value={g}>{g}</SelectItem>)}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="recon-start-date">Start Date</Label>
+                                        <Input type="date" id="recon-start-date" value={reconStartDate} onChange={e => setReconStartDate(e.target.value)} />
+                                    </div>
+                                    <div>
+                                        <Label htmlFor="recon-end-date">End Date</Label>
+                                        <Input type="date" id="recon-end-date" value={reconEndDate} onChange={e => setReconEndDate(e.target.value)} min={reconStartDate} />
+                                    </div>
+                                </div>
+                                <Button onClick={handleRunReconciliation} disabled={reconciliationLoading || !reconCampaignId} className="w-full md:w-auto">
+                                    {reconciliationLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                    Run Reconciliation
+                                </Button>
+
+                                {lastReconReport && (
+                                    <Card className="mt-6 bg-muted/30">
+                                        <CardHeader>
+                                            <CardTitle className="text-lg">Reconciliation Report Summary</CardTitle>
+                                            <CardDescription>
+                                                For: {getCampaignById(reconCampaignId)?.name || 'N/A'} with {lastReconReport.gatewayName} <br />
+                                                Period: {format(new Date(lastReconReport.periodStart), 'MMM dd, yyyy')} - {format(new Date(lastReconReport.periodEnd), 'MMM dd, yyyy')}
+                                            </CardDescription>
+                                        </CardHeader>
+                                        <CardContent className="space-y-2 text-sm">
+                                            <p>Total Gateway Transactions: {lastReconReport.totalGatewayTransactions}</p>
+                                            <p>Total Internal Donations in Period: {lastReconReport.totalInternalDonationsInPeriod}</p>
+                                            <p className="text-green-600">Matched Transactions: {lastReconReport.matchedTransactions.length} (Total: {formatCurrency(lastReconReport.summary.totalMatchedAmount)})</p>
+                                            <p className="text-blue-600">Unmatched Gateway (in gateway, not Kipochi): {lastReconReport.unmatchedGatewayTransactions.length} (Total: {formatCurrency(lastReconReport.summary.totalUnmatchedGatewayAmount)})</p>
+                                            <p className="text-purple-600">Unmatched Internal (in Kipochi, not gateway): {lastReconReport.unmatchedInternalDonations.length} (Total: {formatCurrency(lastReconReport.summary.totalUnmatchedInternalAmount)})</p>
+                                            <p className="text-orange-600">Discrepancies Found: {lastReconReport.discrepancies.length}</p>
+                                            {lastReconReport.discrepancies.length > 0 && (
+                                                <ul className="list-disc pl-5 text-xs">
+                                                    {lastReconReport.discrepancies.slice(0,3).map((d,i) => <li key={i}>TxID {d.internalDonation.transactionId.slice(0,10)}...: {d.reason}</li>)}
+                                                    {lastReconReport.discrepancies.length > 3 && <li>...and {lastReconReport.discrepancies.length - 3} more.</li>}
+                                                </ul>
+                                            )}
+                                            <Alert variant="default" className="text-xs mt-3">
+                                                <FileText className="h-4 w-4"/>
+                                                <AlertTitle className="text-xs">Note on Reconciliation</AlertTitle>
+                                                <AlertDescription>This is a simplified simulation. Actual reconciliation involves complex matching logic and direct API integration with payment gateways. Internal donation statuses have been updated based on this report.</AlertDescription>
+                                            </Alert>
+                                        </CardContent>
+                                    </Card>
+                                )}
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
                     </>
                  )}
                 <TabsContent value="reports">
@@ -770,5 +905,3 @@ export default function FundraisingAppPage() {
         </div>
     );
 };
-
-

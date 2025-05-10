@@ -10,15 +10,30 @@ import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DonationForm } from '@/components/campaign/DonationForm';
-import { AlertTriangle, CalendarDays, DollarSign, Gift, Info, Link as LinkIcon, Loader2, MessageSquare, ShieldCheck, User, Users, Shapes, RefreshCw, MinusCircle, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle as AlertTriangleIconLucide, CalendarDays, DollarSign, Gift, Info, Link as LinkIcon, Loader2, MessageSquare, ShieldCheck, User, Users, Shapes, RefreshCw, MinusCircle, CheckCircle2, FileText } from 'lucide-react';
 import { formatDistanceToNow, format } from 'date-fns';
 import React, { useState, useEffect, useCallback } from 'react';
 import { ImpactStoryForm } from '@/components/campaign/ImpactStoryForm';
-import type { Campaign as CampaignType, ImpactStory, Donation } from '@/lib/types';
+import type { Campaign as CampaignType, ImpactStory, Donation, ReconciliationStatus } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { FormDescription as UiFormDescription } from '@/components/ui/form'; // For consistency if needed elsewhere
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+
+
+const getReconciliationIcon = (status?: ReconciliationStatus) => {
+    switch (status) {
+        case 'reconciled': return <CheckCircle2 className="h-3 w-3 text-green-500" />;
+        case 'discrepancy': return <AlertTriangleIconLucide className="h-3 w-3 text-orange-500" />;
+        case 'manual_review_needed': return <FileText className="h-3 w-3 text-blue-500" />;
+        case 'pending_gateway': return <Loader2 className="h-3 w-3 text-yellow-500 animate-spin" />;
+        case 'pending_internal': return <Loader2 className="h-3 w-3 text-purple-500 animate-spin" />;
+        case 'unreconciled':
+        default:
+             return <MinusCircle className="h-3 w-3 text-gray-400" />;
+    }
+};
 
 export default function CampaignDetailPage() {
   const params = useParams();
@@ -59,7 +74,7 @@ export default function CampaignDetailPage() {
       <AppLayout>
         <PageHeader title="Campaign Not Found" />
         <main className="flex-1 p-4 md:p-6 flex flex-col items-center justify-center">
-          <AlertTriangle className="h-16 w-16 text-destructive mb-4" />
+          <AlertTriangleIconLucide className="h-16 w-16 text-destructive mb-4" />
           <p className="text-xl text-muted-foreground">The campaign you are looking for does not exist.</p>
           <Button onClick={() => router.push('/')} className="mt-6">Go to Homepage</Button>
         </main>
@@ -95,7 +110,7 @@ export default function CampaignDetailPage() {
       case 'refunded':
         return <RefreshCw className="h-3 w-3 text-blue-500" />; // Or a specific refund icon
       case 'disputed':
-        return <AlertTriangle className="h-3 w-3 text-orange-500" />;
+        return <AlertTriangleIconLucide className="h-3 w-3 text-orange-500" />;
       default:
         return null;
     }
@@ -279,11 +294,29 @@ export default function CampaignDetailPage() {
               <CardContent>
                 {campaign.donations.length > 0 ? (
                   <ul className="space-y-3">
+                    <TooltipProvider>
                     {campaign.donations.slice(0, 5).map(donation => ( 
                       <li key={donation.id} className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-3 bg-muted/30 rounded-md">
                         <div>
                           <div className="flex items-center gap-1.5">
-                            {getDonationStatusIcon(donation.status)}
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <span>{getDonationStatusIcon(donation.status)}</span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                    <p>Status: {donation.status || 'N/A'}</p>
+                                </TooltipContent>
+                            </Tooltip>
+                             <Tooltip>
+                                <TooltipTrigger asChild>
+                                     <span>{getReconciliationIcon(donation.reconciliationStatus)}</span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                    <p>Recon: {donation.reconciliationStatus || 'Unreconciled'}
+                                    {donation.gatewayTimestamp && ` (GW: ${format(new Date(donation.gatewayTimestamp), 'PPp')})`}
+                                    </p>
+                                </TooltipContent>
+                            </Tooltip>
                             <p className="font-medium">{donation.donorName}</p>
                           </div>
                           <p className="text-xs text-muted-foreground ml-5">{formatDistanceToNow(new Date(donation.date), { addSuffix: true })}</p>
@@ -305,6 +338,7 @@ export default function CampaignDetailPage() {
                         </span>
                       </li>
                     ))}
+                    </TooltipProvider>
                      {campaign.donations.length > 5 && (
                       <p className="text-center text-sm text-muted-foreground mt-3">And {campaign.donations.length - 5} more donations.</p>
                     )}
@@ -320,5 +354,3 @@ export default function CampaignDetailPage() {
     </AppLayout>
   );
 }
-
-

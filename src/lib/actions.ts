@@ -6,7 +6,8 @@ import { generateAutomatedReceipt } from "@/ai/flows/generate-receipt";
 import { generateImpactStorySummary } from "@/ai/flows/generate-impact-summary";
 import { sendWhatsAppMessage, type SendWhatsAppMessageOutput } from "@/ai/flows/send-whatsapp-message";
 import { processPayment, type PaymentResult } from "@/services/paymentService";
-import type { Campaign, Donation, ImpactStory, RecurringDonationDetails } from "./types";
+import { reconcileTransactions } from "@/services/reconciliationService";
+import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus } from "./types";
 
 // TODO: Implement proper user session management to get the current user's role.
 // For now, this is a placeholder. In a real app, this would come from auth.
@@ -88,6 +89,16 @@ const NotifyWhatsAppGroupActionInputSchema = z.object({
 });
 type NotifyWhatsAppGroupActionInput = z.infer<typeof NotifyWhatsAppGroupActionInputSchema>;
 
+const ReconciliationActionInputSchema = z.object({
+  campaignId: z.string().min(1, "Campaign ID is required."),
+  gatewayName: z.string().min(3, "Payment gateway name is required (e.g., M-Pesa, Card)."),
+  startDate: z.string().refine(val => !isNaN(Date.parse(val)), { message: "Start date must be a valid date string."}),
+  endDate: z.string().refine(val => !isNaN(Date.parse(val)), { message: "End date must be a valid date string."}),
+  // This would typically come from a secure context or DB, not passed by client in prod
+  allCampaignsForSim: z.any().optional(), 
+});
+type ReconciliationActionInput = z.infer<typeof ReconciliationActionInputSchema>;
+
 
 // --- Server Actions ---
 
@@ -155,7 +166,8 @@ interface MakeDonationOutput extends Omit<Donation, 'id' | 'date'> {
   recurringDetails?: RecurringDonationDetails;
   fees?: number;
   netAmount?: number;
-  status: 'succeeded' | 'pending' | 'failed' | 'refunded' | 'disputed';
+  status: Donation['status'];
+  reconciliationStatus?: ReconciliationStatus;
 }
 
 export async function makeDonationAction(
@@ -244,6 +256,7 @@ export async function makeDonationAction(
       currency: input.currency,
       paymentGatewayReference: paymentResult.paymentGatewayReference,
       recurringDetails: input.recurringDetails,
+      reconciliationStatus: 'unreconciled', // New donations start as unreconciled
     };
     console.info("[MAKE_DONATION_ACTION_SUCCESS] Donation processed and receipt prepared:", { 
       transactionId: donationOutput.transactionId, 
@@ -391,5 +404,69 @@ export async function notifyGroupCampaignCreatedAction(
       success: false,
       error: "Server error: Failed to send WhatsApp notification for new campaign due to an internal error.",
     };
+  }
+}
+
+
+export async function runReconciliationAction(
+  rawInput: ReconciliationActionInput
+): Promise<{report: ReconciliationReport, updatedDonationStatuses: Array<{donationId: string, newStatus: ReconciliationStatus, gatewayTimestamp?: string}>}> {
+  console.info(`[RECON_ACTION_START] Initiated for campaign: ${rawInput.campaignId}, gateway: ${rawInput.gatewayName}, period: ${rawInput.startDate} to ${rawInput.endDate}.`);
+  // RBAC Check (Conceptual) - Only admins should run this
+  const userRole = await getCurrentUserRole();
+  if (userRole !== 'admin') {
+    console.warn(`[RECON_ACTION_RBAC_FAIL_WARN] Unauthorized attempt to run reconciliation by user with role: ${userRole}.`);
+    throw new Error("Unauthorized: You do not have permission to run reconciliation.");
+  }
+
+  const validationResult = ReconciliationActionInputSchema.safeParse(rawInput);
+  if (!validationResult.success) {
+    const errorMessage = `Invalid reconciliation input. Errors: ${JSON.stringify(validationResult.error.flatten().fieldErrors)}`;
+    console.error("[RECON_ACTION_ERROR] Validation Failed:", errorMessage, { validationErrors: validationResult.error.format(), rawInput });
+    throw new Error(errorMessage);
+  }
+  const input = validationResult.data;
+  console.info("[RECON_ACTION_INFO] Validated data. Calling reconciliation service.");
+
+  // In a real app, `allCampaignsForSim` would be fetched from the database by the service.
+  // Here, it's passed for simulation if reconciliationService needs it to find the target campaign's donations.
+  // Ideally, reconciliationService would just take campaignId and fetch its donations.
+  if (!input.allCampaignsForSim) {
+      console.error("[RECON_ACTION_ERROR] Missing allCampaignsForSim data needed for this simulation.");
+      throw new Error("Simulation error: Missing campaign data for reconciliation service.");
+  }
+
+  try {
+    const report = await reconcileTransactions(
+      input.campaignId,
+      input.allCampaignsForSim as Campaign[], // Cast as Campaign[] for the service
+      input.gatewayName,
+      { start: new Date(input.startDate), end: new Date(input.endDate) }
+    );
+    
+    // This is where you would persist reconciliation status changes to the database.
+    // For this simulation, we'll just collect the changes to be returned.
+    const updatedDonationStatuses: Array<{donationId: string, newStatus: ReconciliationStatus, gatewayTimestamp?: string}> = [];
+
+    report.matchedTransactions.forEach(d => {
+      if(d.reconciliationStatus) {
+        updatedDonationStatuses.push({ donationId: d.id, newStatus: d.reconciliationStatus, gatewayTimestamp: d.gatewayTimestamp });
+      }
+    });
+    report.discrepancies.forEach(item => {
+      if(item.internalDonation.reconciliationStatus) {
+        updatedDonationStatuses.push({ donationId: item.internalDonation.id, newStatus: item.internalDonation.reconciliationStatus, gatewayTimestamp: item.internalDonation.gatewayTimestamp });
+      }
+    });
+    // Potentially mark unmatched internal donations based on rules (e.g., 'pending_gateway' if within a certain timeframe)
+    // For now, they remain as 'unreconciled' or their original status if not updated by reconcileTransactions.
+
+
+    console.info(`[RECON_ACTION_SUCCESS] Reconciliation process completed for campaign ${input.campaignId}. Report generated. ${updatedDonationStatuses.length} donations had their status updated based on report.`);
+    return {report, updatedDonationStatuses};
+
+  } catch (error: any) {
+    console.error("[RECON_ACTION_ERROR] Failed during reconciliation process:", { errorMessage: error.message, errorStack: error.stack, inputData: input });
+    throw new Error(`Server error: Reconciliation failed. ${error.message}`);
   }
 }

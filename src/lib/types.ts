@@ -5,6 +5,26 @@ export interface RecurringDonationDetails {
   status?: 'active' | 'paused' | 'cancelled' | 'completed';
 }
 
+export type ReconciliationStatus = 'unreconciled' | 'pending_gateway' | 'pending_internal' | 'reconciled' | 'discrepancy' | 'manual_review_needed';
+
+export interface Donation {
+  id: string;
+  donorName: string;
+  amount: number; // Gross amount donated
+  fees?: number; // Transaction fees
+  netAmount?: number; // Amount after fees (amount - fees)
+  transactionId: string; // This will now be the ID from the payment gateway simulation
+  paymentMethod: string; // The method used for payment (e.g., "M-Pesa", "Card")
+  date: string; // ISO date string
+  receiptImage?: string; // Data URI for the receipt
+  currency?: string;
+  paymentGatewayReference?: string; // Optional additional reference from the payment gateway
+  recurringDetails?: RecurringDonationDetails; // Details if this is a recurring donation
+  status?: 'succeeded' | 'pending' | 'failed' | 'refunded' | 'disputed'; // Status of the donation
+  reconciliationStatus?: ReconciliationStatus; // Status of reconciliation with payment gateway
+  gatewayTimestamp?: string; // Timestamp from the gateway, if different
+}
+
 export interface Campaign {
   id: string;
   name: string;
@@ -25,22 +45,6 @@ export interface Campaign {
   allowsRecurringDonations?: boolean; // Flag to indicate if campaign accepts recurring donations
 }
 
-export interface Donation {
-  id: string;
-  donorName: string;
-  amount: number; // Gross amount donated
-  fees?: number; // Transaction fees
-  netAmount?: number; // Amount after fees (amount - fees)
-  transactionId: string; // This will now be the ID from the payment gateway simulation
-  paymentMethod: string; // The method used for payment (e.g., "M-Pesa", "Card")
-  date: string; // ISO date string
-  receiptImage?: string; // Data URI for the receipt
-  currency?: string;
-  paymentGatewayReference?: string; // Optional additional reference from the payment gateway
-  recurringDetails?: RecurringDonationDetails; // Details if this is a recurring donation
-  status?: 'succeeded' | 'pending' | 'failed' | 'refunded' | 'disputed'; // Status of the donation
-}
-
 export interface ImpactStory {
   id:string;
   campaignId: string;
@@ -51,4 +55,41 @@ export interface ImpactStory {
   date: string; // ISO date string
 }
 
+// Types for Reconciliation
+export interface GatewayTransaction {
+  gatewayTransactionId: string; // Unique ID from the payment gateway
+  kipochiTransactionId?: string; // Kipochi's internal transaction ID, if linked by gateway
+  amount: number;
+  currency: string;
+  timestamp: string; // ISO date string from the gateway
+  status: 'completed' | 'failed' | 'refunded' | 'pending_settlement';
+  paymentMethod: string;
+  donorIdentifier?: string; // e.g., phone number, email, if provided by gateway
+  fees?: number;
+  netAmount?: number;
+  description?: string; // Gateway's description for the transaction
+}
 
+export interface ReconciliationReport {
+  reportDate: string;
+  gatewayName: string;
+  periodStart: string;
+  periodEnd: string;
+  totalGatewayTransactions: number;
+  totalInternalDonationsInPeriod: number;
+  matchedTransactions: Donation[];
+  unmatchedGatewayTransactions: GatewayTransaction[]; // Transactions in gateway, not in Kipochi
+  unmatchedInternalDonations: Donation[]; // Donations in Kipochi, not in gateway report for this period
+  discrepancies: Array<{
+    internalDonation: Donation;
+    gatewayTransaction: GatewayTransaction;
+    reason: string; // e.g., "Amount mismatch", "Status mismatch"
+  }>;
+  summary: {
+    totalMatchedAmount: number;
+    totalUnmatchedGatewayAmount: number;
+    totalUnmatchedInternalAmount: number;
+    totalDiscrepancyAmountInternal: number;
+    totalDiscrepancyAmountGateway: number;
+  };
+}
