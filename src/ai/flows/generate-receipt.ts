@@ -36,7 +36,7 @@ export type GenerateAutomatedReceiptOutput = z.infer<
 export async function generateAutomatedReceipt(
   input: GenerateAutomatedReceiptInput
 ): Promise<GenerateAutomatedReceiptOutput> {
-  console.info('[GENERATE_RECEIPT_FLOW_INFO] Called generateAutomatedReceipt for transaction:', input.transactionId);
+  console.info(`[GENERATE_RECEIPT_FLOW_WRAPPER_INFO] Called generateAutomatedReceipt for transaction: ${input.transactionId}, Donor: ${input.donorName}.`);
   return generateAutomatedReceiptFlow(input);
 }
 
@@ -88,22 +88,25 @@ const generateAutomatedReceiptFlow = ai.defineFlow(
     outputSchema: GenerateAutomatedReceiptOutputSchema,
   },
   async input => {
-    console.info('[GENERATE_RECEIPT_FLOW_INFO] Starting flow for transaction:', input.transactionId);
+    console.info(`[GENERATE_RECEIPT_FLOW_START_INFO] Starting flow for transaction: ${input.transactionId}, Donor: ${input.donorName}. Input details: ${JSON.stringify(input)}`);
     try {
+      const promptText = prompt(input).prompt; // Get the compiled prompt text
+      console.info(`[GENERATE_RECEIPT_FLOW_AI_CALL_INFO] Calling ai.generate with model googleai/gemini-2.0-flash-exp. Prompt (first 100 chars): ${promptText.substring(0,100)}...`);
+      
       const {media} = await ai.generate({
         model: 'googleai/gemini-2.0-flash-exp',
-        prompt: prompt(input).prompt, 
+        prompt: promptText, 
         config: {
-          responseModalities: ['TEXT', 'IMAGE'],
+          responseModalities: ['TEXT', 'IMAGE'], // TEXT modality is also required for gemini-2.0-flash-exp image generation
         },
       });
       
       if (media && media.url) {
-        console.info('[GENERATE_RECEIPT_FLOW_SUCCESS] Successfully generated receipt image for transaction:', input.transactionId);
+        console.info(`[GENERATE_RECEIPT_FLOW_SUCCESS] Successfully generated receipt image for transaction: ${input.transactionId}. Media URL (first 50 chars): ${media.url.substring(0,50)}...`);
         return {receiptImage: media.url};
       }
       
-      console.error("[GENERATE_RECEIPT_FLOW_ERROR] Failed to generate receipt image, media object or URL is undefined for transaction:", input.transactionId, "Input:", input);
+      console.error("[GENERATE_RECEIPT_FLOW_ERROR] Failed to generate receipt image, media object or URL is undefined for transaction:", input.transactionId, {inputData: input, mediaReceived: media});
       // Fallback to placeholder if image generation fails or returns no URL
       return {receiptImage: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='};
     } catch (error: any) {
@@ -113,3 +116,4 @@ const generateAutomatedReceiptFlow = ai.defineFlow(
     }
   }
 );
+

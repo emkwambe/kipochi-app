@@ -1,3 +1,4 @@
+
 'use server';
 /**
  * @fileOverview A Genkit flow for simulating sending WhatsApp messages.
@@ -27,34 +28,35 @@ const SendWhatsAppMessageOutputSchema = z.object({
 export type SendWhatsAppMessageOutput = z.infer<typeof SendWhatsAppMessageOutputSchema>;
 
 export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Promise<SendWhatsAppMessageOutput> {
-  console.info('[SEND_WHATSAPP_MESSAGE_FLOW_INFO] Called sendWhatsAppMessage for recipient:', input.phoneNumber, 'Media provided:', !!input.mediaDataUri);
+  console.info(`[SEND_WHATSAPP_MESSAGE_WRAPPER_INFO] Called sendWhatsAppMessage for recipient: ${input.phoneNumber}, Media provided: ${!!input.mediaDataUri}. Message (first 50 chars): "${input.message.substring(0,50)}..."`);
   return sendWhatsAppMessageFlow(input);
 }
 
 // This is a placeholder for an actual WhatsApp sending service.
 async function simulateSendWhatsAppMessageToGroup(groupId: string, message: string, mediaDataUri?: string): Promise<{success: boolean, messageId?: string, error?: string}> {
-  console.log(`[SIMULATE_WHATSAPP_INFO] Simulating sending WhatsApp message to Group ID ${groupId}: "${message.substring(0, 50)}..."`);
+  console.info(`[SIMULATE_WHATSAPP_SEND_INFO] Simulating sending WhatsApp message to Group ID ${groupId}: "${message.substring(0, 50)}..."`);
   if (mediaDataUri) {
-    console.log(`[SIMULATE_WHATSAPP_INFO] Media was included (type: ${mediaDataUri.substring(5, mediaDataUri.indexOf(';'))}).`);
+    console.info(`[SIMULATE_WHATSAPP_SEND_INFO] Media was included (type: ${mediaDataUri.substring(5, mediaDataUri.indexOf(';'))}, size: ${mediaDataUri.length} chars).`);
   }
   
+  // Simulate network delay
   await new Promise(resolve => setTimeout(resolve, 500 + Math.random() * 500));
   
   if (!groupId || groupId.length < 5) {
-    console.warn(`[SIMULATE_WHATSAPP_WARN] Invalid Group ID format for ID: ${groupId}`);
+    console.warn(`[SIMULATE_WHATSAPP_SEND_VALIDATION_WARN] Invalid Group ID format for ID: ${groupId}`);
     return { success: false, error: "Invalid Group ID format." };
   }
   if (message.length === 0 && !mediaDataUri) {
-    console.warn(`[SIMULATE_WHATSAPP_WARN] Message or media cannot be empty for Group ID: ${groupId}`);
+    console.warn(`[SIMULATE_WHATSAPP_SEND_VALIDATION_WARN] Message or media cannot be empty for Group ID: ${groupId}`);
     return { success: false, error: "Message or media cannot be empty." };
   }
   if (message.toLowerCase().includes("error_trigger_whatsapp")) { 
-    console.warn(`[SIMULATE_WHATSAPP_WARN] Simulated WhatsApp API error trigger for Group ID: ${groupId}`);
+    console.warn(`[SIMULATE_WHATSAPP_SEND_ERROR_TRIGGER_WARN] Simulated WhatsApp API error trigger for Group ID: ${groupId}`);
     return { success: false, error: "Simulated WhatsApp API error during send."};
   }
 
   const messageId = `sim-group-${Date.now()}-${Math.random().toString(36).substring(7)}`;
-  console.log(`[SIMULATE_WHATSAPP_SUCCESS] Successfully simulated sending message. ID: ${messageId} to Group ID: ${groupId}`);
+  console.info(`[SIMULATE_WHATSAPP_SEND_SUCCESS] Successfully simulated sending message. ID: ${messageId} to Group ID: ${groupId}`);
   return { success: true, messageId };
 }
 
@@ -66,7 +68,7 @@ const sendWhatsAppMessageFlow = ai.defineFlow(
     outputSchema: SendWhatsAppMessageOutputSchema,
   },
   async (input) => {
-    console.info('[SEND_WHATSAPP_MESSAGE_FLOW_INFO] Starting flow for recipient:', input.phoneNumber, 'Media provided:', !!input.mediaDataUri);
+    console.info(`[SEND_WHATSAPP_MESSAGE_FLOW_START_INFO] Starting flow for recipient: ${input.phoneNumber}, Media provided: ${!!input.mediaDataUri}. Message (first 50 chars): "${input.message.substring(0,50)}..."`);
     try {
       const result = await simulateSendWhatsAppMessageToGroup(input.phoneNumber, input.message, input.mediaDataUri);
 
@@ -92,3 +94,4 @@ const sendWhatsAppMessageFlow = ai.defineFlow(
     }
   }
 );
+

@@ -1,3 +1,4 @@
+
 'use server';
 
 /**
@@ -30,7 +31,7 @@ export type GenerateImpactStorySummaryOutput = z.infer<typeof GenerateImpactStor
 export async function generateImpactStorySummary(
   input: GenerateImpactStorySummaryInput
 ): Promise<GenerateImpactStorySummaryOutput> {
-  console.info('[GENERATE_IMPACT_STORY_FLOW_INFO] Called generateImpactStorySummary with input related to mediaDataUri:', input.mediaDataUri ? 'provided' : 'not provided');
+  console.info(`[GENERATE_IMPACT_STORY_WRAPPER_INFO] Called generateImpactStorySummary. Media provided: ${input.mediaDataUri ? 'Yes' : 'No'}`);
   return generateImpactStorySummaryFlow(input);
 }
 
@@ -52,19 +53,21 @@ const generateImpactStorySummaryFlow = ai.defineFlow(
     outputSchema: GenerateImpactStorySummaryOutputSchema,
   },
   async input => {
-    console.info('[GENERATE_IMPACT_STORY_FLOW_INFO] Starting flow for mediaDataUri:', input.mediaDataUri ? 'provided' : 'not provided');
+    console.info(`[GENERATE_IMPACT_STORY_FLOW_START_INFO] Starting flow. Media provided: ${input.mediaDataUri ? 'Yes' : 'No'}. Media URI (first 50 chars): ${input.mediaDataUri ? input.mediaDataUri.substring(0,50) + '...' : 'N/A'}`);
     try {
+      console.info(`[GENERATE_IMPACT_STORY_FLOW_AI_CALL_INFO] Calling prompt with input. Media provided: ${input.mediaDataUri ? 'Yes' : 'No'}`);
       const {output} = await prompt(input);
       if (!output) {
-        console.error('[GENERATE_IMPACT_STORY_FLOW_ERROR] AI prompt did not return output for input (mediaDataUri):', input.mediaDataUri ? 'provided' : 'not provided');
+        console.error('[GENERATE_IMPACT_STORY_FLOW_ERROR] AI prompt did not return output.', {inputMediaProvided: input.mediaDataUri ? 'Yes' : 'No'});
         throw new Error('Failed to generate impact story summary: No output from AI.');
       }
-      console.info('[GENERATE_IMPACT_STORY_FLOW_SUCCESS] Successfully generated summary for media related to (mediaDataUri):', input.mediaDataUri ? 'provided' : 'not provided');
+      console.info(`[GENERATE_IMPACT_STORY_FLOW_SUCCESS] Successfully generated summary. Summary (first 50 chars): ${output.summary ? output.summary.substring(0,50) + '...' : 'N/A'}`);
       return output;
     } catch (error: any) {
-      console.error('[GENERATE_IMPACT_STORY_FLOW_ERROR] Error in generateImpactStorySummaryFlow:', {errorMessage: error.message, errorStack: error.stack, inputMediaDataUri: input.mediaDataUri ? 'provided' : 'not provided'});
+      console.error('[GENERATE_IMPACT_STORY_FLOW_ERROR] Error in generateImpactStorySummaryFlow:', {errorMessage: error.message, errorStack: error.stack, inputMediaProvided: input.mediaDataUri ? 'Yes' : 'No'});
       // Re-throw to allow calling action/function to handle or display to user
       throw new Error(`AI generation failed for impact story summary: ${error.message}`);
     }
   }
 );
+
