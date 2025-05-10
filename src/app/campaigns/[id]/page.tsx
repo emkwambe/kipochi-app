@@ -15,11 +15,19 @@ import { formatDistanceToNow } from 'date-fns';
 import React, { useState, useEffect } from 'react';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { generateStorySummaryAction } from '@/lib/actions';
+import { generateStorySummaryAction, notifyWhatsAppGroupAboutStoryAction } from '@/lib/actions';
 import type { Campaign as CampaignType, ImpactStory } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 
-const ImpactStoryForm = ({ campaignId, onStoryAdded }: { campaignId: string; onStoryAdded: (newStory: ImpactStory) => void }) => {
+interface ImpactStoryFormProps {
+  campaignId: string;
+  campaignName: string;
+  isGroupCampaign?: boolean;
+  whatsAppGroupId?: string;
+  onStoryAdded: (newStory: ImpactStory) => void;
+}
+
+const ImpactStoryForm = ({ campaignId, campaignName, isGroupCampaign, whatsAppGroupId, onStoryAdded }: ImpactStoryFormProps) => {
   const [title, setTitle] = useState('');
   const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -64,6 +72,25 @@ const ImpactStoryForm = ({ campaignId, onStoryAdded }: { campaignId: string; onS
 
         if (addedStory) {
              toast({ title: "Impact Story Added", description: `"${addedStory.title}" has been posted.`, variant: "default" });
+             
+             if (isGroupCampaign && whatsAppGroupId) {
+                notifyWhatsAppGroupAboutStoryAction({
+                    groupId: whatsAppGroupId,
+                    campaignName: campaignName,
+                    storyTitle: addedStory.title,
+                    storySummary: addedStory.summary,
+                }).then(response => {
+                    if (response.success) {
+                        toast({ title: "WhatsApp Notification", description: "Group notified about the new story.", variant: "default" });
+                    } else {
+                        toast({ title: "WhatsApp Notification Failed", description: response.error || "Could not notify group.", variant: "destructive" });
+                    }
+                }).catch(err => {
+                    console.error("Error calling notify action:", err);
+                    toast({ title: "WhatsApp Notification Error", description: "An unexpected error occurred.", variant: "destructive"})
+                });
+             }
+             
              onStoryAdded(addedStory); 
              setTitle('');
              setMediaFile(null);
@@ -76,7 +103,7 @@ const ImpactStoryForm = ({ campaignId, onStoryAdded }: { campaignId: string; onS
       reader.onerror = (error) => {
         console.error("Error reading file:", error);
         toast({ title: "File Read Error", description: "Could not process the media file.", variant: "destructive" });
-        setIsSubmitting(false); // Ensure submission state is reset on error
+        setIsSubmitting(false); 
       };
 
     } catch (error) {
@@ -140,7 +167,6 @@ export default function CampaignDetailPage() {
     // useEffect will handle updating the campaign from context
   };
   
-  // Initial loading state before context provides campaigns or if campaign ID is invalid early
   if (allCampaigns.length === 0 && !campaign) {
      return (
       <AppLayout>
@@ -153,7 +179,6 @@ export default function CampaignDetailPage() {
     );
   }
 
-  // Campaign not found after context has loaded
   if (!campaign && allCampaigns.length > 0) { 
     return (
       <AppLayout>
@@ -167,7 +192,6 @@ export default function CampaignDetailPage() {
     );
   }
   
-  // Fallback if campaign is still undefined (should be rare after above checks)
   if(!campaign) {
     return (
        <AppLayout>
@@ -297,11 +321,11 @@ export default function CampaignDetailPage() {
                             <Image src={story.mediaDataUri} alt={story.title} width={300} height={200} className="mt-2 rounded-md object-cover" data-ai-hint="impact story" /> :
                            story.mediaDataUri.startsWith('data:video') ?
                             <video src={story.mediaDataUri} controls width="300" className="mt-2 rounded-md" data-ai-hint="impact story video"></video> :
-                            story.mediaDataUri.startsWith('https://picsum.photos') ? // Handle placeholder URLs from context
+                            story.mediaDataUri.startsWith('https://picsum.photos') ? 
                             <Image src={story.mediaDataUri} alt={story.title} width={300} height={200} className="mt-2 rounded-md object-cover" data-ai-hint="impact story placeholder" /> :
                             <p className="text-xs text-muted-foreground mt-2">Media preview unavailable for this type.</p>
                         )}
-                         {story.mediaUrl && !story.mediaDataUri && ( // For initial mock data with mediaUrl
+                         {story.mediaUrl && !story.mediaDataUri && ( 
                             <Image src={story.mediaUrl} alt={story.title} width={300} height={200} className="mt-2 rounded-md object-cover" data-ai-hint="impact story" />
                          )}
                         <p className="text-xs text-muted-foreground mt-2">Posted: {formatDistanceToNow(new Date(story.date), { addSuffix: true })}</p>
@@ -313,7 +337,13 @@ export default function CampaignDetailPage() {
                 )}
               </CardContent>
             </Card>
-            <ImpactStoryForm campaignId={campaign.id} onStoryAdded={handleStoryAdded} />
+            <ImpactStoryForm 
+              campaignId={campaign.id} 
+              campaignName={campaign.name}
+              isGroupCampaign={campaign.isGroupOnly}
+              whatsAppGroupId={campaign.whatsAppGroupId}
+              onStoryAdded={handleStoryAdded} 
+            />
           </div>
 
           <div className="lg:col-span-1 space-y-6">
@@ -351,3 +381,4 @@ export default function CampaignDetailPage() {
     </AppLayout>
   );
 }
+
