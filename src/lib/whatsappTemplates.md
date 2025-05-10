@@ -9,7 +9,7 @@ WhatsApp Business API has rules about when businesses can initiate conversations
 - If a user messages your business first, you have a 24-hour "customer service window" to reply with any type of message.
 - Outside this window, or to initiate a conversation, you *must* use a pre-approved Message Template.
 
-Templates are used for transactional messages (e.g., receipts, updates) and non-promotional notifications.
+Templates are used for transactional messages (e.g., receipts, updates) and non-promotional notifications. Interactive messages (buttons, lists) sent by the business *must* also be based on approved templates.
 
 **General Guidelines for Templates:**
 
@@ -19,7 +19,7 @@ Templates are used for transactional messages (e.g., receipts, updates) and non-
 4.  **Formatting:** Limited formatting is allowed (bold \*, italics \_, strikethrough \~).
 5.  **Buttons (Optional but Recommended):**
     *   **Call to Action:** URL buttons (e.g., "View Campaign," "Visit Website") or Call buttons.
-    *   **Quick Reply:** Pre-defined text responses users can tap (e.g., "Confirm," "Learn More").
+    *   **Quick Reply:** Pre-defined text responses users can tap (e.g., "Confirm," "Learn More"). These are simpler buttons and don't require as much pre-configuration in the template itself, the payload is sent at runtime. *For interactive reply buttons, the button text (title) and payload (id) are defined when sending the message, not fixed in the template itself.* The template defines the *structure* and allows for a certain number of buttons.
 6.  **Language:** Submit templates in each language you intend to use.
 7.  **Category:** Choose the appropriate category when submitting (e.g., Transactional, Utility, Marketing - though be careful with Marketing).
 
@@ -49,9 +49,9 @@ Templates are used for transactional messages (e.g., receipts, updates) and non-
     *   `{{3}}`: Currency (e.g., KES)
     *   `{{4}}`: Campaign Name
     *   `{{5}}`: Transaction ID
-*   **Buttons (Optional):**
-    *   Quick Reply: "View My Donations" (if you have a web portal)
-    *   Quick Reply: "Contact Support"
+*   **Buttons (Optional - Quick Reply Type):**
+    *   Button 1: "View My Donations" (Payload defined at send time)
+    *   Button 2: "Contact Support" (Payload defined at send time)
 
 ---
 
@@ -80,9 +80,9 @@ Templates are used for transactional messages (e.g., receipts, updates) and non-
     *   `{{4}}`: Currency
     *   `{{5}}`: Short Campaign Description/Purpose
     *   `{{6}}`: Campaign Keyword/ID for donation
-*   **Buttons (Optional):**
-    *   URL Button: "View Campaign Details" (linking to the campaign page on your web app)
-    *   Quick Reply: "How to Donate?"
+*   **Buttons (Optional - URL and Quick Reply):**
+    *   Button 1 (URL): "View Campaign Details" (URL parameter: `{{7}}`)
+    *   Button 2 (Quick Reply): "How to Donate?" (Payload defined at send time)
 
 ---
 
@@ -106,9 +106,33 @@ Templates are used for transactional messages (e.g., receipts, updates) and non-
     *   `{{2}}`: Campaign Creator Name / Organization
     *   `{{3}}`: Impact Story Title
     *   `{{4}}`: Impact Story Summary (short)
-*   **Buttons (Optional):**
-    *   URL Button: "Read Full Story" (if available on web)
-    *   Quick Reply: "Donate Again"
+*   **Buttons (Optional - URL and Quick Reply):**
+    *   Button 1 (URL): "Read Full Story" (URL parameter: `{{5}}`)
+    *   Button 2 (Quick Reply): "Donate Again" (Payload defined at send time)
+
+---
+
+**4. Interactive Donation Confirmation (Button Message)**
+
+*   **Template Name:** `kipochi_interactive_donation_confirm`
+*   **Category:** Transactional / Utility
+*   **Header (Optional - Text):** `Confirm Your Donation`
+*   **Body:**
+    ```
+    You're about to donate *{{1}} {{2}}* to the campaign: *"{{3}}"*.\n\nPlease confirm your donation via {{4}}.
+    ```
+    *   `{{1}}`: Amount
+    *   `{{2}}`: Currency
+    *   `{{3}}`: Campaign Name
+    *   `{{4}}`: Default Payment Method (e.g., M-Pesa)
+*   **Footer (Optional - Text):** `Tap a button to proceed.`
+*   **Buttons (Define as Reply Buttons - Max 3):**
+    *   *(The actual text and IDs of these buttons will be set dynamically when sending the message, but the template must allow for buttons.)*
+    *   Example dynamic buttons you would send:
+        1.  Title: "Confirm (M-Pesa)", ID: `CONFIRM_DONATION|campaignId|amount|currency|M-Pesa`
+        2.  Title: "Other Payment Method", ID: `CHOOSE_PAYMENT|campaignId|amount|currency`
+        3.  Title: "Cancel", ID: `CANCEL_DONATION|campaignId`
+*   **Note:** When submitting this template type, you generally specify that it's an "Interactive" message with "Reply Buttons". You might need to provide example button titles in the submission but state that they are dynamic.
 
 ---
 
@@ -118,12 +142,14 @@ Templates are used for transactional messages (e.g., receipts, updates) and non-
 2.  Navigate to "Message Templates."
 3.  Click "Create Message Template."
 4.  Fill in the details: Category, Name, Language(s), Body content (with placeholders), Buttons (if any), and provide sample content for each placeholder.
+    *   For interactive button templates, select the "Interactive" message type and "Buttons" option. You'll define the number of buttons (up to 3 reply buttons). The button content (title, ID) is set at the time of sending.
 5.  Submit for review. Approval can take a few minutes to a few days.
 
 **Important Notes for Implementation:**
 
 *   Once a template is approved, you'll use its *namespace* and *element name* (template name) when sending messages via the API.
 *   The order and number of placeholders in your API call must exactly match the approved template.
+*   For interactive messages, the API call will include the dynamic button details (IDs, titles) within the allowed structure of the template.
 *   Keep track of your approved templates and their structures.
 
 This guidance should help in preparing the necessary message templates for the Kipochi application's WhatsApp integration.

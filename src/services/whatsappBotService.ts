@@ -1,7 +1,8 @@
+
 // src/services/whatsappBotService.ts
 'use server';
 
-import { sendWhatsAppMessage } from '@/ai/flows/send-whatsapp-message';
+import { sendWhatsAppMessage, type WhatsAppInteractiveMessage } from '@/ai/flows/send-whatsapp-message';
 import { makeDonationAction } from '@/lib/actions';
 import type { Campaign } from '@/lib/types'; 
 
@@ -26,6 +27,8 @@ const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | u
       category: 'Education',
       coverImage: `https://picsum.photos/seed/kibera-school/600/400`,
       donations: [], impactStories: [], allowsRecurringDonations: true,
+      sendDonationUpdatesToGroup: true, // Example setting
+      whatsAppGroupId: 'XYZ123GROUPID456', // Ensure it has a group ID for testing
     },
      {
       id: 'maji-moto-clinic-2', 
@@ -38,7 +41,7 @@ const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | u
       currency: 'KES',
       category: 'Health',
       coverImage: `https://picsum.photos/seed/maji-moto-clinic/600/400`,
-      donations: [], impactStories: [], isGroupOnly: true, whatsAppGroupId: 'XYZ123GROUPID456', allowsRecurringDonations: false,
+      donations: [], impactStories: [], isGroupOnly: true, whatsAppGroupId: 'ABC789GROUPID012', allowsRecurringDonations: false, sendDonationUpdatesToGroup: false,
     },
   ];
 
@@ -67,7 +70,7 @@ const logWhatsAppBotAudit = (
     actorId: senderId,
     action: `WHATSAPP_BOT_${action}`,
     status,
-    entityType: 'whatsapp_command',
+    entityType: 'whatsapp_command_or_interaction',
     details,
   };
   console.info(`[AUDIT_TRAIL_WHATSAPP_BOT] ${JSON.stringify(logEntry)}`);
@@ -89,6 +92,7 @@ async function handleHelpCommand(senderId: string, contactName?: string) {
   logWhatsAppBotAudit(senderId, 'COMMAND_HELP_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
 }
 
+const DEFAULT_PAYMENT_METHOD = 'M-Pesa (Simulated)';
 
 async function handleGiveCommand(senderId: string, commandArgs: string, contactName?: string) {
   logWhatsAppBotAudit(senderId, 'COMMAND_GIVE', 'PROCESSING', { commandArgs, contactName });
@@ -124,16 +128,49 @@ async function handleGiveCommand(senderId: string, commandArgs: string, contactN
   }
   logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_CAMPAIGN_LOOKUP', 'SUCCESS', { campaignId: targetCampaign.id, campaignName: targetCampaign.name });
   
-  await sendWhatsAppMessage({ phoneNumber: senderId, message: `Great! Processing your donation of ${amount} ${targetCampaign.currency || 'KES'} to the "${targetCampaign.name}" campaign... ⏳` });
+  // Send interactive confirmation message
+  const currency = targetCampaign.currency || 'KES';
+  const interactiveMessage: WhatsAppInteractiveMessage = {
+    type: 'button',
+    body: {
+      text: `You're about to donate *${amount} ${currency}* to the campaign: *"${targetCampaign.name}"*.\n\nPlease confirm your donation via ${DEFAULT_PAYMENT_METHOD}.`
+    },
+    footer: {
+      text: "Tap a button to proceed."
+    },
+    action: {
+      buttons: [
+        { type: 'reply', reply: { id: `CONFIRM_DONATION|${targetCampaign.id}|${amount}|${currency}|${DEFAULT_PAYMENT_METHOD}`, title: `Confirm (${DEFAULT_PAYMENT_METHOD})` } },
+        // { type: 'reply', reply: { id: `CHOOSE_PAYMENT|${targetCampaign.id}|${amount}|${currency}`, title: 'Other Payment Method' } }, // For future enhancement
+        { type: 'reply', reply: { id: `CANCEL_DONATION|${targetCampaign.id}`, title: 'Cancel' } }
+      ]
+    }
+  };
+
+  const result = await sendWhatsAppMessage({ phoneNumber: senderId, interactivePayload: interactiveMessage });
+  logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_CONFIRMATION_SENT', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error, interactiveMessage });
+}
+
+async function processDonation(senderId: string, campaignId: string, amount: number, currency: string, paymentMethod: string, contactName?: string) {
+  logWhatsAppBotAudit(senderId, 'PROCESS_DONATION', 'PROCESSING', { campaignId, amount, currency, paymentMethod });
+  const targetCampaign = await getCampaignByIdentifier(campaignId);
+  if (!targetCampaign) {
+    logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_CAMPAIGN_LOOKUP', 'FAILURE', { campaignId, reason: 'Campaign not found during final processing' });
+    await sendWhatsAppMessage({ phoneNumber: senderId, message: "Sorry, there was an issue finding the campaign details. Please try starting the donation again." });
+    return;
+  }
+
+  await sendWhatsAppMessage({ phoneNumber: senderId, message: `Great! Processing your donation of ${amount} ${currency} to "${targetCampaign.name}" via ${paymentMethod}... ⏳` });
 
   try {
     const donationInput = {
       campaignId: targetCampaign.id,
       campaignName: targetCampaign.name,
-      donorName: contactName || `WhatsApp User ${senderId.slice(-4)}`, 
+      donorName: contactName || `WhatsApp User ${senderId.slice(-4)}`,
       amount: amount,
-      currency: targetCampaign.currency || 'KES',
-      paymentMethod: 'WhatsApp/M-Pesa (Simulated)', 
+      currency: currency,
+      paymentMethod: paymentMethod,
+      campaignInstanceForNotifications: targetCampaign,
     };
     const donationResult = await makeDonationAction(donationInput);
 
@@ -152,17 +189,18 @@ async function handleGiveCommand(senderId: string, commandArgs: string, contactN
         message: "Here is your donation receipt:",
         mediaDataUri: donationResult.receiptImage,
       });
-      logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_RECEIPT_SENT', receiptSentResult.success ? 'SUCCESS' : 'FAILURE', { transactionId: donationResult.transactionId, messageId: receiptSentResult.messageId, error: receiptSentResult.error });
+      logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_RECEIPT_SENT', receiptSentResult.success ? 'SUCCESS' : 'FAILURE', { transactionId: donationResult.transactionId, messageId: receiptSentResult.messageId, error: receiptSentResult.error });
     } else {
-      logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_RECEIPT_SENT', 'FAILURE', { transactionId: donationResult.transactionId, reason: 'No receipt image available' });
+      logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_RECEIPT_SENT', 'FAILURE', { transactionId: donationResult.transactionId, reason: 'No receipt image available' });
     }
-    logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_DONATION_ACTION', 'SUCCESS', { transactionId: donationResult.transactionId, campaignId: targetCampaign.id, amount });
+    logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_ACTION', 'SUCCESS', { transactionId: donationResult.transactionId, campaignId: targetCampaign.id, amount });
 
   } catch (error: any) {
-    logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_DONATION_ACTION', 'FAILURE', { campaignId: targetCampaign.id, amount, error: error.message });
+    logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_ACTION', 'FAILURE', { campaignId: targetCampaign.id, amount, error: error.message });
     await sendWhatsAppMessage({ phoneNumber: senderId, message: `Oh no! 😟 There was an error processing your donation: "${error.message}". Please try again in a few moments. If the problem persists, contact our support team. Type HELP for more info.` });
   }
 }
+
 
 export async function processIncomingWhatsAppMessage(message: any, metadata: any, contacts: any[]) {
   const messageType = message.type;
@@ -193,14 +231,45 @@ export async function processIncomingWhatsAppMessage(message: any, metadata: any
       const result = await sendWhatsAppMessage({ phoneNumber: from, message: helpMessage });
       logWhatsAppBotAudit(from, 'UNKNOWN_COMMAND_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
     }
-  } else if (messageType === 'interactive') {
-    const interactiveType = message.interactive.type;
-    logWhatsAppBotAudit(from, 'INTERACTIVE_MESSAGE_RECEIVED', 'RECEIVED', { messageId, interactiveType, interactiveData: message.interactive });
-    
-    const result = await sendWhatsAppMessage({ phoneNumber: from, message: "Thanks for your interaction! We're still building out full support for buttons and lists. For now, please use text commands like 'GIVE 100 campaign_name' or 'HELP'." });
-    logWhatsAppBotAudit(from, 'INTERACTIVE_MESSAGE_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
+  } else if (messageType === 'interactive' && message.interactive.type === 'button_reply') {
+    const buttonReplyId = message.interactive.button_reply.id;
+    const buttonTitle = message.interactive.button_reply.title;
+    logWhatsAppBotAudit(from, 'INTERACTIVE_BUTTON_REPLY', 'RECEIVED', { messageId, buttonId: buttonReplyId, buttonTitle });
 
-  } else {
+    const parts = buttonReplyId.split('|');
+    const action = parts[0];
+
+    if (action === 'CONFIRM_DONATION') {
+      const [_action, campaignId, amountStr, currency, paymentMethod] = parts;
+      const amount = parseInt(amountStr, 10);
+      if (campaignId && !isNaN(amount) && currency && paymentMethod) {
+        await processDonation(from, campaignId, amount, currency, paymentMethod, contactProfileName);
+      } else {
+        logWhatsAppBotAudit(from, 'INTERACTIVE_BUTTON_INVALID_PAYLOAD', 'FAILURE', { buttonId: buttonReplyId, reason: 'Invalid CONFIRM_DONATION payload parts' });
+        await sendWhatsAppMessage({ phoneNumber: from, message: "Sorry, there was an issue with your selection. Please try the 'GIVE' command again." });
+      }
+    } else if (action === 'CANCEL_DONATION') {
+      const campaignId = parts[1];
+      logWhatsAppBotAudit(from, 'INTERACTIVE_BUTTON_CANCEL', 'PROCESSING', { campaignId });
+      await sendWhatsAppMessage({ phoneNumber: from, message: "Okay, your donation has been cancelled. Feel free to start over if you change your mind!" });
+    // } else if (action === 'CHOOSE_PAYMENT') {
+      // TODO: Implement logic to send another interactive message with payment method choices
+      // const [_action, campaignId, amountStr, currency] = parts;
+      // logWhatsAppBotAudit(from, 'INTERACTIVE_BUTTON_CHOOSE_PAYMENT', 'PROCESSING', { campaignId, amountStr, currency });
+      // await sendWhatsAppMessage({ phoneNumber: from, message: "Payment method selection is coming soon! For now, donations use M-Pesa (Simulated)." });
+    } else {
+      logWhatsAppBotAudit(from, 'INTERACTIVE_BUTTON_UNKNOWN_ACTION', 'FAILURE', { buttonId: buttonReplyId });
+      await sendWhatsAppMessage({ phoneNumber: from, message: "I didn't understand that button press. Please try using text commands like 'GIVE' or 'HELP'." });
+    }
+
+  } else if (messageType === 'interactive') { // Other interactive types like list_reply
+    const interactiveType = message.interactive.type;
+    logWhatsAppBotAudit(from, 'INTERACTIVE_MESSAGE_RECEIVED_OTHER', 'RECEIVED', { messageId, interactiveType, interactiveData: message.interactive });
+    
+    const result = await sendWhatsAppMessage({ phoneNumber: from, message: "Thanks for your interaction! We're still building out full support for all interactive features. For now, please use text commands like 'GIVE 100 campaign_name' or 'HELP'." });
+    logWhatsAppBotAudit(from, 'INTERACTIVE_MESSAGE_RESPONSE_OTHER', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
+
+  } else { // Non-text, non-interactive (e.g., image, audio)
     logWhatsAppBotAudit(from, 'UNHANDLED_MESSAGE_TYPE', 'RECEIVED', { messageId, messageType });
     const result = await sendWhatsAppMessage({ phoneNumber: from, message: "I can best understand text commands right now (like 'GIVE 100 campaign_name' or 'HELP'). Please try typing your request." });
      logWhatsAppBotAudit(from, 'UNHANDLED_MESSAGE_TYPE_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });

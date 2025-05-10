@@ -54,50 +54,92 @@ This endpoint receives notifications from WhatsApp when new messages are sent to
 
 **Request Body:**
 
-The request body is a JSON object containing information about the WhatsApp event. The structure can vary depending on the type of notification. A common example for a text message is:
+The request body is a JSON object containing information about the WhatsApp event. The structure can vary depending on the type of notification. Common examples include:
 
-```json
-{
-  "object": "whatsapp_business_account",
-  "entry": [
+*   **Text Message:**
+    ```json
     {
-      "id": "WHATSAPP_BUSINESS_ACCOUNT_ID",
-      "changes": [
+      "object": "whatsapp_business_account",
+      "entry": [
         {
-          "value": {
-            "messaging_product": "whatsapp",
-            "metadata": {
-              "display_phone_number": "YOUR_BUSINESS_PHONE_NUMBER",
-              "phone_number_id": "YOUR_PHONE_NUMBER_ID"
-            },
-            "contacts": [
-              {
-                "profile": {
-                  "name": "SENDER_NAME"
+          "id": "WHATSAPP_BUSINESS_ACCOUNT_ID",
+          "changes": [
+            {
+              "value": {
+                "messaging_product": "whatsapp",
+                "metadata": {
+                  "display_phone_number": "YOUR_BUSINESS_PHONE_NUMBER",
+                  "phone_number_id": "YOUR_PHONE_NUMBER_ID"
                 },
-                "wa_id": "SENDER_WHATSAPP_ID"
-              }
-            ],
-            "messages": [
-              {
-                "from": "SENDER_WHATSAPP_ID",
-                "id": "MESSAGE_ID",
-                "timestamp": "MESSAGE_TIMESTAMP",
-                "text": {
-                  "body": "MESSAGE_CONTENT"
-                },
-                "type": "text"
-                // ... other message types like 'image', 'interactive', 'document' will have different structures
-              }
-            ]
-          },
-          "field": "messages"
+                "contacts": [
+                  {
+                    "profile": {
+                      "name": "SENDER_NAME"
+                    },
+                    "wa_id": "SENDER_WHATSAPP_ID"
+                  }
+                ],
+                "messages": [
+                  {
+                    "from": "SENDER_WHATSAPP_ID",
+                    "id": "MESSAGE_ID",
+                    "timestamp": "MESSAGE_TIMESTAMP",
+                    "text": {
+                      "body": "MESSAGE_CONTENT"
+                    },
+                    "type": "text"
+                  }
+                ]
+              },
+              "field": "messages"
+            }
+          ]
         }
       ]
     }
-  ]
-}
-```
+    ```
+
+*   **Interactive Message Reply (e.g., Button Click):**
+    ```json
+    {
+      "object": "whatsapp_business_account",
+      "entry": [
+        {
+          "id": "WHATSAPP_BUSINESS_ACCOUNT_ID",
+          "changes": [
+            {
+              "value": {
+                "messaging_product": "whatsapp",
+                "metadata": { /* ... */ },
+                "contacts": [ /* ... */ ],
+                "messages": [
+                  {
+                    "from": "SENDER_WHATSAPP_ID",
+                    "id": "MESSAGE_ID",
+                    "timestamp": "MESSAGE_TIMESTAMP",
+                    "type": "interactive",
+                    "interactive": {
+                      "type": "button_reply", // or "list_reply"
+                      "button_reply": {
+                        "id": "BUTTON_PAYLOAD_ID",
+                        "title": "BUTTON_TITLE"
+                      }
+                      // "list_reply": { ... }
+                    },
+                    "context": { // Optional context of the original message
+                        "from": "YOUR_WHATSAPP_BUSINESS_NUMBER_ID",
+                        "id": "ORIGINAL_MESSAGE_ID_THAT_HAD_BUTTONS"
+                    }
+                  }
+                ]
+              },
+              "field": "messages"
+            }
+          ]
+        }
+      ]
+    }
+    ```
 
 **Key fields in the payload:**
 
@@ -112,11 +154,15 @@ The request body is a JSON object containing information about the WhatsApp even
     *   `timestamp`: Timestamp of the message.
     *   `type`: The type of message (e.g., `"text"`, `"image"`, `"interactive"`, `"document"`, `"audio"`, `"location"`).
     *   `text.body`: The content of a text message.
+    *   `interactive`: Contains details for interactive message replies.
+        *   `interactive.type`: e.g., `"button_reply"`, `"list_reply"`.
+        *   `interactive.button_reply.id`: The unique ID/payload you defined for the button.
+        *   `interactive.button_reply.title`: The text of the button clicked.
     *   Other fields specific to the message type (e.g., `image.id` for an image message).
 
 **Processing Logic:**
 
-The endpoint iterates through the `entry` and `changes` arrays. If a `change` has `field === "messages"` and contains `value.messages`, it processes each message by calling the `processIncomingWhatsAppMessage` service function.
+The endpoint iterates through the `entry` and `changes` arrays. If a `change` has `field === "messages"` and contains `value.messages`, it processes each message by calling the `processIncomingWhatsAppMessage` service function. This service now handles both text commands and interactive message replies.
 
 **Responses:**
 
@@ -143,4 +189,5 @@ The endpoint iterates through the `entry` and `changes` arrays. If a `change` ha
 
 ---
 
-See the [Official WhatsApp Cloud API Documentation](https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks/payload-examples) for more detailed payload examples for different message types and events.
+See the [Official WhatsApp Cloud API Documentation](https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks/payload-examples) for more detailed payload examples for different message types and events, including interactive messages.
+Also review the [Interactive Message documentation](https://developers.facebook.com/docs/whatsapp/cloud-api/guides/send-messages#interactive-messages).
