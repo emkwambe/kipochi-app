@@ -1,7 +1,7 @@
 
 "use client";
 import React, { useEffect, useState } from 'react';
-import { AppLayout } from '@/components/layout/AppLayout';
+// Removed AppLayout import
 import { PageHeader } from '@/components/layout/PageHeader';
 import { CampaignForm } from '@/components/campaign/CampaignForm';
 import { getCurrentUser } from '@/lib/auth';
@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Loader2, AlertTriangle } from 'lucide-react';
 
 interface CreateCampaignPageProps {
-  currentUser?: UserProfile | null; // Prop passed from AppLayout/RootLayout
+  currentUser?: UserProfile | null; 
 }
 
 export default function CreateCampaignPage({ currentUser: initialUser }: CreateCampaignPageProps) {
@@ -20,7 +20,7 @@ export default function CreateCampaignPage({ currentUser: initialUser }: CreateC
   const router = useRouter();
 
   useEffect(() => {
-    if (initialUser === undefined) { // Only fetch if not passed as prop
+    if (initialUser === undefined) { 
       async function fetchUser() {
         setIsLoadingUser(true);
         try {
@@ -42,19 +42,21 @@ export default function CreateCampaignPage({ currentUser: initialUser }: CreateC
 
   if (isLoadingUser || currentUser === undefined) {
     return (
-      <AppLayout currentUser={currentUser}> {/* Pass consistent currentUser */}
+      // AppLayout removed
+      <>
         <PageHeader title="Create New Campaign" />
         <main className="flex-1 p-6 flex items-center justify-center">
           <Loader2 className="h-12 w-12 animate-spin text-primary" />
           <p className="ml-3 text-muted-foreground">Loading user information...</p>
         </main>
-      </AppLayout>
+      </>
     );
   }
 
   if (!currentUser || (currentUser.role !== 'organizer' && currentUser.role !== 'admin' && currentUser.role !== 'corporate')) {
     return (
-      <AppLayout currentUser={currentUser}>
+      // AppLayout removed
+      <>
         <PageHeader title="Access Denied" />
         <main className="flex-1 p-6 flex flex-col items-center justify-center">
           <AlertTriangle className="h-12 w-12 text-destructive mb-4" />
@@ -63,18 +65,19 @@ export default function CreateCampaignPage({ currentUser: initialUser }: CreateC
             Go to Homepage
           </Button>
         </main>
-      </AppLayout>
+      </>
     );
   }
 
   return (
-    <AppLayout currentUser={currentUser}>
+    // AppLayout removed
+    <>
       <PageHeader title="Create New Campaign" />
       <main className="flex-1 p-4 md:p-6 overflow-y-auto">
         <div className="max-w-4xl mx-auto">
           <CampaignForm />
         </div>
       </main>
-    </AppLayout>
+    </>
   );
 }

@@ -1,11 +1,17 @@
 // src/app/privacy/page.tsx
-import { AppLayout } from '@/components/layout/AppLayout';
+// Removed AppLayout import
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import type { UserProfile } from '@/lib/types'; // Added UserProfile
 
-export default function PrivacyPolicyPage() {
+interface PrivacyPolicyPageProps { // Added for currentUser
+  currentUser?: UserProfile | null;
+}
+
+export default function PrivacyPolicyPage({ currentUser }: PrivacyPolicyPageProps) {
   return (
-    <AppLayout>
+    // AppLayout removed
+    <>
       <PageHeader title="Privacy Policy" />
       <main className="flex-1 p-4 md:p-6">
         <Card className="max-w-3xl mx-auto">
@@ -131,6 +137,6 @@ export default function PrivacyPolicyPage() {
           </CardContent>
         </Card>
       </main>
-    </AppLayout>
+    </>
   );
 }

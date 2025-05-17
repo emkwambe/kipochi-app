@@ -1,11 +1,17 @@
 // src/app/terms/page.tsx
-import { AppLayout } from '@/components/layout/AppLayout';
+// Removed AppLayout import
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import type { UserProfile } from '@/lib/types'; // Added UserProfile
 
-export default function TermsOfServicePage() {
+interface TermsOfServicePageProps { // Added for currentUser
+  currentUser?: UserProfile | null;
+}
+
+export default function TermsOfServicePage({ currentUser }: TermsOfServicePageProps) {
   return (
-    <AppLayout>
+    // AppLayout removed
+    <>
       <PageHeader title="Terms of Service" />
       <main className="flex-1 p-4 md:p-6">
         <Card className="max-w-3xl mx-auto">
@@ -117,6 +123,6 @@ export default function TermsOfServicePage() {
           </CardContent>
         </Card>
       </main>
-    </AppLayout>
+    </>
   );
 }

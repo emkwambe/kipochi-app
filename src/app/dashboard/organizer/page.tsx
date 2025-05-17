@@ -1,9 +1,8 @@
-
 // src/app/dashboard/organizer/page.tsx
 "use client";
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { AppLayout } from '@/components/layout/AppLayout'; // AppLayout might be passed currentUser
+// Removed AppLayout import
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useCampaignsContext } from '@/contexts/CampaignsContext';
 import type { Campaign as CampaignType, UserProfile } from '@/lib/types';
@@ -38,7 +37,7 @@ const getCampaignStatusBadgeVariant = (status?: CampaignType['status']) => {
 };
 
 interface OrganizerDashboardPageProps {
-  currentUser?: UserProfile | null; // Prop passed from AppLayout/RootLayout
+  currentUser?: UserProfile | null; 
 }
 
 export default function OrganizerDashboardPage({ currentUser: initialUser }: OrganizerDashboardPageProps) {
@@ -48,7 +47,7 @@ export default function OrganizerDashboardPage({ currentUser: initialUser }: Org
   const router = useRouter();
 
   useEffect(() => {
-    if (initialUser === undefined) { // Only fetch if not passed as prop
+    if (initialUser === undefined) { 
       async function fetchUser() {
         setIsLoadingUser(true);
         try {
@@ -70,27 +69,27 @@ export default function OrganizerDashboardPage({ currentUser: initialUser }: Org
 
   const organizerCampaigns = useMemo(() => {
     if (isLoadingCampaigns || isLoadingUser || !currentUser) return [];
-    // Admins can see all campaigns on this dashboard for now, or filter by specific organizer if needed later.
-    // Organizers see only their own.
     if (currentUser.role === 'admin') return campaigns;
     return campaigns.filter(campaign => campaign.creatorId === currentUser.id);
   }, [campaigns, isLoadingCampaigns, currentUser, isLoadingUser]);
 
   if (isLoadingCampaigns || isLoadingUser || currentUser === undefined) {
     return (
-      <AppLayout currentUser={currentUser}> {/* Pass currentUser for consistent sidebar */}
+      // AppLayout removed
+      <>
         <PageHeader title="My Campaigns Dashboard" />
         <main className="flex-1 p-6 flex items-center justify-center">
           <Loader2 className="h-12 w-12 animate-spin text-primary" />
           <p className="ml-3 text-muted-foreground">Loading your campaigns...</p>
         </main>
-      </AppLayout>
+      </>
     );
   }
 
   if (!currentUser || (currentUser.role !== 'organizer' && currentUser.role !== 'admin' && currentUser.role !== 'corporate')) {
      return (
-      <AppLayout currentUser={currentUser}>
+      // AppLayout removed
+      <>
         <PageHeader title="Access Denied" />
         <main className="flex-1 p-6 flex flex-col items-center justify-center">
           <AlertTriangle className="h-12 w-12 text-destructive mb-4" />
@@ -99,12 +98,13 @@ export default function OrganizerDashboardPage({ currentUser: initialUser }: Org
             Go to Homepage
           </Button>
         </main>
-      </AppLayout>
+      </>
     );
   }
 
   return (
-    <AppLayout currentUser={currentUser}>
+    // AppLayout removed
+    <>
       <PageHeader title={`${currentUser.role === 'admin' ? 'All Campaigns' : 'My Campaigns'} (${organizerCampaigns.length})`} />
       <main className="flex-1 p-4 md:p-6 space-y-6">
         <Card>
@@ -191,6 +191,6 @@ export default function OrganizerDashboardPage({ currentUser: initialUser }: Org
           </CardContent>
         </Card>
       </main>
-    </AppLayout>
+    </>
   );
 }

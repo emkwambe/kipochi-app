@@ -3,23 +3,25 @@
 
 import SwaggerUI from "swagger-ui-react";
 import "swagger-ui-react/swagger-ui.css";
-import { AppLayout } from "@/components/layout/AppLayout"; // Assuming AppLayout can wrap this
+// Removed AppLayout import
 import { PageHeader } from "@/components/layout/PageHeader";
+import type { UserProfile } from "@/lib/types"; // Added UserProfile
 
-type Props = {};
+interface ApiDocPageProps { // Changed from type Props = {}
+  currentUser?: UserProfile | null;
+}
 
-function ApiDocPage({}: Props) {
-  // In a client component, you can fetch the spec or point directly to the URL
-  // For Next.js App Router, if the spec is served by an API route, use that URL.
+function ApiDocPage({ currentUser }: ApiDocPageProps) { // Accept currentUser
   const specUrl = "/api/openapi.json";
 
   return (
-    <AppLayout>
+    // AppLayout removed
+    <>
         <PageHeader title="Kipochi API Documentation" />
         <main className="flex-1 p-4 md:p-6 overflow-auto">
              <SwaggerUI url={specUrl} />
         </main>
-    </AppLayout>
+    </>
   );
 }
 

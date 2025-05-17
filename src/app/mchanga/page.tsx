@@ -59,9 +59,9 @@ import { runReconciliationAction, createCampaignAction, loginUserAction, logoutU
 import { format, subMonths, startOfDay, endOfDay, isPast, isFuture, parseISO, formatDistanceToNow } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AppLayout } from '@/components/layout/AppLayout'; // For Access Denied
-import { PageHeader } from '@/components/layout/PageHeader'; // For Access Denied
-import { useRouter } from 'next/navigation'; // For redirect/navigation
+// Removed AppLayout import
+import { PageHeader } from '@/components/layout/PageHeader'; 
+import { useRouter } from 'next/navigation'; 
 
 const paymentGatewaysForRecon = ["M-Pesa", "Airtel Money", "Card", "PayPal", "WorldRemit", "NALA", "Sendwave"];
 
@@ -455,7 +455,7 @@ const MchangaCampaignDetails = React.memo(MchangaCampaignDetailsComponent);
 const accountTypes: UserProfile['accountType'][] = ['individual', 'corporate', 'nonprofit', 'church', 'mosque', 'orphanage'];
 
 interface MchangaPageProps {
-  currentUser?: UserProfile | null; // Prop passed from AppLayout/RootLayout
+  currentUser?: UserProfile | null; 
 }
 
 export default function FundraisingAppPage({ currentUser: initialUser }: MchangaPageProps) {
@@ -472,9 +472,8 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
 
     const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
     
-    // User Authentication State
-    const [currentUser, setCurrentUser] = useState<UserProfile | null | undefined>(initialUser); // Accept undefined for initial state
-    const [authLoading, setAuthLoading] = useState<boolean>(initialUser === undefined); // Loading if initialUser not provided
+    const [currentUser, setCurrentUser] = useState<UserProfile | null | undefined>(initialUser); 
+    const [authLoading, setAuthLoading] = useState<boolean>(initialUser === undefined); 
     const [loginEmail, setLoginEmail] = useState<string>('');
     const [loginPassword, setLoginPassword] = useState<string>('');
     const [registerName, setRegisterName] = useState<string>('');
@@ -545,13 +544,12 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
     const currencies = ["KES", "USD", "UGX", "TZS", "RWF", "EUR", "GBP"];
 
     useEffect(() => {
-        if (initialUser === undefined) { // Only fetch if not passed as prop
+        if (initialUser === undefined) { 
           async function fetchUserOnClient() {
             setAuthLoading(true);
             try {
-              const user = await loginUserAction({ email: '', password: ''}); // This is a dummy call to trigger server-side auth check
-                                                                              // Replace with a dedicated getCurrentUserAction if available
-              setCurrentUser(user.user || null); // Adjust based on actual return type of getCurrentUserAction
+              const userResult = await loginUserAction({ email: '', password: ''}); 
+              setCurrentUser(userResult.user || null); 
             } catch (error) {
               console.error("Error fetching current user for Mchanga page:", error);
               setCurrentUser(null);
@@ -827,19 +825,21 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
 
     if (isLoadingCampaigns && authLoading) { 
         return (
-          <AppLayout currentUser={currentUser}>
+          // AppLayout removed
+          <>
             <PageHeader title="Kipochi Fundraiser" />
             <main className="flex-1 p-4 md:p-6 flex flex-col items-center justify-center min-h-[calc(100vh-4rem)]">
                 <Loader2 className="h-16 w-16 text-primary animate-spin mb-4" />
                 <p className="text-xl text-muted-foreground">Loading Kipochi Fundraiser...</p>
             </main>
-          </AppLayout>
+          </>
         );
     }
 
-    if (showAuthForms && !currentUser) { // Show auth forms only if explicitly set and no user
+    if (showAuthForms && !currentUser) { 
         return (
-          <AppLayout currentUser={null}>
+          // AppLayout removed
+          <>
             <PageHeader title="Kipochi Fundraiser - Login/Register" />
             <main className="container mx-auto p-4 md:p-6 flex flex-col items-center justify-center min-h-[calc(100vh-4rem)]">
                 <Card className="w-full max-w-md mb-6">
@@ -880,36 +880,34 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
                     </CardContent>
                 </Card>
             </main>
-          </AppLayout>
+          </>
         );
     }
 
-    // Access Denied for M-Changa Admin page if not admin
     if (currentUser && currentUser.role !== 'admin') {
       return (
-        <AppLayout currentUser={currentUser}>
+        // AppLayout removed
+        <>
           <PageHeader title="Access Denied" />
           <main className="flex-1 p-6 flex flex-col items-center justify-center">
             <AlertTriangleIcon className="h-12 w-12 text-destructive mb-4" />
             <p className="text-xl text-muted-foreground">You do not have permission to view the M-Changa Admin area.</p>
             <Button onClick={() => router.push('/')} className="mt-4">Go to Homepage</Button>
           </main>
-        </AppLayout>
+        </>
       );
     }
     
-    // If currentUser exists but is not admin, and showAuthForms is false (meaning already logged in)
-    // this implies they are trying to access /mchanga directly without being admin.
-    // This case is now covered by the above block.
 
     return (
-      <AppLayout currentUser={currentUser}>
+      // AppLayout removed
+      <>
         <header className="mb-6 flex items-center justify-between p-4 md:p-0">
             <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-3 text-primary">
                 <Banknote className='h-7 w-7 md:h-8 md:w-8' />
                 Kipochi M-Changa Admin
             </h1>
-             {currentUser && ( // This ensures logout button only shows if user is definitely logged in
+             {currentUser && ( 
                 <div className="flex items-center gap-2">
                     <Button onClick={handleLogout} variant="outline" size="sm">
                         <LogOut className="mr-1 h-4 w-4"/> Logout
@@ -1377,7 +1375,7 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
                                             <p>Total Internal Donations in Period: {lastReconReport.totalInternalDonationsInPeriod}</p>
                                             <p className="text-green-600">Matched Transactions: {lastReconReport.matchedTransactions.length} (Total: {formatCurrency(lastReconReport.summary.totalMatchedAmount)})</p>
                                             <p className="text-blue-600">Unmatched Gateway (in gateway, not Kipochi): {lastReconReport.unmatchedGatewayTransactions.length} (Total: {formatCurrency(lastReconReport.summary.totalUnmatchedGatewayAmount)})</p>
-                                            <p className="text-purple-600">Unmatched Internal (in Kipochi, not gateway): {lastReconReport.unmatchedInternalDonations.length} (Total: {formatCurrency(lastReconReport.summary.totalUnmatchedInternalAmount)})</p>
+                                            <p className="text-purple-600">Unmatched Internal (in Kipochi, not in gateway): {lastReconReport.unmatchedInternalDonations.length} (Total: {formatCurrency(lastReconReport.summary.totalUnmatchedInternalAmount)})</p>
                                             <p className="text-orange-600">Discrepancies Found: {lastReconReport.discrepancies.length}</p>
                                             {lastReconReport.discrepancies.length > 0 && (
                                                 <ul className="list-disc pl-5 text-xs">
@@ -1400,6 +1398,6 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
                    <CampaignAnalyticsDashboard campaigns={contextCampaigns} />
                 </TabsContent>
             </Tabs>
-        </AppLayout>
+        </>
     );
 };

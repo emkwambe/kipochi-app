@@ -1,8 +1,7 @@
-
 // src/app/campaigns/[id]/page.tsx
 "use client";
 
-import { AppLayout } from '@/components/layout/AppLayout';
+// Removed AppLayout import
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useCampaignsContext } from '@/contexts/CampaignsContext';
 import { useParams, useRouter } from 'next/navigation';
@@ -15,7 +14,7 @@ import { AlertTriangle as AlertTriangleIconLucide, CalendarDays, DollarSign, Gif
 import { formatDistanceToNow, format } from 'date-fns';
 import React, { useState, useEffect, useCallback } from 'react';
 import { ImpactStoryForm } from '@/components/campaign/ImpactStoryForm';
-import type { Campaign as CampaignType, ImpactStory, Donation, ReconciliationStatus, CampaignStatus } from '@/lib/types';
+import type { Campaign as CampaignType, ImpactStory, Donation, ReconciliationStatus, CampaignStatus, UserProfile } from '@/lib/types'; // Added UserProfile
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -58,8 +57,11 @@ const getCampaignStatusIcon = (status?: CampaignStatus) => {
     }
 };
 
+interface CampaignDetailPageProps { // Added for currentUser
+  currentUser?: UserProfile | null;
+}
 
-export default function CampaignDetailPage() {
+export default function CampaignDetailPage({ currentUser }: CampaignDetailPageProps) {
   const params = useParams();
   const router = useRouter();
   const { getCampaignById, campaigns: allCampaigns, isLoading: isLoadingCampaigns } = useCampaignsContext();
@@ -83,38 +85,41 @@ export default function CampaignDetailPage() {
   
   if (isLoadingCampaigns) { 
      return (
-      <AppLayout>
+      // AppLayout removed
+      <>
         <PageHeader title="Loading Campaign..." />
         <main className="flex-1 p-4 md:p-6 flex flex-col items-center justify-center">
           <Loader2 className="h-16 w-16 text-primary animate-spin mb-4" />
           <p className="text-xl text-muted-foreground">Loading campaign details...</p>
         </main>
-      </AppLayout>
+      </>
     );
   }
 
   if (!campaign && !isLoadingCampaigns) { 
     return (
-      <AppLayout>
+      // AppLayout removed
+      <>
         <PageHeader title="Campaign Not Found" />
         <main className="flex-1 p-4 md:p-6 flex flex-col items-center justify-center">
           <AlertTriangleIconLucide className="h-16 w-16 text-destructive mb-4" />
           <p className="text-xl text-muted-foreground">The campaign you are looking for does not exist.</p>
           <Button onClick={() => router.push('/')} className="mt-6">Go to Homepage</Button>
         </main>
-      </AppLayout>
+      </>
     );
   }
   
   if(!campaign) { 
     return (
-       <AppLayout>
+       // AppLayout removed
+       <>
         <PageHeader title="Error" />
         <main className="flex-1 p-4 md:p-6 flex flex-col items-center justify-center">
            <p className="text-xl text-muted-foreground">Could not load campaign details.</p>
            <Button onClick={() => router.push('/')} className="mt-6">Go to Homepage</Button>
         </main>
-      </AppLayout>
+      </>
     )
   }
 
@@ -142,7 +147,8 @@ export default function CampaignDetailPage() {
 
 
   return (
-    <AppLayout>
+    // AppLayout removed
+    <>
       <PageHeader title={campaign.name} />
       <main className="flex-1 p-4 md:p-6 space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -381,7 +387,6 @@ export default function CampaignDetailPage() {
           </div>
         </div>
       </main>
-    </AppLayout>
+    </>
   );
 }
-

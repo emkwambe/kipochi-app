@@ -1,6 +1,6 @@
 // src/app/page.tsx
 "use client";
-import { AppLayout } from '@/components/layout/AppLayout';
+// Removed AppLayout import as pages should not wrap themselves in AppLayout
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { CampaignCard } from '@/components/campaign/CampaignCard';
@@ -10,10 +10,13 @@ import { useCampaignsContext } from '@/contexts/CampaignsContext';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import React, { useState, useMemo } from 'react';
-import type { CampaignStatus } from '@/lib/types';
+import type { CampaignStatus, UserProfile } from '@/lib/types'; // Ensure UserProfile is imported
 
+interface HomePageProps {
+  currentUser?: UserProfile | null;
+}
 
-export default function HomePage() {
+export default function HomePage({ currentUser }: HomePageProps) {
   const { campaigns, isLoading: isLoadingCampaigns } = useCampaignsContext(); 
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -65,16 +68,18 @@ export default function HomePage() {
     return filtered;
   }, [campaigns, searchTerm, categoryFilter, statusFilter, sortOrder, isLoadingCampaigns]);
 
+  const canCreateCampaign = currentUser && (currentUser.role === 'admin' || currentUser.role === 'organizer' || currentUser.role === 'corporate');
+
   return (
-    <AppLayout>
+    <>
       <PageHeader
         title="Active Campaigns"
         actions={
-          <Link href="/campaigns/create" passHref>
-            <Button>
+          <Button asChild disabled={!canCreateCampaign}>
+            <Link href="/campaigns/create">
               <PlusCircle className="mr-2 h-4 w-4" /> Create Campaign
-            </Button>
-          </Link>
+            </Link>
+          </Button>
         }
       />
       <main className="flex-1 p-4 md:p-6 space-y-6">
@@ -143,6 +148,6 @@ export default function HomePage() {
           </div>
         )}
       </main>
-    </AppLayout>
+    </>
   );
 }
