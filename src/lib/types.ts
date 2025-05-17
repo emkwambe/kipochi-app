@@ -1,3 +1,4 @@
+
 export type Role = 'admin' | 'organizer' | 'donor' | 'anonymous' | 'corporate';
 
 export interface User {
@@ -10,8 +11,6 @@ export interface User {
   avatarUrl?: string;
   createdAt: string; // ISO date string
   updatedAt: string; // ISO date string
-  // campaignsOrganized?: Campaign[]; // Campaigns this user created
-  // donationsMade?: Donation[]; // Donations this user made
   accountType?: 'individual' | 'corporate' | 'nonprofit' | 'church' | 'mosque' | 'orphanage';
 }
 
@@ -68,6 +67,7 @@ export interface Campaign {
   whatsAppGroupInviteLink?: string; // Optional invite link for the WhatsApp group
   allowsRecurringDonations?: boolean; // Flag to indicate if campaign accepts recurring donations
   sendDonationUpdatesToGroup?: boolean; // New field: Control for sending individual donation updates to group
+  fxBufferPercentage?: number; // Optional: Campaign-specific FX buffer (e.g., 0.05 for 5%)
   createdAt?: string; // ISO date string
   updatedAt?: string; // ISO date string
 }
@@ -147,3 +147,4 @@ export interface FxSettings {
 
 // Type for plain text password, for clarity in function signatures
 export type PlainTextPassword = string;
+

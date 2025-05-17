@@ -1,3 +1,4 @@
+
 // src/services/campaignService.ts
 'use server';
 
@@ -13,15 +14,15 @@ const initializeMockCampaigns = () => {
   if (campaignsStore.length > 0) return;
 
   const pseudoUuidV4 = () => 'campaign-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
-  const mockOrganizerId = 'admin-user-001'; // Assume admin user creates these for now
+  const mockOrganizerId = 'admin-user-001'; 
 
-  const initialCampaignsSeed: Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'status' | 'startDate' | 'createdAt' | 'updatedAt'>[] = [
+  const initialCampaignsSeed: Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'status' | 'startDate' | 'createdAt' | 'updatedAt' | 'fxBufferPercentage'>[] = [
     {
       name: 'Kibera School Fees Drive',
       description: 'Help us send 50 children in Kibera to school this year.',
       goalAmount: 500000,
       creatorId: mockOrganizerId,
-      creatorName: 'Kipochi Admin', // Should be fetched from user service or passed in
+      creatorName: 'Kipochi Admin', 
       endDate: new Date(2024, 11, 31).toISOString(),
       currency: 'KES',
       category: 'Education',
@@ -44,7 +45,7 @@ const initializeMockCampaigns = () => {
   ];
 
   campaignsStore = initialCampaignsSeed.map(seed => {
-    const startDateISO = new Date().toISOString(); // Default to now for simplicity
+    const startDateISO = new Date().toISOString(); 
     let status: CampaignStatus = 'active';
     const campaignStartDate = parseISO(startDateISO);
     const campaignEndDate = seed.endDate ? parseISO(seed.endDate) : null;
@@ -63,6 +64,7 @@ const initializeMockCampaigns = () => {
       impactStories: [],
       startDate: startDateISO,
       status,
+      fxBufferPercentage: undefined, // Default to undefined
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -102,13 +104,13 @@ export async function createCampaignService(
     creatorName: creatorName, 
     startDate: campaignStartDateISO,
     status,
+    fxBufferPercentage: data.fxBufferPercentage, // Persist the buffer
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
   campaignsStore.push(newCampaign);
-  console.log(`[CAMPAIGN_SERVICE_INFO] Campaign created: ${newCampaign.name} by ${creatorName}`);
+  console.log(`[CAMPAIGN_SERVICE_INFO] Campaign created: ${newCampaign.name} by ${creatorName}, FX Buffer: ${newCampaign.fxBufferPercentage}`);
 
-  // Publish CampaignCreated event
   const campaignCreatedEvent = {
     eventType: 'CampaignCreated',
     timestamp: new Date().toISOString(),
@@ -124,6 +126,7 @@ export async function createCampaignService(
       endDate: newCampaign.endDate,
       isGroupOnly: newCampaign.isGroupOnly,
       whatsAppGroupId: newCampaign.whatsAppGroupId,
+      fxBufferPercentage: newCampaign.fxBufferPercentage,
     }
   };
   await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(campaignCreatedEvent) }]);
@@ -166,9 +169,9 @@ export async function updateCampaignService(
   } else if (isFuture(newStartDate)) {
     newStatus = 'upcoming';
   } else {
-    newStatus = campaign.status === 'draft' && data.status !== 'draft' ? 'active' : campaign.status; // Preserve draft status unless explicitly changed
-    if (data.status && data.status !== 'draft' && newStatus === 'draft') newStatus = 'active'; // If status is being set and it was draft, make active
-    else if (data.status) newStatus = data.status; // Allow direct status update
+    newStatus = campaign.status === 'draft' && data.status !== 'draft' ? 'active' : campaign.status; 
+    if (data.status && data.status !== 'draft' && newStatus === 'draft') newStatus = 'active'; 
+    else if (data.status) newStatus = data.status; 
   }
 
 
@@ -178,23 +181,22 @@ export async function updateCampaignService(
     startDate: newStartDate.toISOString(),
     endDate: newEndDate ? newEndDate.toISOString() : undefined,
     status: newStatus,
+    fxBufferPercentage: data.fxBufferPercentage !== undefined ? data.fxBufferPercentage : campaign.fxBufferPercentage, // Update buffer
     updatedAt: new Date().toISOString(),
   };
   campaignsStore[campaignIndex] = updatedCampaign;
-  console.log(`[CAMPAIGN_SERVICE_INFO] Campaign updated: ${updatedCampaign.name}`);
+  console.log(`[CAMPAIGN_SERVICE_INFO] Campaign updated: ${updatedCampaign.name}, FX Buffer: ${updatedCampaign.fxBufferPercentage}`);
 
-  // Publish CampaignUpdated event
   const campaignUpdatedEvent = {
     eventType: 'CampaignUpdated',
     timestamp: new Date().toISOString(),
     payload: {
       campaignId: updatedCampaign.id,
-      updatedFields: Object.keys(data), // List of fields that were part of the update request
-      newData: updatedCampaign, // Send the full updated campaign object
+      updatedFields: Object.keys(data), 
+      newData: updatedCampaign, 
     }
   };
   await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(campaignUpdatedEvent) }]);
-  // await publishRabbitMQMessage(RABBITMQ_EXCHANGE_MAIN, 'campaign.updated', campaignUpdatedEvent);
 
   return updatedCampaign;
 }
@@ -214,7 +216,6 @@ export async function deleteCampaignService(id: string, currentUserId: string, u
   const deletedCampaign = campaignsStore.splice(campaignIndex, 1)[0];
   console.log(`[CAMPAIGN_SERVICE_INFO] Campaign deleted: ${deletedCampaign.name}`);
 
-  // Publish CampaignDeleted event
   const campaignDeletedEvent = {
     eventType: 'CampaignDeleted',
     timestamp: new Date().toISOString(),
@@ -225,7 +226,6 @@ export async function deleteCampaignService(id: string, currentUserId: string, u
     }
   };
   await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(campaignDeletedEvent) }]);
-  // await publishRabbitMQMessage(RABBITMQ_EXCHANGE_MAIN, 'campaign.deleted', campaignDeletedEvent);
 
   return true;
 }
@@ -277,7 +277,6 @@ export async function addImpactStoryToCampaignService(
   campaignsStore[campaignIndex].updatedAt = new Date().toISOString();
   console.log(`[CAMPAIGN_SERVICE_INFO] Impact story "${newStory.title}" added to campaign ${campaignsStore[campaignIndex].name}`);
 
-  // Publish ImpactStoryAdded event
   const impactStoryAddedEvent = {
     eventType: 'ImpactStoryAdded',
     timestamp: new Date().toISOString(),
@@ -286,13 +285,11 @@ export async function addImpactStoryToCampaignService(
       campaignId: newStory.campaignId,
       title: newStory.title,
       summary: newStory.summary,
-      mediaUrl: newStory.mediaUrl, // or mediaDataUri if preferred for event
+      mediaUrl: newStory.mediaUrl, 
       postedBy: newStory.postedBy,
     }
   };
   await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(impactStoryAddedEvent) }]);
-  // await publishRabbitMQMessage(RABBITMQ_EXCHANGE_MAIN, 'campaign.impact_story.added', impactStoryAddedEvent);
-
 
   return newStory;
 }
@@ -305,5 +302,3 @@ export async function clearCampaignsByOrganizer(organizerId: string): Promise<vo
         console.log(`[CAMPAIGN_SERVICE_INFO] Deleted ${numDeleted} campaigns organized by user ${organizerId}.`);
     }
 }
-
-

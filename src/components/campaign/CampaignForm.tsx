@@ -1,3 +1,4 @@
+
 // src/components/campaign/CampaignForm.tsx
 "use client";
 
@@ -22,8 +23,8 @@ import { useCampaignsContext } from "@/contexts/CampaignsContext";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import type { Campaign } from "@/lib/types";
-import { useState } from "react";
-import { Loader2, Link as LinkIcon, RefreshCwIcon, ShieldAlert, MessageSquareText } from "lucide-react"; 
+import React, { useState } from "react"; // Added React import
+import { Loader2, Link as LinkIcon, RefreshCwIcon, ShieldAlert, MessageSquareText, Percent } from "lucide-react"; 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -36,20 +37,20 @@ const campaignFormSchema = z.object({
   name: z.string().min(5, "Campaign name must be at least 5 characters long."),
   description: z.string().min(20, "Description must be at least 20 characters long.").max(500, "Description must be less than 500 characters."),
   goalAmount: z.coerce.number().positive("Goal amount must be a positive number."),
-  creatorName: z.string().min(2, "Your name must be at least 2 characters long."), // Sensitive PII
+  creatorName: z.string().min(2, "Your name must be at least 2 characters long."), 
   currency: z.string().min(3, "Currency code must be 3 characters").max(3, "Currency code must be 3 characters").default("KES"),
   category: z.string().min(3, "Category is required.").default("General"),
-  startDate: z.string().optional().refine(val => !val || !isNaN(Date.parse(val)), { // Optional: if not provided, defaults to now.
+  startDate: z.string().optional().refine(val => !val || !isNaN(Date.parse(val)), { 
     message: "Start date must be a valid date string."
   }),
   endDate: z.string().optional().refine(val => !val || !isNaN(Date.parse(val)), {
     message: "End date must be a valid date string."
-  }).refine(val => !val || new Date(val) > new Date(), { // If end date is provided, it must be in the future.
+  }).refine(val => !val || new Date(val) > new Date(), { 
     message: "End date must be in the future."
   }),
   coverImage: z.string().url("Must be a valid URL for cover image").optional().or(z.literal('')),
   isGroupOnly: z.boolean().default(false).optional(),
-  whatsAppGroupId: z.string().optional().or(z.literal('')), // Potentially sensitive
+  whatsAppGroupId: z.string().optional().or(z.literal('')), 
   whatsAppGroupInviteLink: z.string()
     .optional()
     .or(z.literal(''))
@@ -58,22 +59,22 @@ const campaignFormSchema = z.object({
     }),
   allowsRecurringDonations: z.boolean().default(true).optional(),
   sendDonationUpdatesToGroup: z.boolean().default(true).optional(),
+  fxBufferPercentage: z.coerce.number().min(0, "FX Buffer cannot be negative.").max(100, "FX Buffer cannot exceed 100%.").optional().describe("Override global FX buffer. E.g., 5 for 5%."),
   agreedToTerms: z.boolean().refine(val => val === true, {
     message: "You must agree to the terms and privacy policy."
   }), 
 }).refine(data => {
   if (data.isGroupOnly && (!data.whatsAppGroupId || data.whatsAppGroupId.length < 5) && !data.whatsAppGroupInviteLink) {
     // Validation for group-only campaigns: recommend providing group ID or invite link.
-    // This specific refine was for a general message, can be made more specific or handled by individual field validations.
   }
   if (data.startDate && data.endDate && new Date(data.endDate) <= new Date(data.startDate)) {
-    form.setError("endDate", { message: "End date must be after the start date." }); // Example of setting error directly
+    form.setError("endDate", { message: "End date must be after the start date." }); 
     return false;
   }
   return true; 
 }, {
   message: "For group-only campaigns, providing a WhatsApp Group ID and/or Invite Link is highly recommended for integration. Also, end date must be after start date.",
-  path: ["isGroupOnly"], // General path, or ["endDate"] if specific to date validation
+  path: ["isGroupOnly"], 
 });
 
 type CampaignFormValues = z.infer<typeof campaignFormSchema>;
@@ -112,7 +113,7 @@ export function CampaignForm() {
       creatorName: "",
       currency: "KES",
       category: "General",
-      startDate: format(new Date(), 'yyyy-MM-dd'), // Default start date to today
+      startDate: format(new Date(), 'yyyy-MM-dd'), 
       endDate: "",
       coverImage: "",
       isGroupOnly: false,
@@ -120,6 +121,7 @@ export function CampaignForm() {
       whatsAppGroupInviteLink: "",
       allowsRecurringDonations: true,
       sendDonationUpdatesToGroup: true,
+      fxBufferPercentage: undefined,
       agreedToTerms: false, 
     },
   });
@@ -133,15 +135,14 @@ export function CampaignForm() {
     console.log("[FORM_KYC_NOTE] Creator details collected are minimal. Production systems would require more robust creator verification.");
     
     try {
-      // Campaign status is determined by the createCampaignAction based on dates
-      const campaignData: Omit<Campaign, "id" | "currentAmount" | "donations" | "impactStories" | "status" | "startDate"> & { startDate?: string } = {
+      const campaignDataForAction = {
         name: values.name,
         description: values.description,
         goalAmount: values.goalAmount,
         creatorName: values.creatorName, 
         currency: values.currency,
         category: values.category,
-        startDate: values.startDate ? new Date(values.startDate).toISOString() : undefined, // Pass as ISO string or undefined
+        startDate: values.startDate ? new Date(values.startDate).toISOString() : undefined, 
         endDate: values.endDate ? new Date(values.endDate).toISOString() : undefined,
         coverImage: values.coverImage || `https://picsum.photos/seed/${values.name.replace(/\s+/g, '-')}/600/400`, 
         isGroupOnly: values.isGroupOnly,
@@ -149,9 +150,10 @@ export function CampaignForm() {
         whatsAppGroupInviteLink: values.isGroupOnly ? values.whatsAppGroupInviteLink : undefined,
         allowsRecurringDonations: values.allowsRecurringDonations,
         sendDonationUpdatesToGroup: values.isGroupOnly ? values.sendDonationUpdatesToGroup : false,
+        fxBufferPercentage: values.fxBufferPercentage, // Pass as percentage
       };
       
-      const newCampaign = await createCampaignAction(campaignData);
+      const newCampaign = await createCampaignAction(campaignDataForAction);
       addCampaignToContext(newCampaign); 
 
       toast({
@@ -323,7 +325,7 @@ export function CampaignForm() {
                       <Input 
                         type="date" {...field} 
                         value={field.value ? format(new Date(field.value), 'yyyy-MM-dd') : ""}
-                        min={format(new Date(), 'yyyy-MM-dd')} // Optional: prevent past start dates
+                        min={format(new Date(), 'yyyy-MM-dd')} 
                       />
                     </FormControl>
                     <FormDescription>When the campaign will officially start. Defaults to today.</FormDescription>
@@ -360,6 +362,33 @@ export function CampaignForm() {
                     <Input type="url" placeholder="https://example.com/image.jpg" {...field} />
                   </FormControl>
                    <FormDescription>Link to an image for your campaign. If blank, a placeholder will be used.</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="fxBufferPercentage"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Optional: FX Buffer Percentage</FormLabel>
+                  <FormControl>
+                    <div className="flex items-center gap-2">
+                       <Percent className="h-5 w-5 text-muted-foreground" />
+                       <Input 
+                          type="number" 
+                          placeholder="e.g., 5 (for 5%)" 
+                          {...field} 
+                          value={field.value === undefined ? '' : field.value}
+                          onChange={e => field.onChange(e.target.value === '' ? undefined : parseFloat(e.target.value))}
+                        />
+                    </div>
+                  </FormControl>
+                  <FormDescription>
+                    Set a specific FX buffer for this campaign if it involves international donations (0-100).
+                    If blank, the global default buffer will be used.
+                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
@@ -526,3 +555,4 @@ export function CampaignForm() {
     </Card>
   );
 }
+
