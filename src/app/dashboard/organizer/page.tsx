@@ -13,7 +13,7 @@ import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
-import { Eye, Edit3, BarChart2, Loader2, AlertTriangle } from 'lucide-react';
+import { Eye, Edit3, BarChart2, Loader2, AlertTriangle, FileText as AddStoryIcon } from 'lucide-react'; // Added FileText as AddStoryIcon
 import { formatDistanceToNow, parseISO } from 'date-fns';
 import { getCurrentUser } from '@/lib/auth'; // Assuming this function can be called client-side or adapted
 
@@ -162,6 +162,9 @@ export default function OrganizerDashboardPage() {
                                 <Button variant="ghost" size="icon" asChild title="View Public Page">
                                     <Link href={`/campaigns/${campaign.id}`}><Eye className="h-4 w-4" /></Link>
                                 </Button>
+                                <Button variant="ghost" size="icon" asChild title="Add Impact Story">
+                                    <Link href={`/campaigns/${campaign.id}#impact-story-form`}><AddStoryIcon className="h-4 w-4" /></Link>
+                                </Button>
                                 {/* Placeholder for future actions */}
                                 <Button variant="ghost" size="icon" title="Edit Campaign (Coming Soon)" disabled> 
                                     <Edit3 className="h-4 w-4" />
@@ -186,3 +189,4 @@ export default function OrganizerDashboardPage() {
     </AppLayout>
   );
 }
+

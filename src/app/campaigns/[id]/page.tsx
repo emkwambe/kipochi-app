@@ -1,3 +1,4 @@
+
 // src/app/campaigns/[id]/page.tsx
 "use client";
 
@@ -272,7 +273,7 @@ export default function CampaignDetailPage() {
               </CardContent>
             </Card>
 
-            <Card>
+            <Card id="impact-story-form"> {/* Added id here */}
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><Info className="h-6 w-6 text-primary"/> Impact Stories</CardTitle>
                 <CardDescription>Updates on how your contributions are making a difference.</CardDescription>
@@ -383,3 +384,4 @@ export default function CampaignDetailPage() {
     </AppLayout>
   );
 }
+
