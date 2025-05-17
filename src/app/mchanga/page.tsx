@@ -55,13 +55,14 @@ import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import Link from 'next/link';
 import { CampaignAnalyticsDashboard } from '@/components/analytics/CampaignAnalyticsDashboard';
-import { runReconciliationAction, createCampaignAction, loginUserAction, logoutUserAction, registerUserAction, updateUserRoleAction, getFxSettingsAction, updateFxSettingsAction } from '@/lib/actions';
+import { runReconciliationAction, createCampaignAction, loginUserAction, logoutUserAction, registerUserAction, updateUserRoleAction, getFxSettingsAction, updateFxSettingsAction, getAllUsersAction } from '@/lib/actions';
 import { format, subMonths, startOfDay, endOfDay, isPast, isFuture, parseISO, formatDistanceToNow } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 // Removed AppLayout import
 import { PageHeader } from '@/components/layout/PageHeader'; 
 import { useRouter } from 'next/navigation'; 
+import { getExchangeRates } from '@/services/fxService'; // Import getExchangeRates
 
 const paymentGatewaysForRecon = ["M-Pesa", "Airtel Money", "Card", "PayPal", "WorldRemit", "NALA", "Sendwave"];
 
@@ -501,6 +502,8 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
     const [adminEmailForNotifications, setAdminEmailForNotifications] = useState('admin-alerts@kipochi.app');
 
     const [fxSettings, setFxSettings] = useState<FxSettings | null>(null);
+    const [fxRates, setFxRates] = useState<FxRate[]>([]);
+    const [isLoadingFxRates, setIsLoadingFxRates] = useState(false);
     const [fxLoading, setFxLoading] = useState<boolean>(false);
     const [updatedGlobalBuffer, setUpdatedGlobalBuffer] = useState<number>(0);
 
@@ -518,6 +521,7 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
         whatsAppGroupInviteLink?: string; 
         coverImage?: string;
         allowsRecurringDonations: boolean;
+        fxBufferPercentage?: number;
     }
     const initialNewCampaignState: NewCampaignFormState = {
         name: '',
@@ -532,6 +536,7 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
         whatsAppGroupInviteLink: '', 
         coverImage: '',
         allowsRecurringDonations: true,
+        fxBufferPercentage: undefined,
     };
     const [newCampaign, setNewCampaign] = useState<NewCampaignFormState>(initialNewCampaignState);
     const watchNewCampaignStartDate = newCampaign.startDate;
@@ -548,7 +553,8 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
           async function fetchUserOnClient() {
             setAuthLoading(true);
             try {
-              const userResult = await loginUserAction({ email: '', password: ''}); 
+              // Attempt to get user details, if no active session, getCurrentUser will return null
+              const userResult = await loginUserAction({ email: '', password: ''}); // This action should ideally just get current session
               setCurrentUser(userResult.user || null); 
             } catch (error) {
               console.error("Error fetching current user for Mchanga page:", error);
@@ -570,18 +576,49 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
         logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'VIEW_MCHANGA_PAGE', 'VIEWED');
         if (currentUser) {
             setShowAuthForms(false); 
-        }
-         if (currentUser?.role === 'admin') {
-            import('@/services/userService').then(service => service.getAllUsers()).then(setAllUsers);
-            setFxLoading(true);
-            getFxSettingsAction().then(settings => {
-                setFxSettings(settings);
-                setUpdatedGlobalBuffer(settings.globalBufferPercentage);
-            }).catch(err => {
-                toast({ title: "Error fetching FX settings", description: err.message, variant: "destructive" });
-            }).finally(() => setFxLoading(false));
+             if (currentUser.role === 'admin') {
+                getAllUsersAction().then(setAllUsers).catch(err => {
+                    toast({ title: "Error fetching users", description: err.message, variant: "destructive" });
+                });
+            }
         }
     }, [currentUser, toast]);
+
+    const fetchAndSetFxRates = useCallback(async () => {
+        if (currentUser?.role === 'admin') {
+            setIsLoadingFxRates(true);
+            try {
+                const rates = await getExchangeRates();
+                setFxRates(rates);
+            } catch (error: any) {
+                toast({ title: "Error Fetching FX Rates", description: error.message, variant: "destructive" });
+            } finally {
+                setIsLoadingFxRates(false);
+            }
+        }
+    }, [currentUser, toast]);
+
+    const fetchAndSetFxSettings = useCallback(async () => {
+        if (currentUser?.role === 'admin') {
+            setFxLoading(true);
+            try {
+                const settings = await getFxSettingsAction();
+                setFxSettings(settings);
+                setUpdatedGlobalBuffer(settings.globalBufferPercentage); // Assuming percentage 0-100
+                setFxRates(settings.rates); // Also set rates from settings for initial load
+            } catch (err: any) {
+                toast({ title: "Error fetching FX settings", description: err.message, variant: "destructive" });
+            } finally {
+                setFxLoading(false);
+            }
+        }
+    }, [currentUser, toast]);
+
+    useEffect(() => {
+      if (currentUser?.role === 'admin') {
+        fetchAndSetFxSettings(); // Fetch both settings and initial rates
+      }
+    }, [currentUser, fetchAndSetFxSettings]);
 
 
     const handleLogin = async () => {
@@ -621,7 +658,10 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
         logAuditFrontend(currentUser.id, currentUser.role, 'LOGOUT_ATTEMPT', 'ATTEMPTED');
         await logoutUserAction();
         setCurrentUser(null);
-        setShowAuthForms(true);
+        setShowAuthForms(true); // Show auth forms after logout
+        setSelectedCampaignId(null); // Reset selected campaign
+        setShowCreateCampaign(false); // Hide create campaign form
+        setLastReconReport(null); // Clear recon report
         toast({ title: "Logged Out", description: "You have been successfully logged out." });
         logAuditFrontend(currentUser.id, currentUser.role, 'LOGOUT', 'SUCCESS');
     };
@@ -670,6 +710,7 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
             whatsAppGroupId: newCampaign.isGroupOnly ? newCampaign.whatsAppGroupId : undefined,
             whatsAppGroupInviteLink: newCampaign.isGroupOnly ? newCampaign.whatsAppGroupInviteLink : undefined,
             allowsRecurringDonations: newCampaign.allowsRecurringDonations,
+            fxBufferPercentage: newCampaign.fxBufferPercentage, // Pass as percentage
         };
         
         try {
@@ -805,13 +846,14 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
         logAuditFrontend(currentUser.id, currentUser.role, 'UPDATE_FX_SETTINGS_ATTEMPT', 'ATTEMPTED', 'fx_settings', undefined, { globalBuffer: updatedGlobalBuffer });
         
         const inputData = {
-            globalBufferPercentage: updatedGlobalBuffer,
+            globalBufferPercentage: updatedGlobalBuffer, // Assuming this is a percentage like 5 for 5%
         };
 
         try {
             const updatedSettings = await updateFxSettingsAction(inputData);
-            setFxSettings(updatedSettings);
+            setFxSettings(updatedSettings); // This will update fxSettings which includes the rates
             setUpdatedGlobalBuffer(updatedSettings.globalBufferPercentage);
+            setFxRates(updatedSettings.rates); // Update fxRates state as well if separate
             toast({ title: "FX Settings Updated", description: `Global buffer set to ${updatedSettings.globalBufferPercentage}%.` });
             logAuditFrontend(currentUser.id, currentUser.role, 'UPDATE_FX_SETTINGS', 'SUCCESS', 'fx_settings', undefined, { newGlobalBuffer: updatedSettings.globalBufferPercentage });
         } catch (error: any) {
@@ -909,6 +951,9 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
             </h1>
              {currentUser && ( 
                 <div className="flex items-center gap-2">
+                     <span className="text-sm text-muted-foreground hidden sm:inline">
+                        Welcome, <span className="font-medium text-foreground">{currentUser.name}</span> ({currentUser.role})
+                    </span>
                     <Button onClick={handleLogout} variant="outline" size="sm">
                         <LogOut className="mr-1 h-4 w-4"/> Logout
                     </Button>
@@ -919,6 +964,9 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
             <Tabs defaultValue="campaigns" className="w-full" 
                 onValueChange={(tabValue) => {
                     logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'SWITCH_MCHANGA_TAB', 'VIEWED', 'tab', tabValue);
+                    if (tabValue === 'fxManagement') {
+                        fetchAndSetFxSettings(); // Fetch/refresh rates when FX tab is selected
+                    }
                 }}
             >
                 <TabsList className="mb-4 grid w-full grid-cols-2 sm:grid-cols-6">
@@ -1036,6 +1084,33 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
                                             onChange={(e) => setNewCampaign({ ...newCampaign, coverImage: e.target.value })}
                                             disabled={isCreatingCampaign}
                                         />
+                                         <FormField
+                                            control={form.control} // Assuming 'form' is from useForm
+                                            name="fxBufferPercentage" // Matches your zod schema
+                                            render={({ field }) => (
+                                            <FormItem>
+                                                <FormLabel>Optional: FX Buffer Percentage</FormLabel>
+                                                <FormControl>
+                                                <div className="flex items-center gap-2">
+                                                    <Percent className="h-5 w-5 text-muted-foreground" />
+                                                    <Input 
+                                                        type="number" 
+                                                        placeholder="e.g., 5 (for 5%)" 
+                                                        {...field}
+                                                        value={newCampaign.fxBufferPercentage === undefined ? '' : newCampaign.fxBufferPercentage}
+                                                        onChange={e => setNewCampaign({...newCampaign, fxBufferPercentage: e.target.value === '' ? undefined : parseFloat(e.target.value)})}
+                                                        disabled={isCreatingCampaign}
+                                                    />
+                                                </div>
+                                                </FormControl>
+                                                <FormDescription>
+                                                    Campaign-specific FX buffer (0-100%). Overrides global default.
+                                                </FormDescription>
+                                                <FormMessage />
+                                            </FormItem>
+                                            )}
+                                        />
+
 
                                         <div className="flex items-center space-x-2 pt-2">
                                             <Checkbox 
@@ -1148,7 +1223,7 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
                                 <CardDescription>List of users in the Kipochi platform. (Admin view)</CardDescription>
                             </CardHeader>
                             <CardContent>
-                                {allUsers.map((u) => (
+                                {allUsers.length > 0 ? allUsers.map((u) => (
                                     <div key={u.id} className="mb-4 p-4 border rounded-lg shadow-sm hover:shadow-md transition-shadow bg-card">
                                         <div className="font-semibold text-foreground">{u.name} (ID: {u.id})</div>
                                         <div className="text-sm text-muted-foreground">Email: {u.email}</div>
@@ -1160,7 +1235,7 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
                                             setNewRoleForUser(u.role);
                                         }}>Change Role</Button>
                                     </div>
-                                ))}
+                                )) : <p className="text-muted-foreground">No users found or an error occurred.</p>}
                                  {userToEditRole && (
                                     <Card className="mt-4 p-4">
                                         <CardTitle className="text-lg">Change Role for {userToEditRole.name}</CardTitle>
@@ -1271,24 +1346,33 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
                                     <>
                                         <div>
                                             <h3 className="text-lg font-semibold mb-2 text-foreground">Simulated Exchange Rates</h3>
-                                            <Table>
-                                                <TableHeader>
-                                                    <TableRow>
-                                                        <TableHead>Currency Pair</TableHead>
-                                                        <TableHead className="text-right">Rate</TableHead>
-                                                        <TableHead>Last Updated</TableHead>
-                                                    </TableRow>
-                                                </TableHeader>
-                                                <TableBody>
-                                                    {fxSettings.rates.map(rate => (
-                                                        <TableRow key={rate.pair}>
-                                                            <TableCell>{rate.pair}</TableCell>
-                                                            <TableCell className="text-right">{rate.rate.toFixed(4)}</TableCell>
-                                                            <TableCell>{formatDistanceToNow(parseISO(rate.lastUpdated), { addSuffix: true })}</TableCell>
+                                            {isLoadingFxRates ? (
+                                                <div className="flex items-center justify-center p-4">
+                                                    <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                                                    <p className="ml-2 text-muted-foreground">Loading current rates...</p>
+                                                </div>
+                                            ) : fxRates.length > 0 ? (
+                                                <Table>
+                                                    <TableHeader>
+                                                        <TableRow>
+                                                            <TableHead>Currency Pair</TableHead>
+                                                            <TableHead className="text-right">Rate</TableHead>
+                                                            <TableHead>Last Updated</TableHead>
                                                         </TableRow>
-                                                    ))}
-                                                </TableBody>
-                                            </Table>
+                                                    </TableHeader>
+                                                    <TableBody>
+                                                        {fxRates.map(rate => (
+                                                            <TableRow key={rate.pair}>
+                                                                <TableCell>{rate.pair}</TableCell>
+                                                                <TableCell className="text-right">{rate.rate.toFixed(4)}</TableCell>
+                                                                <TableCell>{formatDistanceToNow(parseISO(rate.lastUpdated), { addSuffix: true })}</TableCell>
+                                                            </TableRow>
+                                                        ))}
+                                                    </TableBody>
+                                                </Table>
+                                            ) : (
+                                                <p className="text-muted-foreground text-center">No FX rates available currently.</p>
+                                            )}
                                             <p className="text-xs text-muted-foreground mt-1">Note: These rates are for simulation and demonstration purposes only. Real applications integrate with live FX APIs.</p>
                                         </div>
                                         
