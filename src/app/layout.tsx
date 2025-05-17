@@ -1,10 +1,13 @@
+
+import React from 'react'; // Added this line
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { Toaster } from "@/components/ui/toaster";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { CampaignsProvider } from '@/contexts/CampaignsContext';
-import type { Campaign, CampaignStatus } from '@/lib/types'; // Import Campaign type
+import type { Campaign, CampaignStatus, UserProfile } from '@/lib/types'; // Import UserProfile
+import { getCurrentUser } from '@/lib/auth'; // Import getCurrentUser
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -41,6 +44,7 @@ async function getInitialCampaignsData(): Promise<Campaign[]> {
       description: 'Help us send 50 children in Kibera to school this year. Every shilling counts towards books, uniforms, and tuition for these bright young minds. Join us in making a difference in their lives and empowering the next generation through education.',
       goalAmount: 500000,
       currentAmount: 125000,
+      creatorId: 'user-mchanga-admin', // Added for organizer dashboard
       creatorName: 'Alice Wangari',
       startDate: new Date(2024, 5, 1).toISOString(), // June 1, 2024
       endDate: new Date(2024, 11, 31).toISOString(), // Dec 31, 2024
@@ -80,6 +84,7 @@ async function getInitialCampaignsData(): Promise<Campaign[]> {
       description: 'Our community clinic in Maji Moto needs vital medical equipment to provide better healthcare. We are fundraising for a new ultrasound machine and basic diagnostic tools. Your support can save lives.',
       goalAmount: 1200000,
       currentAmount: 450000,
+      creatorId: 'another-organizer-id', // Added for organizer dashboard
       creatorName: 'Dr. David Okello',
       startDate: new Date(2024, 6, 1).toISOString(), // July 1, 2024
       currency: 'KES',
@@ -100,6 +105,7 @@ async function getInitialCampaignsData(): Promise<Campaign[]> {
       description: 'Planning a workshop to teach coding skills to youth.',
       goalAmount: 200000,
       currentAmount: 0,
+      creatorId: 'user-mchanga-admin',
       creatorName: 'Tech Innovators Kenya',
       startDate: new Date(2025, 0, 15).toISOString(), // Jan 15, 2025
       endDate: new Date(2025, 2, 15).toISOString(), // Mar 15, 2025
@@ -118,6 +124,7 @@ async function getInitialCampaignsData(): Promise<Campaign[]> {
       description: 'Emergency fund for flood victims in early 2024.',
       goalAmount: 300000,
       currentAmount: 350000, // Exceeded goal
+      creatorId: 'another-organizer-id',
       creatorName: 'Community Response Team',
       startDate: new Date(2024, 0, 1).toISOString(), // Jan 1, 2024
       endDate: new Date(2024, 2, 28).toISOString(), // Mar 28, 2024 (Past)
@@ -160,13 +167,15 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const initialCampaignsData = await getInitialCampaignsData();
+  const currentUser = await getCurrentUser(); // Fetch current user
 
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}>
         <CampaignsProvider initialData={initialCampaignsData}>
           <SidebarProvider defaultOpen={true}>
-            {children}
+            {/* Pass currentUser to a client component wrapper if AppLayout itself needs to be client */}
+            {React.cloneElement(children as React.ReactElement, { currentUser })}
           </SidebarProvider>
         </CampaignsProvider>
         <Toaster />

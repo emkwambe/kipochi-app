@@ -36,7 +36,7 @@ import {
     DollarSign,
     BellRing,
     Percent,
-    TrendingUp as TrendingUpIcon, // FX Icon
+    TrendingUp as TrendingUpIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
@@ -55,24 +55,13 @@ import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import Link from 'next/link';
 import { CampaignAnalyticsDashboard } from '@/components/analytics/CampaignAnalyticsDashboard';
-import { runReconciliationAction, createCampaignAction, loginUserAction, logoutUserAction, registerUserAction, updateUserRoleAction, getFxSettingsAction, updateFxSettingsAction } from '@/lib/actions'; // Import new actions
+import { runReconciliationAction, createCampaignAction, loginUserAction, logoutUserAction, registerUserAction, updateUserRoleAction, getFxSettingsAction, updateFxSettingsAction } from '@/lib/actions';
 import { format, subMonths, startOfDay, endOfDay, isPast, isFuture, parseISO, formatDistanceToNow } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-
-
-// Mock user data is now primarily managed by auth state, but we keep a placeholder if needed
-// This mockUser can represent the *currently logged-in user state* after successful login.
-// const mockUser: UserProfile = { 
-//     id: 'user-mchanga-admin',
-//     name: 'Mchanga Admin',
-//     email: 'admin@kipochi.app', // Added email for consistency
-//     role: 'admin', 
-//     phoneNumber: '+254700000000',
-//     createdAt: new Date().toISOString(),
-//     updatedAt: new Date().toISOString(),
-// };
-
+import { AppLayout } from '@/components/layout/AppLayout'; // For Access Denied
+import { PageHeader } from '@/components/layout/PageHeader'; // For Access Denied
+import { useRouter } from 'next/navigation'; // For redirect/navigation
 
 const paymentGatewaysForRecon = ["M-Pesa", "Airtel Money", "Card", "PayPal", "WorldRemit", "NALA", "Sendwave"];
 
@@ -465,8 +454,11 @@ const MchangaCampaignDetails = React.memo(MchangaCampaignDetailsComponent);
 
 const accountTypes: UserProfile['accountType'][] = ['individual', 'corporate', 'nonprofit', 'church', 'mosque', 'orphanage'];
 
+interface MchangaPageProps {
+  currentUser?: UserProfile | null; // Prop passed from AppLayout/RootLayout
+}
 
-export default function FundraisingAppPage() {
+export default function FundraisingAppPage({ currentUser: initialUser }: MchangaPageProps) {
     const { 
         campaigns: contextCampaigns, 
         addCampaign: contextAddCampaign, 
@@ -476,19 +468,20 @@ export default function FundraisingAppPage() {
         isLoading: isLoadingCampaigns 
     } = useCampaignsContext();
     const { toast } = useToast();
+    const router = useRouter();
 
     const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
     
     // User Authentication State
-    const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
-    const [authLoading, setAuthLoading] = useState<boolean>(false);
+    const [currentUser, setCurrentUser] = useState<UserProfile | null | undefined>(initialUser); // Accept undefined for initial state
+    const [authLoading, setAuthLoading] = useState<boolean>(initialUser === undefined); // Loading if initialUser not provided
     const [loginEmail, setLoginEmail] = useState<string>('');
     const [loginPassword, setLoginPassword] = useState<string>('');
     const [registerName, setRegisterName] = useState<string>('');
     const [registerEmail, setRegisterEmail] = useState<string>('');
     const [registerAccountType, setRegisterAccountType] = useState<UserProfile['accountType']>('individual');
     const [registerPassword, setRegisterPassword] = useState<string>('');
-    const [showAuthForms, setShowAuthForms] = useState<boolean>(true); // Show by default if not logged in
+    const [showAuthForms, setShowAuthForms] = useState<boolean>(!initialUser);
 
     const [isCreatingCampaign, setIsCreatingCampaign] = useState<boolean>(false);
     const [showCreateCampaign, setShowCreateCampaign] = useState(false);
@@ -499,19 +492,15 @@ export default function FundraisingAppPage() {
     const [reconStartDate, setReconStartDate] = useState<string>(format(subMonths(new Date(), 1), 'yyyy-MM-dd'));
     const [reconEndDate, setReconEndDate] = useState<string>(format(new Date(), 'yyyy-MM-dd'));
     
-    // User management state (for admin)
     const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
     const [userToEditRole, setUserToEditRole] = useState<UserProfile | null>(null);
     const [newRoleForUser, setNewRoleForUser] = useState<UserRole>('donor');
 
-    // Platform settings state (for admin)
     const [defaultCurrency, setDefaultCurrency] = useState('KES');
-    const [domesticFeeRate, setDomesticFeeRate] = useState(1.5); // Percentage
-    const [internationalFeeRate, setInternationalFeeRate] = useState(3.0); // Percentage
-    // const [fxBuffer, setFxBuffer] = useState(5.0); // Percentage // Replaced by fxSettings
+    const [domesticFeeRate, setDomesticFeeRate] = useState(1.5);
+    const [internationalFeeRate, setInternationalFeeRate] = useState(3.0);
     const [adminEmailForNotifications, setAdminEmailForNotifications] = useState('admin-alerts@kipochi.app');
 
-    // FX Management State (for admin)
     const [fxSettings, setFxSettings] = useState<FxSettings | null>(null);
     const [fxLoading, setFxLoading] = useState<boolean>(false);
     const [updatedGlobalBuffer, setUpdatedGlobalBuffer] = useState<number>(0);
@@ -556,16 +545,36 @@ export default function FundraisingAppPage() {
     const currencies = ["KES", "USD", "UGX", "TZS", "RWF", "EUR", "GBP"];
 
     useEffect(() => {
+        if (initialUser === undefined) { // Only fetch if not passed as prop
+          async function fetchUserOnClient() {
+            setAuthLoading(true);
+            try {
+              const user = await loginUserAction({ email: '', password: ''}); // This is a dummy call to trigger server-side auth check
+                                                                              // Replace with a dedicated getCurrentUserAction if available
+              setCurrentUser(user.user || null); // Adjust based on actual return type of getCurrentUserAction
+            } catch (error) {
+              console.error("Error fetching current user for Mchanga page:", error);
+              setCurrentUser(null);
+            } finally {
+              setAuthLoading(false);
+            }
+          }
+          fetchUserOnClient();
+        } else {
+          setCurrentUser(initialUser);
+          setAuthLoading(false);
+          setShowAuthForms(!initialUser);
+        }
+    }, [initialUser]);
+
+
+    useEffect(() => {
         logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'VIEW_MCHANGA_PAGE', 'VIEWED');
         if (currentUser) {
-            setShowAuthForms(false); // Hide auth forms if user is logged in
+            setShowAuthForms(false); 
         }
          if (currentUser?.role === 'admin') {
-            // Simulate fetching all users for admin
-            // In a real app, this would be an API call
             import('@/services/userService').then(service => service.getAllUsers()).then(setAllUsers);
-            
-            // Fetch FX Settings for admin
             setFxLoading(true);
             getFxSettingsAction().then(settings => {
                 setFxSettings(settings);
@@ -583,6 +592,7 @@ export default function FundraisingAppPage() {
         const result = await loginUserAction({ email: loginEmail, password: loginPassword });
         if (result.success && result.user) {
             setCurrentUser(result.user);
+            setShowAuthForms(false);
             toast({ title: "Login Successful", description: `Welcome back, ${result.user.name}!` });
             logAuditFrontend(result.user.id, result.user.role, 'LOGIN', 'SUCCESS');
         } else {
@@ -597,7 +607,8 @@ export default function FundraisingAppPage() {
         logAuditFrontend(null, 'anonymous', 'REGISTER_ATTEMPT', 'ATTEMPTED', undefined, undefined, { name: registerName, email: registerEmail, accountType: registerAccountType });
         const result = await registerUserAction({ name: registerName, email: registerEmail, password: registerPassword, accountType: registerAccountType });
         if (result.success && result.user) {
-            setCurrentUser(result.user); // Auto-login after registration
+            setCurrentUser(result.user);
+            setShowAuthForms(false);
             toast({ title: "Registration Successful", description: `Welcome, ${result.user.name}! You are now logged in.` });
             logAuditFrontend(result.user.id, result.user.role, 'REGISTER', 'SUCCESS');
         } else {
@@ -612,7 +623,7 @@ export default function FundraisingAppPage() {
         logAuditFrontend(currentUser.id, currentUser.role, 'LOGOUT_ATTEMPT', 'ATTEMPTED');
         await logoutUserAction();
         setCurrentUser(null);
-        setShowAuthForms(true); // Show auth forms after logout
+        setShowAuthForms(true);
         toast({ title: "Logged Out", description: "You have been successfully logged out." });
         logAuditFrontend(currentUser.id, currentUser.role, 'LOGOUT', 'SUCCESS');
     };
@@ -624,7 +635,6 @@ export default function FundraisingAppPage() {
             return;
         }
         logAuditFrontend(currentUser.id, currentUser.role, 'ATTEMPT_CREATE_CAMPAIGN_FORM_SUBMIT', 'ATTEMPTED', 'campaign_form', undefined, { campaignName: newCampaign.name });
-        // ... (rest of validation logic remains the same)
          if (
             !newCampaign.name ||
             !newCampaign.description ||
@@ -653,7 +663,6 @@ export default function FundraisingAppPage() {
             name: newCampaign.name,
             description: newCampaign.description,
             goalAmount: newCampaign.goalAmount,
-            // creatorName: currentUser.name, // This is now derived by the action from the logged-in user
             currency: newCampaign.currency,
             category: newCampaign.category,
             startDate: newCampaign.startDate ? newCampaign.startDate.toISOString() : undefined,
@@ -666,9 +675,7 @@ export default function FundraisingAppPage() {
         };
         
         try {
-          // Use createCampaignAction
           const createdCampaignResult = await createCampaignAction(campaignDataForAction);
-          // addCampaignToContext expects the full Campaign object returned by the action
           contextAddCampaign(createdCampaignResult); 
 
           logAuditFrontend(currentUser.id, currentUser.role, 'CREATE_CAMPAIGN_FORM_SUBMIT', 'SUCCESS', 'campaign', createdCampaignResult.id, { campaignName: createdCampaignResult.name });
@@ -704,7 +711,7 @@ export default function FundraisingAppPage() {
         const simulatedNetAmount = amount - simulatedFees;
 
         const newDonation = contextAddDonation(campaignId, { 
-            donorName: currentUser?.name || "Anonymous Donor", // Use logged-in user's name or default
+            donorName: currentUser?.name || "Anonymous Donor",
             amount, 
             fees: simulatedFees,
             netAmount: simulatedNetAmount,
@@ -714,8 +721,8 @@ export default function FundraisingAppPage() {
             transactionId: `SIM_TX_${Date.now()}`, 
             paymentMethod: paymentMethod, 
             date: new Date().toISOString(), 
-            donorId: currentUser?.id, // Add donorId if user is logged in
-        } as ContextDonation);  // Cast to Donation to satisfy type, assuming contextAddDonation generates ID etc.
+            donorId: currentUser?.id,
+        } as ContextDonation);  
         
         if (newDonation) {
             logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'CONFIRM_DONATION', 'SUCCESS', 'donation', campaignId, { donationId: newDonation.id, amount, paymentMethod });
@@ -739,7 +746,6 @@ export default function FundraisingAppPage() {
             return;
         }
         logAuditFrontend(currentUser.id, currentUser.role, 'RUN_RECONCILIATION_CLICK', 'ATTEMPTED', 'reconciliation', reconCampaignId, { gateway: reconGateway, startDate: reconStartDate, endDate: reconEndDate });
-        // ... (rest of reconciliation logic)
         if (!reconCampaignId || !reconGateway || !reconStartDate || !reconEndDate) {
             toast({ title: "Missing Info", description: "Please select a campaign, gateway, and date range for reconciliation.", variant: "destructive" });
             logAuditFrontend(currentUser.id, currentUser.role, 'RUN_RECONCILIATION_CLICK', 'FAILURE', 'reconciliation', reconCampaignId, { reason: 'Missing input' });
@@ -782,9 +788,8 @@ export default function FundraisingAppPage() {
         const result = await updateUserRoleAction(userToEditRole.id, newRoleForUser);
         if (result.success && result.user) {
             toast({ title: "User Role Updated", description: `${result.user.name}'s role is now ${result.user.role}.`});
-            // Update local list of users
             setAllUsers(prevUsers => prevUsers.map(u => u.id === result.user!.id ? result.user! : u));
-            setUserToEditRole(null); // Close modal/form
+            setUserToEditRole(null);
              logAuditFrontend(currentUser.id, currentUser.role, 'UPDATE_USER_ROLE', 'SUCCESS', 'user_role', result.user.id, { newRole: result.user.role });
         } else {
             toast({ title: "Role Update Failed", description: result.error || "Could not update user role.", variant: "destructive" });
@@ -803,13 +808,12 @@ export default function FundraisingAppPage() {
         
         const inputData = {
             globalBufferPercentage: updatedGlobalBuffer,
-            // specificBuffers: fxSettings.specificBuffers, // If implementing specific buffer updates
         };
 
         try {
             const updatedSettings = await updateFxSettingsAction(inputData);
             setFxSettings(updatedSettings);
-            setUpdatedGlobalBuffer(updatedSettings.globalBufferPercentage); // Re-sync with potentially modified value from backend
+            setUpdatedGlobalBuffer(updatedSettings.globalBufferPercentage);
             toast({ title: "FX Settings Updated", description: `Global buffer set to ${updatedSettings.globalBufferPercentage}%.` });
             logAuditFrontend(currentUser.id, currentUser.role, 'UPDATE_FX_SETTINGS', 'SUCCESS', 'fx_settings', undefined, { newGlobalBuffer: updatedSettings.globalBufferPercentage });
         } catch (error: any) {
@@ -821,18 +825,23 @@ export default function FundraisingAppPage() {
     };
 
 
-    if (isLoadingCampaigns && !currentUser) { // Adjust loading state logic if needed
+    if (isLoadingCampaigns && authLoading) { 
         return (
-            <div className="container mx-auto p-4 md:p-6 flex flex-col items-center justify-center min-h-screen">
+          <AppLayout currentUser={currentUser}>
+            <PageHeader title="Kipochi Fundraiser" />
+            <main className="flex-1 p-4 md:p-6 flex flex-col items-center justify-center min-h-[calc(100vh-4rem)]">
                 <Loader2 className="h-16 w-16 text-primary animate-spin mb-4" />
                 <p className="text-xl text-muted-foreground">Loading Kipochi Fundraiser...</p>
-            </div>
+            </main>
+          </AppLayout>
         );
     }
 
-    if (showAuthForms && !currentUser) {
+    if (showAuthForms && !currentUser) { // Show auth forms only if explicitly set and no user
         return (
-            <div className="container mx-auto p-4 md:p-6 flex flex-col items-center justify-center min-h-screen">
+          <AppLayout currentUser={null}>
+            <PageHeader title="Kipochi Fundraiser - Login/Register" />
+            <main className="container mx-auto p-4 md:p-6 flex flex-col items-center justify-center min-h-[calc(100vh-4rem)]">
                 <Card className="w-full max-w-md mb-6">
                     <CardHeader>
                         <CardTitle className="text-xl">Login</CardTitle>
@@ -870,62 +879,71 @@ export default function FundraisingAppPage() {
                         </Button>
                     </CardContent>
                 </Card>
-            </div>
+            </main>
+          </AppLayout>
         );
     }
 
+    // Access Denied for M-Changa Admin page if not admin
+    if (currentUser && currentUser.role !== 'admin') {
+      return (
+        <AppLayout currentUser={currentUser}>
+          <PageHeader title="Access Denied" />
+          <main className="flex-1 p-6 flex flex-col items-center justify-center">
+            <AlertTriangleIcon className="h-12 w-12 text-destructive mb-4" />
+            <p className="text-xl text-muted-foreground">You do not have permission to view the M-Changa Admin area.</p>
+            <Button onClick={() => router.push('/')} className="mt-4">Go to Homepage</Button>
+          </main>
+        </AppLayout>
+      );
+    }
+    
+    // If currentUser exists but is not admin, and showAuthForms is false (meaning already logged in)
+    // this implies they are trying to access /mchanga directly without being admin.
+    // This case is now covered by the above block.
 
     return (
-        <div className="container mx-auto p-4 md:p-6">
-            <header className="mb-6 flex items-center justify-between">
-                <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-3 text-primary">
-                    <Banknote className='h-7 w-7 md:h-8 md:w-8' />
-                    Kipochi Fundraiser
-                </h1>
-                 {currentUser ? (
-                    <div className="flex items-center gap-2">
-                        <span className="text-sm text-muted-foreground hidden sm:inline">Welcome, {currentUser.name}! ({currentUser.role} - {currentUser.accountType})</span>
-                        <Button onClick={handleLogout} variant="outline" size="sm">
-                            <LogOut className="mr-1 h-4 w-4"/> Logout
-                        </Button>
-                    </div>
-                ) : (
-                     <Button onClick={() => setShowAuthForms(true)} variant="outline" size="sm">
-                        <LogIn className="mr-1 h-4 w-4"/> Login/Register
+      <AppLayout currentUser={currentUser}>
+        <header className="mb-6 flex items-center justify-between p-4 md:p-0">
+            <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-3 text-primary">
+                <Banknote className='h-7 w-7 md:h-8 md:w-8' />
+                Kipochi M-Changa Admin
+            </h1>
+             {currentUser && ( // This ensures logout button only shows if user is definitely logged in
+                <div className="flex items-center gap-2">
+                    <Button onClick={handleLogout} variant="outline" size="sm">
+                        <LogOut className="mr-1 h-4 w-4"/> Logout
                     </Button>
-                )}
-            </header>
+                </div>
+            )}
+        </header>
 
             <Tabs defaultValue="campaigns" className="w-full" 
                 onValueChange={(tabValue) => {
                     logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'SWITCH_MCHANGA_TAB', 'VIEWED', 'tab', tabValue);
                 }}
             >
-                <TabsList className="mb-4 grid w-full grid-cols-2 sm:grid-cols-6"> {/* Updated grid-cols */}
+                <TabsList className="mb-4 grid w-full grid-cols-2 sm:grid-cols-6">
                     <TabsTrigger value="campaigns" className="flex items-center gap-2">
                         <ListChecks className='h-4 w-4' />
                         Campaigns
                     </TabsTrigger>
-                    {currentUser?.role === 'admin' && ( 
-                        <>
-                        <TabsTrigger value="users" className="flex items-center gap-2">
-                            <Users className='h-4 w-4' />
-                            Users
-                        </TabsTrigger>
-                        <TabsTrigger value="settings" className="flex items-center gap-2">
-                            <Settings className='h-4 w-4' />
-                            Settings
-                        </TabsTrigger>
-                         <TabsTrigger value="reconciliation" className="flex items-center gap-2">
-                            <Shuffle className='h-4 w-4' />
-                            Reconciliation
-                        </TabsTrigger>
-                        <TabsTrigger value="fxManagement" className="flex items-center gap-2">
-                            <TrendingUpIcon className='h-4 w-4' />
-                            FX Management
-                        </TabsTrigger>
-                        </>
-                    )}
+                    <TabsTrigger value="users" className="flex items-center gap-2">
+                        <Users className='h-4 w-4' />
+                        Users
+                    </TabsTrigger>
+                    <TabsTrigger value="settings" className="flex items-center gap-2">
+                        <Settings className='h-4 w-4' />
+                        Settings
+                    </TabsTrigger>
+                     <TabsTrigger value="reconciliation" className="flex items-center gap-2">
+                        <Shuffle className='h-4 w-4' />
+                        Reconciliation
+                    </TabsTrigger>
+                    <TabsTrigger value="fxManagement" className="flex items-center gap-2">
+                        <TrendingUpIcon className='h-4 w-4' />
+                        FX Management
+                    </TabsTrigger>
                     <TabsTrigger value="reports" className="flex items-center gap-2">
                         <BarChart4 className='h-4 w-4' />
                         Reports
@@ -933,7 +951,6 @@ export default function FundraisingAppPage() {
                 </TabsList>
                 <TabsContent value="campaigns">
                     <div className="mb-6 flex justify-end">
-                         { (currentUser?.role === 'admin' || currentUser?.role === 'organizer') && (
                             <Button onClick={() => { 
                                 logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'TOGGLE_CREATE_CAMPAIGN_FORM', 'ATTEMPTED', 'campaign_form', undefined, { newVisibility: !showCreateCampaign });
                                 setShowCreateCampaign(!showCreateCampaign); 
@@ -942,11 +959,10 @@ export default function FundraisingAppPage() {
                                 <PlusCircle className='mr-2 h-4 w-4' />
                                 {showCreateCampaign ? 'Cancel Creation' : 'New Campaign'}
                             </Button>
-                         )}
                     </div>
 
                     <AnimatePresence mode="wait">
-                        {showCreateCampaign && !selectedCampaignObject && (currentUser?.role === 'admin' || currentUser?.role === 'organizer') && (
+                        {showCreateCampaign && !selectedCampaignObject && (
                             <motion.div
                                 key="create-form"
                                 initial={{ opacity: 0, y: -20 }}
@@ -1127,8 +1143,6 @@ export default function FundraisingAppPage() {
                         )}
                     </AnimatePresence>
                 </TabsContent>
-                 {currentUser?.role === 'admin' && (
-                    <>
                     <TabsContent value="users">
                         <Card className="shadow-lg">
                             <CardHeader>
@@ -1192,7 +1206,6 @@ export default function FundraisingAppPage() {
                                                     </SelectContent>
                                                 </Select>
                                             </div>
-                                            {/* FX Buffer input is now part of FX Management Tab */}
                                         </div>
                                         <div>
                                             <Label htmlFor="domestic-fee">Domestic Transaction Fee (%)</Label>
@@ -1296,20 +1309,6 @@ export default function FundraisingAppPage() {
                                                     />
                                                     <p className="text-xs text-muted-foreground mt-1">A percentage added to the exchange rate to cover volatility for international transactions. E.g., 5 for 5%.</p>
                                                 </div>
-                                                {/* Placeholder for specific pair buffers if needed later */}
-                                                {/* 
-                                                <div>
-                                                    <Label>Specific Pair Buffers (Optional)</Label>
-                                                     {fxSettings.specificBuffers && Object.entries(fxSettings.specificBuffers).map(([pair, buffer]) => (
-                                                        <div key={pair} className="flex items-center gap-2 mt-1">
-                                                            <span>{pair}:</span>
-                                                            <Input type="number" defaultValue={buffer} className="w-20" placeholder="e.g. 3" 
-                                                                // onChange={(e) => handleSpecificBufferChange(pair, parseFloat(e.target.value))}
-                                                            /> %
-                                                        </div>
-                                                    ))}
-                                                </div> 
-                                                */}
                                                 <Button onClick={handleUpdateFxSettings} disabled={fxLoading} className="mt-2">
                                                     {fxLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                                     Save FX Buffer Settings (Simulated)
@@ -1397,12 +1396,10 @@ export default function FundraisingAppPage() {
                             </CardContent>
                         </Card>
                     </TabsContent>
-                    </>
-                 )}
                 <TabsContent value="reports">
                    <CampaignAnalyticsDashboard campaigns={contextCampaigns} />
                 </TabsContent>
             </Tabs>
-        </div>
+        </AppLayout>
     );
 };

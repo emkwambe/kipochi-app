@@ -3,24 +3,20 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { AppLayout } from '@/components/layout/AppLayout';
+import { AppLayout } from '@/components/layout/AppLayout'; // AppLayout might be passed currentUser
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useCampaignsContext } from '@/contexts/CampaignsContext';
-import type { Campaign as CampaignType, UserProfile } from '@/lib/types'; // Assuming UserProfile is available
+import type { Campaign as CampaignType, UserProfile } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
-import { Eye, Edit3, BarChart2, Loader2, AlertTriangle, FileText as AddStoryIcon } from 'lucide-react'; // Added FileText as AddStoryIcon
+import { Eye, Edit3, BarChart2, Loader2, AlertTriangle, FileText as AddStoryIcon } from 'lucide-react';
 import { formatDistanceToNow, parseISO } from 'date-fns';
-import { getCurrentUser } from '@/lib/auth'; // Assuming this function can be called client-side or adapted
-
-
-// Mock current user for development until full auth context is pervasive
-// In a real app, this would come from an AuthContext or session
-const MOCK_ORGANIZER_ID = "user-mchanga-admin"; // Corresponds to an ID in your mock users or Campaign creatorId
+import { getCurrentUser } from '@/lib/auth';
+import { useRouter } from 'next/navigation';
 
 const formatCurrency = (amount: number, currency: string = 'KES') => {
     return new Intl.NumberFormat('en-KE', {
@@ -41,41 +37,48 @@ const getCampaignStatusBadgeVariant = (status?: CampaignType['status']) => {
   }
 };
 
+interface OrganizerDashboardPageProps {
+  currentUser?: UserProfile | null; // Prop passed from AppLayout/RootLayout
+}
 
-export default function OrganizerDashboardPage() {
+export default function OrganizerDashboardPage({ currentUser: initialUser }: OrganizerDashboardPageProps) {
   const { campaigns, isLoading: isLoadingCampaigns } = useCampaignsContext();
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
-  const [isLoadingUser, setIsLoadingUser] = useState(true);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null | undefined>(initialUser);
+  const [isLoadingUser, setIsLoadingUser] = useState(initialUser === undefined);
+  const router = useRouter();
 
   useEffect(() => {
-    async function fetchUser() {
-      setIsLoadingUser(true);
-      try {
-        // In a real app, getCurrentUser might be async and involve an API call if session is server-managed
-        // For this client component, if getCurrentUser is from 'use server' context,
-        // it might need to be called differently or user passed via props/context.
-        // For now, assuming it can resolve or we use a mock.
-        const user = await getCurrentUser(); // Adapt if this can't be called directly
-        setCurrentUser(user || { id: MOCK_ORGANIZER_ID, name: "Mock Organizer", email: "org@example.com", role: "organizer" } as UserProfile);
-      } catch (error) {
-        console.error("Error fetching current user:", error);
-        // Fallback to mock if auth fails in this context
-        setCurrentUser({ id: MOCK_ORGANIZER_ID, name: "Mock Organizer", email: "org@example.com", role: "organizer" } as UserProfile);
-      } finally {
-        setIsLoadingUser(false);
+    if (initialUser === undefined) { // Only fetch if not passed as prop
+      async function fetchUser() {
+        setIsLoadingUser(true);
+        try {
+          const user = await getCurrentUser();
+          setCurrentUser(user);
+        } catch (error) {
+          console.error("Error fetching current user:", error);
+          setCurrentUser(null);
+        } finally {
+          setIsLoadingUser(false);
+        }
       }
+      fetchUser();
+    } else {
+      setCurrentUser(initialUser);
+      setIsLoadingUser(false);
     }
-    fetchUser();
-  }, []);
+  }, [initialUser]);
 
   const organizerCampaigns = useMemo(() => {
     if (isLoadingCampaigns || isLoadingUser || !currentUser) return [];
+    // Admins can see all campaigns on this dashboard for now, or filter by specific organizer if needed later.
+    // Organizers see only their own.
+    if (currentUser.role === 'admin') return campaigns;
     return campaigns.filter(campaign => campaign.creatorId === currentUser.id);
   }, [campaigns, isLoadingCampaigns, currentUser, isLoadingUser]);
 
-  if (isLoadingCampaigns || isLoadingUser) {
+  if (isLoadingCampaigns || isLoadingUser || currentUser === undefined) {
     return (
-      <AppLayout>
+      <AppLayout currentUser={currentUser}> {/* Pass currentUser for consistent sidebar */}
         <PageHeader title="My Campaigns Dashboard" />
         <main className="flex-1 p-6 flex items-center justify-center">
           <Loader2 className="h-12 w-12 animate-spin text-primary" />
@@ -85,40 +88,43 @@ export default function OrganizerDashboardPage() {
     );
   }
 
-  if (!currentUser || currentUser.role !== 'organizer' && currentUser.role !== 'admin') {
+  if (!currentUser || (currentUser.role !== 'organizer' && currentUser.role !== 'admin' && currentUser.role !== 'corporate')) {
      return (
-      <AppLayout>
+      <AppLayout currentUser={currentUser}>
         <PageHeader title="Access Denied" />
         <main className="flex-1 p-6 flex flex-col items-center justify-center">
           <AlertTriangle className="h-12 w-12 text-destructive mb-4" />
           <p className="text-xl text-muted-foreground">You do not have permission to view this page.</p>
-          <Button asChild className="mt-4">
-            <Link href="/">Go to Homepage</Link>
+          <Button onClick={() => router.push('/')} className="mt-4">
+            Go to Homepage
           </Button>
         </main>
       </AppLayout>
     );
   }
 
-
   return (
-    <AppLayout>
-      <PageHeader title={`My Campaigns Dashboard (${organizerCampaigns.length})`} />
+    <AppLayout currentUser={currentUser}>
+      <PageHeader title={`${currentUser.role === 'admin' ? 'All Campaigns' : 'My Campaigns'} (${organizerCampaigns.length})`} />
       <main className="flex-1 p-4 md:p-6 space-y-6">
         <Card>
           <CardHeader>
             <CardTitle>Your Fundraising Campaigns</CardTitle>
             <CardDescription>
-              Overview of all campaigns you have created. Manage impact stories and view performance.
+              Overview of all campaigns {currentUser.role === 'admin' ? 'in the system' : 'you have created'}. Manage impact stories and view performance.
             </CardDescription>
           </CardHeader>
           <CardContent>
             {organizerCampaigns.length === 0 ? (
               <div className="text-center py-10">
-                <p className="text-lg text-muted-foreground mb-2">You haven't created any campaigns yet.</p>
-                <Button asChild>
-                  <Link href="/campaigns/create">Create Your First Campaign</Link>
-                </Button>
+                <p className="text-lg text-muted-foreground mb-2">
+                  {currentUser.role === 'admin' ? 'There are no campaigns in the system yet.' : "You haven't created any campaigns yet."}
+                </p>
+                {(currentUser.role === 'organizer' || currentUser.role === 'corporate' || currentUser.role === 'admin') && (
+                  <Button asChild>
+                    <Link href="/campaigns/create">Create {currentUser.role === 'admin' ? 'a Campaign' : 'Your First Campaign'}</Link>
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -126,6 +132,7 @@ export default function OrganizerDashboardPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Campaign Name</TableHead>
+                       {currentUser.role === 'admin' && <TableHead>Organizer</TableHead>}
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">Net Raised</TableHead>
                       <TableHead className="text-right">Goal</TableHead>
@@ -142,6 +149,7 @@ export default function OrganizerDashboardPage() {
                       return (
                         <TableRow key={campaign.id}>
                           <TableCell className="font-medium max-w-xs truncate" title={campaign.name}>{campaign.name}</TableCell>
+                          {currentUser.role === 'admin' && <TableCell>{campaign.creatorName}</TableCell>}
                           <TableCell>
                             <Badge variant={getCampaignStatusBadgeVariant(campaign.status)} className="capitalize">
                               {campaign.status || 'N/A'}
@@ -165,7 +173,6 @@ export default function OrganizerDashboardPage() {
                                 <Button variant="ghost" size="icon" asChild title="Add Impact Story">
                                     <Link href={`/campaigns/${campaign.id}#impact-story-form`}><AddStoryIcon className="h-4 w-4" /></Link>
                                 </Button>
-                                {/* Placeholder for future actions */}
                                 <Button variant="ghost" size="icon" title="Edit Campaign (Coming Soon)" disabled> 
                                     <Edit3 className="h-4 w-4" />
                                 </Button>
@@ -183,10 +190,7 @@ export default function OrganizerDashboardPage() {
             )}
           </CardContent>
         </Card>
-        
-        {/* Future sections: e.g., Quick Add Impact Story, Overall Stats */}
       </main>
     </AppLayout>
   );
 }
-
