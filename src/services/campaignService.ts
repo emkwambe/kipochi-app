@@ -351,7 +351,7 @@ export async function updatePledgeStatusService(
   }
   
   campaign.pledges[pledgeIndex].status = status;
-  campaign.pledges[pledgeIndex].reminderSentAt = status === 'pending' ? campaign.pledges[pledgeIndex].reminderSentAt : undefined; // Clear reminder if not pending
+  // Don't automatically clear reminderSentAt here, let the reminder sending logic manage it or do it explicitly if needed
   campaignsStore[campaignIndex].updatedAt = new Date().toISOString();
   console.log(`[CAMPAIGN_SERVICE_INFO] Pledge ${pledgeId} status updated to ${status} for campaign ${campaign.name}`);
   
@@ -366,6 +366,38 @@ export async function updatePledgeStatusService(
   return campaign.pledges[pledgeIndex];
 }
 
+export async function updatePledgeReminderSentTimestamp(
+  campaignId: string,
+  pledgeId: string,
+  reminderSentAt: string 
+): Promise<Pledge | null> {
+  const campaignIndex = campaignsStore.findIndex(c => c.id === campaignId);
+  if (campaignIndex === -1) {
+    console.error(`[CAMPAIGN_SERVICE_ERROR] Campaign ${campaignId} not found for updating pledge reminder timestamp.`);
+    return null;
+  }
+  const campaign = campaignsStore[campaignIndex];
+  const pledgeIndex = campaign.pledges.findIndex(p => p.id === pledgeId);
+  if (pledgeIndex === -1) {
+    console.error(`[CAMPAIGN_SERVICE_ERROR] Pledge ${pledgeId} not found in campaign ${campaignId}.`);
+    return null;
+  }
+  
+  campaign.pledges[pledgeIndex].reminderSentAt = reminderSentAt;
+  campaignsStore[campaignIndex].updatedAt = new Date().toISOString();
+  console.log(`[CAMPAIGN_SERVICE_INFO] Pledge ${pledgeId} reminderSentAt updated for campaign ${campaign.name}`);
+  
+  // Optionally, send event for pledge update
+  const pledgeReminderSentEvent = {
+    eventType: 'PledgeReminderSent',
+    timestamp: new Date().toISOString(),
+    payload: campaign.pledges[pledgeIndex],
+  };
+  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(pledgeReminderSentEvent) }]);
+  
+  return campaign.pledges[pledgeIndex];
+}
+
 
 export async function clearCampaignsByOrganizer(organizerId: string): Promise<void> {
     const initialLength = campaignsStore.length;
@@ -376,3 +408,5 @@ export async function clearCampaignsByOrganizer(organizerId: string): Promise<vo
     }
 }
 
+
+```

@@ -14,9 +14,10 @@ import {
   updateCampaignService, 
   deleteCampaignService,
   addImpactStoryToCampaignService,
-  addPledgeToCampaignService, // Import new service
-  updatePledgeStatusService // Import new service
-} from "@/services/campaignService";
+  addPledgeToCampaignService, 
+  updatePledgeStatusService,
+  updatePledgeReminderSentTimestamp
+} from '@/services/campaignService';
 import { 
   createUser, 
   findUserByEmail, 
@@ -25,14 +26,15 @@ import {
   resetPassword as resetPasswordService,
   findUserById as findUserByIdService,
   getAllUsers as getAllUsersService 
-} from "@/services/userService";
+} from '@/services/userService';
 import { hashPassword, verifyPassword, generateToken } from "@/services/authService";
 import { setMockSession, clearMockSession, getCurrentUserWithRole, getCurrentUser } from "@/lib/auth";
 import { sendDonationReceiptNotification, sendNewCampaignNotification, sendCampaignUpdateNotification, sendReminderNotification, type RecipientContactDetails } from "@/services/notificationService"; 
 
 import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus, CampaignStatus, Role, User, UserProfile, FxSettings, FxRate, PlainTextPassword, Pledge } from "./types";
 import { parseISO, isFuture, isPast, format } from 'date-fns';
-import { FX_BUFFER_PERCENTAGE as GLOBAL_FX_BUFFER_PERCENTAGE } from "@/lib/config"; // Import GLOBAL_FX_BUFFER_PERCENTAGE
+import { FX_BUFFER_PERCENTAGE as GLOBAL_FX_BUFFER_PERCENTAGE } from "@/lib/config";
+import { getExchangeRates } from '@/services/fxService';
 
 
 // --- Utility for Logging ---
@@ -79,6 +81,7 @@ const CreateCampaignActionInputSchema = z.object({
   name: z.string().min(3, "Campaign name must be at least 3 characters."),
   description: z.string().min(10, "Description must be at least 10 characters."),
   goalAmount: z.number().positive("Goal amount must be positive."),
+  creatorName: z.string().min(2, "Creator name is required.").optional(), // Made optional as it should come from logged-in user
   currency: z.string().length(3, "Currency code must be 3 characters.").optional().default("KES"),
   category: z.string().min(3, "Category is required.").optional().default("General"),
   startDate: z.string().refine(val => !val || !isNaN(Date.parse(val)), {
@@ -112,7 +115,6 @@ const RecurringDonationDetailsSchema = z.object({
   status: z.enum(["active", "paused", "cancelled", "completed"]).optional(),
 }).optional();
 
-// This schema is for the client-side action calling the orchestrator API
 const MakeDonationActionInputSchema = z.object({
   campaignId: z.string().min(1, "Campaign ID is required."),
   donorName: z.string().min(2, "Donor name must be at least 2 characters."), 
@@ -223,6 +225,7 @@ export async function registerUserAction(
       passwordHash: hashedPassword,
       accountType: data.accountType,
       phoneNumber: data.phoneNumber,
+      role: 'organizer', 
     });
     logAudit(userProfile.id, userProfile.role, 'REGISTER_USER', 'SUCCESS', 'user', userProfile.id, { email: userProfile.email, accountType: userProfile.accountType });
     return { success: true, user: userProfile };
@@ -258,6 +261,7 @@ export async function loginUserAction(
     }
 
     const token = await generateToken(user.id, user.email, user.role);
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { passwordHash, ...userProfile } = user;
     
     await setMockSession(userProfile, token); 
@@ -351,9 +355,9 @@ export async function createCampaignAction(
   try {
     const campaignDataForService = { 
         ...data,
-        fxBufferPercentage: data.fxBufferPercentage ? data.fxBufferPercentage / 100 : undefined, // Convert to decimal for service
+        fxBufferPercentage: data.fxBufferPercentage ? data.fxBufferPercentage / 100 : undefined, 
      };
-    const newCampaign = await createCampaignService(campaignDataForService, user.id, user.name);
+    const newCampaign = await createCampaignService(campaignDataForService, user.id, data.creatorName || user.name);
     
     logAudit(user.id, role, 'CREATE_CAMPAIGN', 'SUCCESS', 'campaign', newCampaign.id, { name: newCampaign.name, status: newCampaign.status });
     await sendNewCampaignNotification(newCampaign);
@@ -473,18 +477,11 @@ export async function makeDonationAction(
     const campaign = await getCampaignByIdService(savedDonation.campaignId);
     if (!campaign) {
         console.warn(`[MAKE_DONATION_ACTION_WARN] Campaign ${savedDonation.campaignId} not found after successful donation ${savedDonation.id}. Cannot send receipt.`);
-    } else if (savedDonation.status === 'succeeded') { 
-        let donorProfile: UserProfile | null = null;
-        if (savedDonation.donorId) {
-            donorProfile = await findUserByIdService(savedDonation.donorId) || null;
-        }
-        // await sendDonationReceiptNotification(savedDonation, campaign, donorProfile); // Already called by API route
     }
-
-    // Check if this donation fulfills a pledge
+    
     if (campaign && savedDonation.status === 'succeeded') {
       const potentialPledge = campaign.pledges.find(
-        p => p.userId === (input.donorId || currentUser?.id) && // Match by Kipochi ID or WhatsApp ID (donorId could be either)
+        p => p.userId === (input.donorId || currentUser?.id) && 
              p.status === 'pending' &&
              p.amount === savedDonation.amount &&
              p.currency === savedDonation.currency
@@ -520,7 +517,7 @@ export async function generateStorySummaryAction(
     throw new Error(`Invalid story data. Errors: ${JSON.stringify(errorDetails)}`);
   }
   
-  console.log("Server Action: Generating story summary for campaign", input.campaignId);
+  console.info(`[GENERATE_STORY_SUMMARY_ACTION_INFO] Server Action: Generating story summary for campaign ${input.campaignId}`);
   
   let summary = "Impact story summary generated by AI."; 
 
@@ -577,10 +574,10 @@ export async function generateStorySummaryAction(
 export async function makePledgeAction(
   rawInput: MakePledgeActionInput
 ): Promise<{ success: boolean; pledge?: Pledge; error?: string }> {
-  const { user: currentUser, role } = await getCurrentUserWithRole(); // Get current web user, if any
-  const pledgeeUserId = currentUser?.id || rawInput.userId; // Prioritize logged-in user, fallback to provided ID (e.g. WhatsApp ID)
+  const { user: currentUser, role } = await getCurrentUserWithRole(); 
+  const pledgeeUserId = currentUser?.id || rawInput.userId; 
   const pledgeeName = currentUser?.name || rawInput.userName;
-  const pledgeeRole = currentUser?.role || 'donor'; // Assume 'donor' if initiated by unauthenticated WhatsApp user
+  const pledgeeRole = currentUser?.role || 'donor'; 
 
   logAudit(pledgeeUserId, pledgeeRole, 'MAKE_PLEDGE_ATTEMPT', 'INITIATED', 'pledge', undefined, { campaignId: rawInput.campaignId, amount: rawInput.amount });
 
@@ -605,8 +602,8 @@ export async function makePledgeAction(
   try {
     const pledgeDataForService: Omit<Pledge, 'id'> = {
       campaignId: data.campaignId,
-      userId: data.userId, // This is the WhatsApp ID from the bot
-      userName: data.userName, // This is the WhatsApp profile name
+      userId: data.userId, 
+      userName: data.userName, 
       amount: data.amount,
       currency: data.currency,
       pledgeDate: new Date().toISOString(),
@@ -772,11 +769,11 @@ export async function runReconciliationAction(
 }
 
 export async function triggerReminderAction(
-    reminderType: 'recurring_donation_due' | 'campaign_ending_soon' | 'pledge_due', // Added pledge_due
+    reminderType: 'recurring_donation_due' | 'campaign_ending_soon' | 'pledge_due',
     targetUserId: string, 
     relatedCampaignId: string,
     relatedDonationId?: string,
-    relatedPledgeId?: string // Added for pledge reminders
+    relatedPledgeId?: string 
 ): Promise<{success: boolean, error?: string}> {
     const { user: adminUser, role: adminRole } = await getCurrentUserWithRole();
     logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}_ATTEMPT`, 'INITIATED', reminderType, relatedCampaignId);
@@ -793,10 +790,11 @@ export async function triggerReminderAction(
     const recipientContacts: RecipientContactDetails = {
         email: recipientUser.email,
         sms: recipientUser.phoneNumber,
-        whatsapp: recipientUser.phoneNumber, 
+        whatsapp: recipientUser.phoneNumber || targetUserId, 
     };
 
-    let reminderDetails: any = { campaignName: campaign.name, donorName: recipientUser.name };
+    let reminderDetails: any = { campaignName: campaign.name, donorName: recipientUser.name, campaignKeywordOrId: campaign.id };
+
 
     if (reminderType === 'recurring_donation_due' && relatedDonationId) {
         const donation = campaign.donations.find(d => d.id === relatedDonationId);
@@ -815,7 +813,7 @@ export async function triggerReminderAction(
         reminderDetails.campaignEndDate = campaign.endDate;
     } else if (reminderType === 'pledge_due' && relatedPledgeId) {
         const pledge = campaign.pledges.find(p => p.id === relatedPledgeId);
-        if (pledge) {
+        if (pledge && pledge.status === 'pending') { 
             reminderDetails = {
                 ...reminderDetails,
                 amount: pledge.amount,
@@ -824,13 +822,17 @@ export async function triggerReminderAction(
                 expectedFulfilmentDate: pledge.expectedFulfilmentDate,
             };
         } else {
-            logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'FAILURE', reminderType, relatedCampaignId, { reason: `Pledge ${relatedPledgeId} not found.` });
-            return { success: false, error: "Could not find pledge details for reminder." };
+            const reason = !pledge ? `Pledge ${relatedPledgeId} not found.` : `Pledge ${relatedPledgeId} is not pending (status: ${pledge.status}).`;
+            logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'FAILURE', reminderType, relatedCampaignId, { reason });
+            return { success: false, error: `Cannot send reminder: ${reason}` };
         }
     }
     
     try {
         await sendReminderNotification(reminderType, reminderDetails, recipientContacts);
+        if (reminderType === 'pledge_due' && relatedPledgeId) {
+            await updatePledgeReminderSentTimestamp(relatedCampaignId, relatedPledgeId, new Date().toISOString());
+        }
         logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'SUCCESS', reminderType, relatedCampaignId, { recipientUserId: targetUserId });
         return { success: true };
     } catch (error: any) {
@@ -880,10 +882,17 @@ export async function getFxSettingsAction(): Promise<FxSettingsOutput> {
     logAudit(user?.id || null, role, 'GET_FX_SETTINGS', 'FAILURE', 'fx_settings', undefined, { reason: 'Unauthorized' });
     throw new Error("Unauthorized: Only admins can view FX settings.");
   }
-  MOCK_FX_SETTINGS.rates = MOCK_FX_SETTINGS.rates.map(r => ({...r, rate: r.rate * (1 + (Math.random() -0.5) * 0.02 ), lastUpdated: new Date().toISOString() })); 
-
-  logAudit(user.id, role, 'GET_FX_SETTINGS', 'SUCCESS', 'fx_settings', undefined, { settings: MOCK_FX_SETTINGS });
-  return MOCK_FX_SETTINGS;
+  
+  try {
+    const currentRates = await getExchangeRates(); 
+    MOCK_FX_SETTINGS.rates = currentRates; 
+    MOCK_FX_SETTINGS.rates = MOCK_FX_SETTINGS.rates.map(r => ({...r, rate: r.rate * (1 + (Math.random() -0.5) * 0.02 ), lastUpdated: new Date().toISOString() })); 
+    logAudit(user.id, role, 'GET_FX_SETTINGS', 'SUCCESS', 'fx_settings', undefined, { settings: MOCK_FX_SETTINGS });
+    return MOCK_FX_SETTINGS;
+  } catch (error: any) {
+    logAudit(user.id, role, 'GET_FX_SETTINGS', 'FAILURE', 'fx_settings', undefined, { reason: 'Error fetching/updating FX rates', error: error.message });
+    throw new Error("Failed to retrieve FX settings and rates.");
+  }
 }
 
 export async function updateFxSettingsAction(
@@ -909,8 +918,15 @@ export async function updateFxSettingsAction(
   if (data.specificBuffers) {
     MOCK_FX_SETTINGS.specificBuffers = { ...MOCK_FX_SETTINGS.specificBuffers, ...data.specificBuffers };
   }
+  
+  try {
+    const currentRates = await getExchangeRates();
+    MOCK_FX_SETTINGS.rates = currentRates;
+  } catch (error: any) {
+     console.warn("[UPDATE_FX_SETTINGS_ACTION_WARN] Could not refresh mock rates during buffer update:", error.message);
+  }
 
   logAudit(user.id, role, 'UPDATE_FX_SETTINGS', 'SUCCESS', 'fx_settings', undefined, { updatedSettings: MOCK_FX_SETTINGS });
   return MOCK_FX_SETTINGS;
 }
-
+    

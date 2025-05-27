@@ -231,6 +231,33 @@ Templates are used for transactional messages (e.g., receipts, updates) and non-
 
 ---
 
+**9. Pledge Reminder Notification**
+
+*   **Template Name:** `kipochi_pledge_reminder`
+*   **Category:** Utility
+*   **Body:**
+    ```
+    Hi {{1}},
+
+    Just a friendly reminder about your pledge of {{2}} {{3}} for the "{{4}}" campaign.
+    {{5}}
+    You can fulfill your pledge now by replying: GIVE {{2}} {{6}}
+
+    Your support is greatly appreciated!
+    The Kipochi Team
+    ```
+    *   `{{1}}`: Pledger's Name
+    *   `{{2}}`: Pledged Amount
+    *   `{{3}}`: Currency
+    *   `{{4}}`: Campaign Name
+    *   `{{5}}`: Optional: "It was due on [Expected Fulfillment Date]." or "Thank you for your commitment!"
+    *   `{{6}}`: Campaign Keyword/ID for donation
+*   **Buttons (Optional - Quick Reply):**
+    *   Button 1: Title: "Fulfill Pledge Now", ID: `FULFILL_PLEDGE|pledgeId|campaignId|amount|currency`
+    *   Button 2: Title: "View Campaign", ID: `VIEW_CAMPAIGN|campaignId`
+
+---
+
 **How to Get Templates Approved:**
 
 1.  Log in to your WhatsApp Business Manager account.
@@ -249,3 +276,5 @@ Templates are used for transactional messages (e.g., receipts, updates) and non-
 
 This guidance should help in preparing the necessary message templates for the Kipochi application's WhatsApp integration.
 
+
+```

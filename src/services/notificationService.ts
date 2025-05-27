@@ -1,14 +1,16 @@
+
 // src/services/notificationService.ts
 'use server';
 
-import type { Campaign, Donation, ImpactStory, UserProfile } from '@/lib/types';
+import type { Campaign, Donation, ImpactStory, UserProfile, Pledge } from '@/lib/types';
 import { sendWhatsAppMessage } from '@/ai/flows/send-whatsapp-message';
 import { sendSms } from './smsService'; // Mocked
 import { sendEmail } from './emailService'; // Mocked
-import { findUserById, findUserByPhoneNumber } from './userService'; 
+import { findUserById as findUserByIdService, findUserByPhoneNumber } from './userService'; 
 import { getCampaignByIdService } from './campaignService';
 import { KAFKA_TOPIC_PAYMENT_EVENTS, KAFKA_TOPIC_CAMPAIGN_EVENTS, createKafkaConsumer } from '@/lib/messageBroker';
 import type { EachMessageHandler } from 'kafkajs';
+import { format } from 'date-fns';
 
 const logNotificationServiceAudit = (
   action: string,
@@ -26,7 +28,7 @@ const logNotificationServiceAudit = (
   console.info(`[AUDIT_TRAIL_SERVICE] ${JSON.stringify(logEntry)}`);
 };
 
-interface RecipientContactDetails {
+export interface RecipientContactDetails {
   whatsapp?: string; 
   email?: string;
   sms?: string; 
@@ -135,8 +137,19 @@ export async function sendCampaignUpdateNotification(
 }
 
 export async function sendReminderNotification(
-  reminderType: 'recurring_donation_due' | 'campaign_ending_soon',
-  details: { campaignName: string; donorName?: string; amount?: number; currency?: string; nextDonationDate?: string; campaignEndDate?: string; },
+  reminderType: 'recurring_donation_due' | 'campaign_ending_soon' | 'pledge_due',
+  details: { 
+    campaignName: string; 
+    donorName?: string; 
+    amount?: number; 
+    currency?: string; 
+    nextDonationDate?: string; 
+    campaignEndDate?: string;
+    // Pledge specific
+    pledgeDate?: string;
+    expectedFulfilmentDate?: string;
+    campaignKeywordOrId?: string; // For pledge fulfillment instruction
+  },
   recipient: RecipientContactDetails
 ): Promise<void> {
   const actionDetails = { reminderType, details, recipient };
@@ -151,7 +164,17 @@ export async function sendReminderNotification(
   } else if (reminderType === 'campaign_ending_soon') {
     messageSubject = `Reminder: Campaign "${details.campaignName}" is Ending Soon!`;
     messageBody = `Hi ${details.donorName || 'Supporter'},\n\nThe campaign "${details.campaignName}" is ending on ${details.campaignEndDate ? new Date(details.campaignEndDate).toLocaleDateString() : 'its scheduled end date'}. There's still time to contribute!\n\nThank you!`;
-  } else {
+  } else if (reminderType === 'pledge_due') {
+    messageSubject = `Friendly Reminder: Your Pledge for ${details.campaignName}`;
+    let fulfillmentDateInfo = '';
+    if (details.expectedFulfilmentDate) {
+      fulfillmentDateInfo = `It was expected by ${format(new Date(details.expectedFulfilmentDate), 'MMMM d, yyyy')}. `;
+    } else if (details.pledgeDate) {
+      fulfillmentDateInfo = `You made this pledge on ${format(new Date(details.pledgeDate), 'MMMM d, yyyy')}. `;
+    }
+    messageBody = `Hi ${details.donorName || 'Friend'},\n\nThis is a friendly reminder about your pledge of ${details.amount} ${details.currency || 'KES'} for the "${details.campaignName}" campaign. ${fulfillmentDateInfo}\n\nYou can fulfill your pledge now by replying to this group: GIVE ${details.amount} ${details.campaignKeywordOrId || details.campaignName}\n\nYour support is greatly appreciated!\nThe Kipochi Team`;
+  }
+  else {
     logNotificationServiceAudit('SEND_REMINDER', 'FAILURE', { ...actionDetails, reason: 'Unknown reminder type' });
     return;
   }
@@ -220,7 +243,7 @@ const handlePaymentEvent: EachMessageHandler = async ({ topic, partition, messag
 
       let userProfile: UserProfile | null = null;
       if (donorId) {
-        userProfile = await findUserById(donorId);
+        userProfile = await findUserByIdService(donorId);
       }
       
       await sendDonationReceiptNotification(donationDetails, campaign, userProfile);
@@ -299,3 +322,4 @@ const handleCampaignEvent: EachMessageHandler = async ({ topic, partition, messa
 // if (process.env.RUN_KAFKA_CONSUMERS === 'true') { // Control via env var
 //    startNotificationConsumers().catch(console.error);
 // }
+```
