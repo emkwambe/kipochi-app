@@ -322,4 +322,3 @@ const handleCampaignEvent: EachMessageHandler = async ({ topic, partition, messa
 // if (process.env.RUN_KAFKA_CONSUMERS === 'true') { // Control via env var
 //    startNotificationConsumers().catch(console.error);
 // }
-```
