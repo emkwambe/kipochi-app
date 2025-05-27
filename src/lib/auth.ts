@@ -7,6 +7,18 @@ import type { User, Role, AuthSession, UserProfile } from './types';
 
 let MOCK_CURRENT_SESSION: AuthSession | null = null;
 
+const MOCK_ADMIN_PROFILE: UserProfile = {
+  id: 'admin-user-001',
+  email: 'admin@kipochi.app',
+  name: 'Kipochi Admin (Dev Default)',
+  role: 'admin',
+  accountType: 'corporate',
+  phoneNumber: '+254000000000',
+  createdAt: new Date(2024, 0, 1).toISOString(), // Use a fixed date for consistency
+  updatedAt: new Date(2024, 0, 1).toISOString(),
+  avatarUrl: 'https://picsum.photos/seed/adminavatar/100/100',
+};
+
 // Simulates setting a session on login
 export async function setMockSession(user: UserProfile, token: string): Promise<void> {
   const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString(); // 1 hour expiry
@@ -25,8 +37,9 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
   if (MOCK_CURRENT_SESSION && new Date(MOCK_CURRENT_SESSION.expiresAt) > new Date()) {
     return MOCK_CURRENT_SESSION.user;
   }
-  MOCK_CURRENT_SESSION = null; // Clear expired session
-  return null;
+  // If no active session, default to admin for development convenience
+  console.warn('[AUTH_SIM_WARN] No active session, defaulting to mock admin user for development.');
+  return MOCK_ADMIN_PROFILE;
 }
 
 export async function getCurrentUserWithRole(): Promise<{ user: UserProfile; role: Role } | { user: null; role: 'anonymous' }> {
@@ -34,6 +47,8 @@ export async function getCurrentUserWithRole(): Promise<{ user: UserProfile; rol
   if (user) {
     return { user, role: user.role };
   }
+  // This part should ideally not be reached if getCurrentUser defaults to an admin.
+  // However, keeping it for logical completeness in case default behavior changes.
   return { user: null, role: 'anonymous' };
 }
 
@@ -44,7 +59,7 @@ export async function hasPermission(
 ): Promise<boolean> {
   const currentUser = await getCurrentUser();
   if (!currentUser) {
-    return false;
+    return false; // Should not happen if getCurrentUser defaults to admin
   }
 
   const rolesToCheck = Array.isArray(requiredRole) ? requiredRole : [requiredRole];
