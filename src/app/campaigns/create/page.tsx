@@ -58,10 +58,12 @@ export default function CreateCampaignPage({ currentUser: initialUser }: CreateC
       // AppLayout removed
       <>
         <PageHeader title="Access Denied" />
-        <main className="flex-1 p-6 flex flex-col items-center justify-center">
-          <AlertTriangle className="h-12 w-12 text-destructive mb-4" />
-          <p className="text-xl text-muted-foreground">You do not have permission to create campaigns.</p>
-          <Button onClick={() => router.push('/')} className="mt-4">
+        <main className="flex-1 p-6 flex flex-col items-center justify-center min-h-[calc(100vh-10rem)]"> {/* Added min-h for better centering if content is short */}
+          <AlertTriangle className="h-16 w-16 text-destructive mb-6" /> {/* Increased icon size and margin */}
+          <p className="text-xl text-foreground text-center mb-8"> {/* Changed to text-foreground and added text-center, mb */}
+            You do not have permission to create campaigns.
+          </p>
+          <Button onClick={() => router.push('/')} className="mt-4"> {/* Ensured default (primary) button style is used */}
             Go to Homepage
           </Button>
         </main>
@@ -81,3 +83,4 @@ export default function CreateCampaignPage({ currentUser: initialUser }: CreateC
     </>
   );
 }
+
