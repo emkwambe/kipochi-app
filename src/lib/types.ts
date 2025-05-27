@@ -1,4 +1,6 @@
 
+// src/lib/types.ts
+
 export type Role = 'admin' | 'organizer' | 'donor' | 'anonymous' | 'corporate';
 
 export interface User {
@@ -46,6 +48,20 @@ export interface Donation {
 
 export type CampaignStatus = 'active' | 'upcoming' | 'ended' | 'draft' | 'paused';
 
+export interface Pledge {
+  id: string;
+  campaignId: string;
+  userId: string; // Can be WhatsApp ID or Kipochi User ID if linked
+  userName: string; // Name provided at time of pledge (e.g., WhatsApp profile name)
+  amount: number;
+  currency: string;
+  pledgeDate: string; // ISO Date string
+  status: 'pending' | 'fulfilled' | 'cancelled';
+  reminderSentAt?: string; // ISO Date string, tracks last reminder
+  expectedFulfilmentDate?: string; // Optional ISO Date string
+  notes?: string;
+}
+
 export interface Campaign {
   id: string;
   name: string;
@@ -58,6 +74,7 @@ export interface Campaign {
   endDate?: string; // ISO date string
   donations: Donation[];
   impactStories: ImpactStory[];
+  pledges: Pledge[]; // Added pledges array
   currency?: string; // e.g., KES, USD
   category?: string; // e.g., Education, Health
   coverImage?: string; // URL for a cover image
@@ -66,7 +83,7 @@ export interface Campaign {
   whatsAppGroupId?: string; // Optional ID of the WhatsApp group
   whatsAppGroupInviteLink?: string; // Optional invite link for the WhatsApp group
   allowsRecurringDonations?: boolean; // Flag to indicate if campaign accepts recurring donations
-  sendDonationUpdatesToGroup?: boolean; // New field: Control for sending individual donation updates to group
+  sendDonationUpdatesToGroup?: boolean; // Control for sending individual donation updates to group
   fxBufferPercentage?: number; // Optional: Campaign-specific FX buffer (e.g., 0.05 for 5%)
   createdAt?: string; // ISO date string
   updatedAt?: string; // ISO date string

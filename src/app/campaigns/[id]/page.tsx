@@ -1,3 +1,4 @@
+
 // src/app/campaigns/[id]/page.tsx
 "use client";
 
@@ -10,11 +11,11 @@ import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DonationForm } from '@/components/campaign/DonationForm';
-import { AlertTriangle as AlertTriangleIconLucide, CalendarDays, DollarSign, Gift, Info, Link as LinkIcon, Loader2, MessageSquare, ShieldCheck, User, Users, Shapes, RefreshCw, MinusCircle, CheckCircle2, FileText, PlayCircle, Clock, PauseCircle, Edit3 } from 'lucide-react';
+import { AlertTriangle as AlertTriangleIconLucide, CalendarDays, DollarSign, Gift, Info, Link as LinkIcon, Loader2, MessageSquare, ShieldCheck, User, Users, Shapes, RefreshCw, MinusCircle, CheckCircle2, FileText, PlayCircle, Clock, PauseCircle, Edit3, Handshake } from 'lucide-react'; // Added Handshake
 import { formatDistanceToNow, format } from 'date-fns';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react'; // Added useMemo
 import { ImpactStoryForm } from '@/components/campaign/ImpactStoryForm';
-import type { Campaign as CampaignType, ImpactStory, Donation, ReconciliationStatus, CampaignStatus, UserProfile } from '@/lib/types'; // Added UserProfile
+import type { Campaign as CampaignType, ImpactStory, Donation, ReconciliationStatus, CampaignStatus, UserProfile, Pledge } from '@/lib/types'; // Added Pledge
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -57,6 +58,19 @@ const getCampaignStatusIcon = (status?: CampaignStatus) => {
     }
 };
 
+const getPledgeStatusIcon = (status?: Pledge['status']) => {
+    switch (status) {
+      case 'pending':
+        return <Clock className="h-3 w-3 text-yellow-500" />;
+      case 'fulfilled':
+        return <CheckCircle2 className="h-3 w-3 text-green-500" />;
+      case 'cancelled':
+        return <MinusCircle className="h-3 w-3 text-red-500" />;
+      default:
+        return null;
+    }
+};
+
 interface CampaignDetailPageProps { // Added for currentUser
   currentUser?: UserProfile | null;
 }
@@ -82,6 +96,11 @@ export default function CampaignDetailPage({ currentUser }: CampaignDetailPagePr
   const handleStoryAdded = useCallback((newStory: ImpactStory) => {
      // Context updates trigger re-evaluation if allCampaigns changes
   }, []);
+
+  const totalPledgedAmount = useMemo(() => {
+    if (!campaign || !campaign.pledges) return 0;
+    return campaign.pledges.filter(p => p.status === 'pending').reduce((sum, pledge) => sum + pledge.amount, 0);
+  }, [campaign]);
   
   if (isLoadingCampaigns) { 
      return (
@@ -229,7 +248,14 @@ export default function CampaignDetailPage({ currentUser }: CampaignDetailPagePr
                     </span>
                   </div>
                   <Progress value={progress} className="h-4 [&>div]:bg-secondary" />
-                  <p className="text-right text-sm text-secondary-foreground mt-1">{Math.round(progress)}% funded</p>
+                  <div className="flex justify-between items-center mt-1">
+                    <p className="text-left text-sm text-secondary-foreground">{Math.round(progress)}% funded</p>
+                    {totalPledgedAmount > 0 && (
+                      <p className="text-right text-sm text-blue-600 font-medium">
+                        (+ {new Intl.NumberFormat('en-US', { style: 'currency', currency: campaign.currency || 'KES' }).format(totalPledgedAmount)} pledged)
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 text-sm">
@@ -384,9 +410,53 @@ export default function CampaignDetailPage({ currentUser }: CampaignDetailPagePr
                 )}
               </CardContent>
             </Card>
+            {campaign.pledges && campaign.pledges.length > 0 && (
+               <Card>
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2"><Handshake className="h-6 w-6 text-primary"/> Recent Pledges</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    <ul className="space-y-3">
+                        <TooltipProvider>
+                        {campaign.pledges.filter(p => p.status === 'pending').slice(0, 5).map(pledge => (
+                            <li key={pledge.id} className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-3 bg-muted/30 rounded-md">
+                                <div>
+                                    <div className="flex items-center gap-1.5">
+                                        <Tooltip>
+                                            <TooltipTrigger asChild>
+                                                <span>{getPledgeStatusIcon(pledge.status)}</span>
+                                            </TooltipTrigger>
+                                            <TooltipContent>
+                                                <p>Status: {pledge.status}</p>
+                                            </TooltipContent>
+                                        </Tooltip>
+                                        <p className="font-medium">{pledge.userName}</p>
+                                    </div>
+                                    <p className="text-xs text-muted-foreground ml-5">Pledged: {formatDistanceToNow(new Date(pledge.pledgeDate), { addSuffix: true })}</p>
+                                    {pledge.expectedFulfilmentDate && (
+                                        <p className="text-xs text-muted-foreground ml-5">Expected by: {format(new Date(pledge.expectedFulfilmentDate), 'MMM d, yyyy')}</p>
+                                    )}
+                                </div>
+                                <span className="font-semibold text-blue-600 mt-1 sm:mt-0">
+                                    {new Intl.NumberFormat('en-US', { style: 'currency', currency: pledge.currency || campaign.currency || 'KES' }).format(pledge.amount)}
+                                </span>
+                            </li>
+                        ))}
+                        </TooltipProvider>
+                        {campaign.pledges.filter(p => p.status === 'pending').length > 5 && (
+                            <p className="text-center text-sm text-muted-foreground mt-3">And {campaign.pledges.filter(p => p.status === 'pending').length - 5} more pending pledges.</p>
+                        )}
+                         {campaign.pledges.filter(p => p.status === 'pending').length === 0 && (
+                            <p className="text-muted-foreground">No pending pledges for this campaign.</p>
+                        )}
+                    </ul>
+                </CardContent>
+               </Card>
+            )}
           </div>
         </div>
       </main>
     </>
   );
 }
+

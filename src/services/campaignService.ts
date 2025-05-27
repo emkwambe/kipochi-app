@@ -2,7 +2,7 @@
 // src/services/campaignService.ts
 'use server';
 
-import type { Campaign, Donation, ImpactStory, Role, CampaignStatus } from '@/lib/types';
+import type { Campaign, Donation, ImpactStory, Role, CampaignStatus, Pledge } from '@/lib/types';
 import { parseISO, isFuture, isPast } from 'date-fns';
 import { sendKafkaMessage, KAFKA_TOPIC_CAMPAIGN_EVENTS, publishRabbitMQMessage, RABBITMQ_EXCHANGE_MAIN, RABBITMQ_ROUTING_KEY_CAMPAIGN_CREATED } from '@/lib/messageBroker';
 
@@ -16,7 +16,7 @@ const initializeMockCampaigns = () => {
   const pseudoUuidV4 = () => 'campaign-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
   const mockOrganizerId = 'admin-user-001'; 
 
-  const initialCampaignsSeed: Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'status' | 'startDate' | 'createdAt' | 'updatedAt' | 'fxBufferPercentage'>[] = [
+  const initialCampaignsSeed: Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'pledges' | 'status' | 'startDate' | 'createdAt' | 'updatedAt' | 'fxBufferPercentage'>[] = [
     {
       name: 'Kibera School Fees Drive',
       description: 'Help us send 50 children in Kibera to school this year.',
@@ -28,6 +28,7 @@ const initializeMockCampaigns = () => {
       category: 'Education',
       coverImage: 'https://picsum.photos/seed/kibera-school/600/400',
       allowsRecurringDonations: true,
+      sendDonationUpdatesToGroup: true,
     },
     {
       name: 'Maji Moto Health Clinic Equipment',
@@ -41,6 +42,7 @@ const initializeMockCampaigns = () => {
       isGroupOnly: true,
       whatsAppGroupId: 'XYZ123GROUPID456',
       allowsRecurringDonations: false,
+      sendDonationUpdatesToGroup: true,
     },
   ];
 
@@ -62,6 +64,7 @@ const initializeMockCampaigns = () => {
       currentAmount: 0,
       donations: [],
       impactStories: [],
+      pledges: [], // Initialize with empty pledges
       startDate: startDateISO,
       status,
       fxBufferPercentage: undefined, // Default to undefined
@@ -77,11 +80,11 @@ initializeMockCampaigns();
 // --- Service Functions ---
 
 export async function createCampaignService(
-  data: Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'status' | 'startDate' | 'createdAt' | 'updatedAt'> & { startDate?: string },
+  data: Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'pledges' | 'status' | 'startDate' | 'createdAt' | 'updatedAt'> & { startDate?: string },
   creatorId: string,
   creatorName: string
 ): Promise<Campaign> {
-  const pseudoUuidV4 = () => 'campaign-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
+  const pseudoUuidV4Campaign = () => 'campaign-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
   
   const campaignStartDateISO = data.startDate ? new Date(data.startDate).toISOString() : new Date().toISOString();
   let status: CampaignStatus = 'active';
@@ -96,10 +99,11 @@ export async function createCampaignService(
 
   const newCampaign: Campaign = {
     ...data,
-    id: pseudoUuidV4(),
+    id: pseudoUuidV4Campaign(),
     currentAmount: 0,
     donations: [],
     impactStories: [],
+    pledges: [], // Initialize with empty pledges
     creatorId: creatorId, 
     creatorName: creatorName, 
     startDate: campaignStartDateISO,
@@ -145,7 +149,7 @@ export async function getAllCampaignsService(): Promise<Campaign[]> {
 
 export async function updateCampaignService(
   id: string,
-  data: Partial<Omit<Campaign, 'id' | 'creatorId' | 'creatorName' | 'currentAmount' | 'donations' | 'impactStories' | 'createdAt' | 'updatedAt'>>,
+  data: Partial<Omit<Campaign, 'id' | 'creatorId' | 'creatorName' | 'currentAmount' | 'donations' | 'impactStories' | 'pledges' | 'createdAt' | 'updatedAt'>>,
   currentUserId: string,
   userRole: Role
 ): Promise<Campaign | null> {
@@ -239,10 +243,10 @@ export async function addDonationToCampaignService(
     console.error(`[CAMPAIGN_SERVICE_ERROR] Campaign ${campaignId} not found for adding donation.`);
     return null;
   }
-  const pseudoUuidV4 = () => 'donation-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
+  const pseudoUuidV4Donation = () => 'donation-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
   const newDonation: Donation = {
     ...donationData,
-    id: pseudoUuidV4(),
+    id: pseudoUuidV4Donation(),
     date: donationData.date || new Date().toISOString(), 
   };
 
@@ -266,10 +270,10 @@ export async function addImpactStoryToCampaignService(
     console.error(`[CAMPAIGN_SERVICE_ERROR] Campaign ${campaignId} not found for adding impact story.`);
     return null;
   }
-  const pseudoUuidV4 = () => 'story-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
+  const pseudoUuidV4Story = () => 'story-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
   const newStory: ImpactStory = {
     ...storyData,
-    id: pseudoUuidV4(),
+    id: pseudoUuidV4Story(),
     date: new Date().toISOString(),
     postedBy: postedByUserId,
   };
@@ -294,6 +298,75 @@ export async function addImpactStoryToCampaignService(
   return newStory;
 }
 
+export async function addPledgeToCampaignService(
+  campaignId: string,
+  pledgeData: Omit<Pledge, 'id'>
+): Promise<Pledge | null> {
+  const campaignIndex = campaignsStore.findIndex(c => c.id === campaignId);
+  if (campaignIndex === -1) {
+    console.error(`[CAMPAIGN_SERVICE_ERROR] Campaign ${campaignId} not found for adding pledge.`);
+    return null;
+  }
+  const pseudoUuidV4Pledge = () => 'pledge-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
+  const newPledge: Pledge = {
+    id: pseudoUuidV4Pledge(),
+    ...pledgeData,
+    pledgeDate: pledgeData.pledgeDate || new Date().toISOString(),
+    status: pledgeData.status || 'pending',
+  };
+
+  if (!campaignsStore[campaignIndex].pledges) {
+    campaignsStore[campaignIndex].pledges = [];
+  }
+  campaignsStore[campaignIndex].pledges.push(newPledge);
+  campaignsStore[campaignIndex].updatedAt = new Date().toISOString();
+  console.log(`[CAMPAIGN_SERVICE_INFO] Pledge of ${newPledge.amount} ${newPledge.currency} by ${newPledge.userName} added to campaign ${campaignsStore[campaignIndex].name}`);
+  
+  // Optionally, send Kafka/RabbitMQ event for pledge creation
+  const pledgeCreatedEvent = {
+    eventType: 'PledgeCreated',
+    timestamp: new Date().toISOString(),
+    payload: newPledge,
+  };
+  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(pledgeCreatedEvent) }]);
+
+  return newPledge;
+}
+
+export async function updatePledgeStatusService(
+  campaignId: string,
+  pledgeId: string,
+  status: Pledge['status']
+): Promise<Pledge | null> {
+  const campaignIndex = campaignsStore.findIndex(c => c.id === campaignId);
+  if (campaignIndex === -1) {
+    console.error(`[CAMPAIGN_SERVICE_ERROR] Campaign ${campaignId} not found for updating pledge status.`);
+    return null;
+  }
+  const campaign = campaignsStore[campaignIndex];
+  const pledgeIndex = campaign.pledges.findIndex(p => p.id === pledgeId);
+  if (pledgeIndex === -1) {
+    console.error(`[CAMPAIGN_SERVICE_ERROR] Pledge ${pledgeId} not found in campaign ${campaignId}.`);
+    return null;
+  }
+  
+  campaign.pledges[pledgeIndex].status = status;
+  campaign.pledges[pledgeIndex].reminderSentAt = status === 'pending' ? campaign.pledges[pledgeIndex].reminderSentAt : undefined; // Clear reminder if not pending
+  campaignsStore[campaignIndex].updatedAt = new Date().toISOString();
+  console.log(`[CAMPAIGN_SERVICE_INFO] Pledge ${pledgeId} status updated to ${status} for campaign ${campaign.name}`);
+  
+  // Optionally, send event for pledge status update
+  const pledgeUpdatedEvent = {
+    eventType: 'PledgeStatusUpdated',
+    timestamp: new Date().toISOString(),
+    payload: campaign.pledges[pledgeIndex],
+  };
+  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(pledgeUpdatedEvent) }]);
+  
+  return campaign.pledges[pledgeIndex];
+}
+
+
 export async function clearCampaignsByOrganizer(organizerId: string): Promise<void> {
     const initialLength = campaignsStore.length;
     campaignsStore = campaignsStore.filter(c => c.creatorId !== organizerId);
@@ -302,3 +375,4 @@ export async function clearCampaignsByOrganizer(organizerId: string): Promise<vo
         console.log(`[CAMPAIGN_SERVICE_INFO] Deleted ${numDeleted} campaigns organized by user ${organizerId}.`);
     }
 }
+

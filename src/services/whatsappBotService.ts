@@ -1,13 +1,14 @@
+
 // src/services/whatsappBotService.ts
 'use server';
 
 import { sendWhatsAppMessage } from '@/ai/flows/send-whatsapp-message';
 import type { WhatsAppInteractiveMessage } from '@/ai/types/whatsapp-message-types';
-import { makeDonationAction } from '@/lib/actions';
-import type { Campaign, Donation, UserProfile } from '@/lib/types'; 
+import { makeDonationAction, makePledgeAction } from '@/lib/actions'; // Added makePledgeAction
+import type { Campaign, Donation, UserProfile, Pledge } from '@/lib/types'; 
 import { sendDonationReceiptNotification } from './notificationService'; 
 import { findUserById as findUserByIdService, findUserByPhoneNumber } from './userService'; 
-import { getAllCampaignsService } from './campaignService'; // Import the service function
+import { getAllCampaignsService, getCampaignByIdService as getCampaignDataService } from './campaignService'; // Renamed for clarity
 
 // This is a placeholder. Ideally, this service should fetch campaign data as needed.
 const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | undefined> => {
@@ -55,14 +56,14 @@ const logWhatsAppBotAudit = (
 async function handleStartCommand(senderId: string, contactName?: string) {
   logWhatsAppBotAudit(senderId, 'COMMAND_START', 'PROCESSING', { contactName });
   const welcomeName = contactName || 'Friend';
-  const message = `Karibu ${welcomeName} to Kipochi! 🐘 Your WhatsApp fundraising companion.\n\nHere's how you can contribute:\n➡️ To donate, type: *GIVE <amount> <campaign_keyword_or_id>*\n   (e.g., GIVE 500 school, or GIVE 1000 maji-moto-clinic)\n➡️ To donate to our general fund, type: *GIVE <amount>*\n\nTo start your own fundraising campaign, please visit our website (link coming soon!).\n\nNeed help? Type HELP.`;
+  const message = `Karibu ${welcomeName} to Kipochi! 🐘 Your WhatsApp fundraising companion.\n\nHere's how you can interact:\n➡️ To donate, type: *GIVE <amount> [campaign_keyword_or_id]*\n   (e.g., GIVE 500 school, or GIVE 1000 maji-moto)\n➡️ To pledge an amount, type: *PLEDGE <amount> [campaign_keyword_or_id]*\n   (e.g., PLEDGE 200 wedding)\n➡️ To donate to our general fund, type: *GIVE <amount>*\n\nTo start your own fundraising campaign, please visit our website (link coming soon!).\n\nNeed help? Type HELP.`;
   const result = await sendWhatsAppMessage({ phoneNumber: senderId, message });
   logWhatsAppBotAudit(senderId, 'COMMAND_START_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
 }
 
 async function handleHelpCommand(senderId: string, contactName?: string) {
   logWhatsAppBotAudit(senderId, 'COMMAND_HELP', 'PROCESSING', { contactName });
-  const helpMessage = `👋 ${contactName || 'There'}, need some help with Kipochi?\n\nHere are the main commands:\n1️⃣ *Donate to a specific campaign:*\n   Type: GIVE <amount> <campaign_id_or_keyword>\n   Example: GIVE 500 school-fees\n\n2️⃣ *Donate to the general fund:*\n   Type: GIVE <amount>\n   Example: GIVE 200\n\n3️⃣ *Get this help message again:*\n   Type: HELP\n\nRemember to replace <amount> and <campaign_id_or_keyword> with actual values. Happy giving!`;
+  const helpMessage = `👋 ${contactName || 'There'}, need some help with Kipochi?\n\nHere are the main commands:\n1️⃣ *Donate to a specific campaign:*\n   Type: GIVE <amount> <campaign_id_or_keyword>\n   Example: GIVE 500 school-fees\n\n2️⃣ *Pledge an amount for a campaign:*\n   Type: PLEDGE <amount> <campaign_id_or_keyword>\n   Example: PLEDGE 200 wedding-fund\n\n3️⃣ *Donate to the general fund:*\n   Type: GIVE <amount>\n   Example: GIVE 200\n\n4️⃣ *Get this help message again:*\n   Type: HELP\n\nRemember to replace <amount> and <campaign_id_or_keyword> with actual values. Happy giving!`;
   const result = await sendWhatsAppMessage({ phoneNumber: senderId, message: helpMessage });
   logWhatsAppBotAudit(senderId, 'COMMAND_HELP_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
 }
@@ -134,13 +135,72 @@ async function handleGiveCommand(senderId: string, commandArgs: string, contactN
   logWhatsAppBotAudit(senderId, 'COMMAND_GIVE_CONFIRMATION_SENT', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error, interactiveMessage });
 }
 
+async function handlePledgeCommand(senderId: string, commandArgs: string, contactName?: string) {
+  logWhatsAppBotAudit(senderId, 'COMMAND_PLEDGE', 'PROCESSING', { commandArgs, contactName });
+  const parts = commandArgs.trim().split(/\s+/);
+
+  if (parts.length < 1 || parts[0] === "") {
+    logWhatsAppBotAudit(senderId, 'COMMAND_PLEDGE_VALIDATION', 'FAILURE', { reason: 'No amount provided for pledge' });
+    await sendWhatsAppMessage({ phoneNumber: senderId, message: "Please specify an amount to pledge. Example: PLEDGE 500 school-fees. Type HELP for more info." });
+    return;
+  }
+
+  const amountStr = parts[0];
+  const amount = parseInt(amountStr, 10);
+
+  if (isNaN(amount) || amount <= 0) {
+    logWhatsAppBotAudit(senderId, 'COMMAND_PLEDGE_VALIDATION', 'FAILURE', { reason: 'Invalid pledge amount', amountStr });
+    await sendWhatsAppMessage({ phoneNumber: senderId, message: `"${amountStr}" is not a valid amount for a pledge. Please enter a positive number. Example: PLEDGE 500 school-fees.` });
+    return;
+  }
+
+  const campaignIdentifier = parts.length > 1 ? parts.slice(1).join(' ') : "default";
+  const targetCampaign = await getCampaignByIdentifier(campaignIdentifier);
+
+  if (!targetCampaign || targetCampaign.status !== 'active') {
+    const notFoundReason = !targetCampaign ? 'Campaign not found for pledge' : `Campaign "${targetCampaign.name}" is not active (status: ${targetCampaign.status}) for pledging.`;
+    logWhatsAppBotAudit(senderId, 'COMMAND_PLEDGE_CAMPAIGN_LOOKUP', 'FAILURE', { campaignIdentifier, reason: notFoundReason });
+    await sendWhatsAppMessage({ phoneNumber: senderId, message: `Sorry, I couldn't find an active campaign "${campaignIdentifier}" to pledge to. Please check the keyword/ID.` });
+    return;
+  }
+
+  logWhatsAppBotAudit(senderId, 'COMMAND_PLEDGE_CAMPAIGN_LOOKUP', 'SUCCESS', { campaignId: targetCampaign.id, campaignName: targetCampaign.name });
+  const currency = targetCampaign.currency || 'KES';
+  const pledgeUserName = contactName || `WA User ${senderId.slice(-4)}`;
+
+  try {
+    const pledgeResult = await makePledgeAction({
+      campaignId: targetCampaign.id,
+      userId: senderId, // Use senderId (WhatsApp ID) as the userId for the pledge
+      userName: pledgeUserName,
+      amount,
+      currency,
+    });
+
+    if (pledgeResult.success && pledgeResult.pledge) {
+      logWhatsAppBotAudit(senderId, 'MAKE_PLEDGE_ACTION', 'SUCCESS', { pledgeId: pledgeResult.pledge.id, campaignId: targetCampaign.id, amount });
+      await sendWhatsAppMessage({
+        phoneNumber: senderId,
+        message: `Thank you, ${pledgeUserName}! 🙏\nYour pledge of ${amount} ${currency} for "${targetCampaign.name}" has been recorded.\nWe'll send you a reminder to fulfill it. You can also donate directly by typing: GIVE ${amount} ${campaignIdentifier}`
+      });
+    } else {
+      logWhatsAppBotAudit(senderId, 'MAKE_PLEDGE_ACTION', 'FAILURE', { error: pledgeResult.error, campaignId: targetCampaign.id, amount });
+      await sendWhatsAppMessage({ phoneNumber: senderId, message: `Sorry, there was an issue recording your pledge: ${pledgeResult.error || 'Unknown error'}. Please try again.` });
+    }
+  } catch (error: any) {
+    logWhatsAppBotAudit(senderId, 'MAKE_PLEDGE_ACTION_EXCEPTION', 'FAILURE', { error: error.message, campaignId: targetCampaign.id, amount });
+    await sendWhatsAppMessage({ phoneNumber: senderId, message: `An unexpected error occurred while recording your pledge. Please try again later.` });
+  }
+}
+
+
 async function processDonation(senderId: string, campaignId: string, amount: number, currency: string, paymentMethod: string, contactName?: string) {
   logWhatsAppBotAudit(senderId, 'PROCESS_DONATION', 'PROCESSING', { campaignId, amount, currency, paymentMethod });
-  const targetCampaign = await getCampaignByIdentifier(campaignId); // Re-fetch to ensure it's still valid
+  const targetCampaign = await getCampaignDataService(campaignId); // Use more specific fetch here
   if (!targetCampaign || targetCampaign.status !== 'active') {
     const reason = !targetCampaign ? 'Campaign not found' : `Campaign "${targetCampaign.name}" is no longer active (status: ${targetCampaign.status}).`;
     logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_CAMPAIGN_LOOKUP', 'FAILURE', { campaignId, reason });
-    await sendWhatsAppMessage({ phoneNumber: senderId, message: `Sorry, there was an issue finding active campaign details for "${campaignId}". Please try starting the donation again.` });
+    await sendWhatsAppMessage({ phoneNumber: senderId, message: `Sorry, there was an issue finding active campaign details for "${targetCampaign?.name || campaignId}". Please try starting the donation again.` });
     return;
   }
 
@@ -161,25 +221,33 @@ async function processDonation(senderId: string, campaignId: string, amount: num
       currency: currency,
       paymentMethod: paymentMethod,
       donorId: donorUser?.id || senderId, 
-      recurringDetails: undefined, // WhatsApp bot currently doesn't support initiating recurring donations
+      recurringDetails: undefined, 
     };
     const savedDonation = await makeDonationAction(donationInput);
 
+    // Receipt notification is now handled within makeDonationAction via the API route
+    // No need to call sendDonationReceiptNotification explicitly here if the API handles it.
+    
     let replyMessage = ` Asante Sana, ${savedDonation.donorName}! 🙏\nYour generous donation of ${savedDonation.amount} ${savedDonation.currency} to "${targetCampaign.name}" has been successfully processed!`;
     replyMessage += `\nTransaction ID: ${savedDonation.transactionId}`;
-    replyMessage += `\n\nYour support is making a real difference. Thank you! ✨`;
-
-    await sendWhatsAppMessage({ phoneNumber: senderId, message: replyMessage });
     
-    // sendDonationReceiptNotification is now called within makeDonationAction, so this might be redundant
-    // but ensuring it's called if savedDonation is valid
-    if (savedDonation && savedDonation.status === 'succeeded') {
-        const userToNotify = donorUser || (savedDonation.donorId ? await findUserByIdService(savedDonation.donorId) : null);
-        // Ensure targetCampaign is passed, not just its ID.
-        await sendDonationReceiptNotification(savedDonation, targetCampaign, userToNotify);
+    // Check if pledge was fulfilled
+    const fulfilledPledge = targetCampaign.pledges.find(
+        p => p.userId === (donorUser?.id || senderId) &&
+             p.campaignId === targetCampaign.id &&
+             p.amount === savedDonation.amount &&
+             p.currency === savedDonation.currency &&
+             p.status === 'fulfilled' // Status should be updated by makeDonationAction
+    );
+
+    if (fulfilledPledge) {
+        replyMessage += `\n\nThis donation also fulfills your pending pledge. Thank you for following through!`;
     }
     
-    logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_ACTION', 'SUCCESS', { transactionId: savedDonation.transactionId, campaignId: targetCampaign.id, amount });
+    replyMessage += `\n\nYour support is making a real difference. Thank you! ✨`;
+    await sendWhatsAppMessage({ phoneNumber: senderId, message: replyMessage });
+    
+    logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_ACTION', 'SUCCESS', { transactionId: savedDonation.transactionId, campaignId: targetCampaign.id, amount, pledgeFulfilled: !!fulfilledPledge });
 
   } catch (error: any) {
     logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_ACTION', 'FAILURE', { campaignId: targetCampaign.id, amount, error: error.message });
@@ -208,12 +276,14 @@ export async function processIncomingWhatsAppMessage(message: any, metadata: any
       await handleStartCommand(from, contactProfileName);
     } else if (command === 'GIVE' || command === 'DONATE' || command === 'CONTRIBUTE') {
        await handleGiveCommand(from, args, contactProfileName);
+    } else if (command === 'PLEDGE' || command === 'NAHIDI') {
+       await handlePledgeCommand(from, args, contactProfileName);
     } else if (command === 'HELP' || command === 'INFO') {
        await handleHelpCommand(from, contactProfileName);
     }
     else {
       logWhatsAppBotAudit(from, 'UNKNOWN_TEXT_COMMAND', 'RECEIVED', { messageId, command, args });
-      const helpMessage = `Hi ${contactProfileName || 'there'}! I'm the Kipochi Bot 🐘.\nI'm not sure I understand "${textBody.substring(0,20)}${textBody.length > 20 ? '...' : ''}".\n\nTry one of these:\n- *GIVE <amount> [campaign_keyword]* (to donate)\n- *HELP* (for more commands)\n\nExample: GIVE 500 school`;
+      const helpMessage = `Hi ${contactProfileName || 'there'}! I'm the Kipochi Bot 🐘.\nI'm not sure I understand "${textBody.substring(0,20)}${textBody.length > 20 ? '...' : ''}".\n\nTry one of these:\n- *GIVE <amount> [campaign_keyword]* (to donate)\n- *PLEDGE <amount> [campaign_keyword]* (to pledge)\n- *HELP* (for more commands)\n\nExample: GIVE 500 school`;
       const result = await sendWhatsAppMessage({ phoneNumber: from, message: helpMessage });
       logWhatsAppBotAudit(from, 'UNKNOWN_COMMAND_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
     }
@@ -257,3 +327,4 @@ export async function processIncomingWhatsAppMessage(message: any, metadata: any
   }
   logWhatsAppBotAudit(from, 'PROCESS_INCOMING_MESSAGE_END', 'SUCCESS', { messageId });
 }
+

@@ -13,7 +13,9 @@ import {
   getCampaignByIdService, 
   updateCampaignService, 
   deleteCampaignService,
-  addImpactStoryToCampaignService
+  addImpactStoryToCampaignService,
+  addPledgeToCampaignService, // Import new service
+  updatePledgeStatusService // Import new service
 } from "@/services/campaignService";
 import { 
   createUser, 
@@ -28,7 +30,7 @@ import { hashPassword, verifyPassword, generateToken } from "@/services/authServ
 import { setMockSession, clearMockSession, getCurrentUserWithRole, getCurrentUser } from "@/lib/auth";
 import { sendDonationReceiptNotification, sendNewCampaignNotification, sendCampaignUpdateNotification, sendReminderNotification, type RecipientContactDetails } from "@/services/notificationService"; 
 
-import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus, CampaignStatus, Role, User, UserProfile, FxSettings, FxRate, PlainTextPassword } from "./types";
+import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus, CampaignStatus, Role, User, UserProfile, FxSettings, FxRate, PlainTextPassword, Pledge } from "./types";
 import { parseISO, isFuture, isPast, format } from 'date-fns';
 import { FX_BUFFER_PERCENTAGE as GLOBAL_FX_BUFFER_PERCENTAGE } from "@/lib/config"; // Import GLOBAL_FX_BUFFER_PERCENTAGE
 
@@ -174,6 +176,25 @@ const FxSettingsOutputSchema = z.object({
 });
 export type FxSettingsOutput = z.infer<typeof FxSettingsOutputSchema>;
 
+const MakePledgeActionInputSchema = z.object({
+  campaignId: z.string().min(1, "Campaign ID is required."),
+  userId: z.string().min(1, "User ID (WhatsApp ID or Kipochi ID) is required."),
+  userName: z.string().min(1, "User name is required."),
+  amount: z.number().positive("Pledge amount must be positive."),
+  currency: z.string().length(3, "Currency code must be 3 characters."),
+  expectedFulfilmentDate: z.string().optional().refine(val => !val || !isNaN(Date.parse(val)), {
+    message: "Expected fulfilment date must be a valid date string."
+  }),
+  notes: z.string().optional(),
+});
+export type MakePledgeActionInput = z.infer<typeof MakePledgeActionInputSchema>;
+
+const SendPledgeReminderActionInputSchema = z.object({
+  pledgeId: z.string().min(1, "Pledge ID is required."),
+  campaignId: z.string().min(1, "Campaign ID is required to fetch pledge details correctly.")
+});
+export type SendPledgeReminderActionInput = z.infer<typeof SendPledgeReminderActionInputSchema>;
+
 
 // --- Auth Actions ---
 export async function registerUserAction(
@@ -200,8 +221,8 @@ export async function registerUserAction(
       name: data.name,
       email: data.email,
       passwordHash: hashedPassword,
+      accountType: data.accountType,
       phoneNumber: data.phoneNumber,
-      accountType: data.accountType, 
     });
     logAudit(userProfile.id, userProfile.role, 'REGISTER_USER', 'SUCCESS', 'user', userProfile.id, { email: userProfile.email, accountType: userProfile.accountType });
     return { success: true, user: userProfile };
@@ -457,8 +478,23 @@ export async function makeDonationAction(
         if (savedDonation.donorId) {
             donorProfile = await findUserByIdService(savedDonation.donorId) || null;
         }
-        await sendDonationReceiptNotification(savedDonation, campaign, donorProfile);
+        // await sendDonationReceiptNotification(savedDonation, campaign, donorProfile); // Already called by API route
     }
+
+    // Check if this donation fulfills a pledge
+    if (campaign && savedDonation.status === 'succeeded') {
+      const potentialPledge = campaign.pledges.find(
+        p => p.userId === (input.donorId || currentUser?.id) && // Match by Kipochi ID or WhatsApp ID (donorId could be either)
+             p.status === 'pending' &&
+             p.amount === savedDonation.amount &&
+             p.currency === savedDonation.currency
+      );
+      if (potentialPledge) {
+        await updatePledgeStatusService(campaign.id, potentialPledge.id, 'fulfilled');
+        logAudit(currentUser?.id || input.donorId || null, role, 'PLEDGE_AUTO_FULFILLED', 'SUCCESS', 'pledge', potentialPledge.id, { donationId: savedDonation.id });
+      }
+    }
+
     return savedDonation;
 
   } catch (error: any) {
@@ -536,6 +572,61 @@ export async function generateStorySummaryAction(
   }
   return result;
 }
+
+// --- Pledge Actions ---
+export async function makePledgeAction(
+  rawInput: MakePledgeActionInput
+): Promise<{ success: boolean; pledge?: Pledge; error?: string }> {
+  const { user: currentUser, role } = await getCurrentUserWithRole(); // Get current web user, if any
+  const pledgeeUserId = currentUser?.id || rawInput.userId; // Prioritize logged-in user, fallback to provided ID (e.g. WhatsApp ID)
+  const pledgeeName = currentUser?.name || rawInput.userName;
+  const pledgeeRole = currentUser?.role || 'donor'; // Assume 'donor' if initiated by unauthenticated WhatsApp user
+
+  logAudit(pledgeeUserId, pledgeeRole, 'MAKE_PLEDGE_ATTEMPT', 'INITIATED', 'pledge', undefined, { campaignId: rawInput.campaignId, amount: rawInput.amount });
+
+  const validationResult = MakePledgeActionInputSchema.safeParse(rawInput);
+  if (!validationResult.success) {
+    const errorDetails = validationResult.error.flatten().fieldErrors;
+    logAudit(pledgeeUserId, pledgeeRole, 'MAKE_PLEDGE', 'FAILURE', 'pledge', undefined, { campaignId: rawInput.campaignId, reason: 'Validation failed', errors: errorDetails });
+    return { success: false, error: `Invalid pledge data. Errors: ${JSON.stringify(errorDetails)}` };
+  }
+  const data = validationResult.data;
+
+  const targetCampaign = await getCampaignByIdService(data.campaignId);
+  if (!targetCampaign) {
+    logAudit(pledgeeUserId, pledgeeRole, 'MAKE_PLEDGE', 'FAILURE', 'pledge', undefined, { campaignId: data.campaignId, reason: 'Campaign not found' });
+    return { success: false, error: "Campaign not found." };
+  }
+  if (targetCampaign.status !== 'active') {
+    logAudit(pledgeeUserId, pledgeeRole, 'MAKE_PLEDGE', 'FAILURE', 'pledge', undefined, { campaignId: data.campaignId, reason: `Campaign not active, status: ${targetCampaign.status}` });
+    return { success: false, error: `Campaign "${targetCampaign.name}" is not currently active and cannot accept pledges.` };
+  }
+
+  try {
+    const pledgeDataForService: Omit<Pledge, 'id'> = {
+      campaignId: data.campaignId,
+      userId: data.userId, // This is the WhatsApp ID from the bot
+      userName: data.userName, // This is the WhatsApp profile name
+      amount: data.amount,
+      currency: data.currency,
+      pledgeDate: new Date().toISOString(),
+      status: 'pending',
+      expectedFulfilmentDate: data.expectedFulfilmentDate ? new Date(data.expectedFulfilmentDate).toISOString() : undefined,
+      notes: data.notes,
+    };
+    const newPledge = await addPledgeToCampaignService(data.campaignId, pledgeDataForService);
+    if (!newPledge) {
+      logAudit(pledgeeUserId, pledgeeRole, 'MAKE_PLEDGE', 'FAILURE', 'pledge', undefined, { campaignId: data.campaignId, reason: 'Failed to save pledge via service' });
+      return { success: false, error: "Could not record pledge." };
+    }
+    logAudit(pledgeeUserId, pledgeeRole, 'MAKE_PLEDGE', 'SUCCESS', 'pledge', newPledge.id, { campaignId: data.campaignId, amount: data.amount });
+    return { success: true, pledge: newPledge };
+  } catch (error: any) {
+    logAudit(pledgeeUserId, pledgeeRole, 'MAKE_PLEDGE', 'FAILURE', 'pledge', undefined, { campaignId: data.campaignId, reason: 'Server error', error: error.message, stack: error.stack });
+    return { success: false, error: error.message || "Failed to make pledge." };
+  }
+}
+
 
 // --- Admin/User Management Actions ---
 export async function updateUserRoleAction(
@@ -681,10 +772,11 @@ export async function runReconciliationAction(
 }
 
 export async function triggerReminderAction(
-    reminderType: 'recurring_donation_due' | 'campaign_ending_soon',
+    reminderType: 'recurring_donation_due' | 'campaign_ending_soon' | 'pledge_due', // Added pledge_due
     targetUserId: string, 
     relatedCampaignId: string,
-    relatedDonationId?: string 
+    relatedDonationId?: string,
+    relatedPledgeId?: string // Added for pledge reminders
 ): Promise<{success: boolean, error?: string}> {
     const { user: adminUser, role: adminRole } = await getCurrentUserWithRole();
     logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}_ATTEMPT`, 'INITIATED', reminderType, relatedCampaignId);
@@ -721,6 +813,20 @@ export async function triggerReminderAction(
         }
     } else if (reminderType === 'campaign_ending_soon') {
         reminderDetails.campaignEndDate = campaign.endDate;
+    } else if (reminderType === 'pledge_due' && relatedPledgeId) {
+        const pledge = campaign.pledges.find(p => p.id === relatedPledgeId);
+        if (pledge) {
+            reminderDetails = {
+                ...reminderDetails,
+                amount: pledge.amount,
+                currency: pledge.currency,
+                pledgeDate: pledge.pledgeDate,
+                expectedFulfilmentDate: pledge.expectedFulfilmentDate,
+            };
+        } else {
+            logAudit(adminUser?.id || 'system_scheduler', adminRole, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'FAILURE', reminderType, relatedCampaignId, { reason: `Pledge ${relatedPledgeId} not found.` });
+            return { success: false, error: "Could not find pledge details for reminder." };
+        }
     }
     
     try {
@@ -807,3 +913,4 @@ export async function updateFxSettingsAction(
   logAudit(user.id, role, 'UPDATE_FX_SETTINGS', 'SUCCESS', 'fx_settings', undefined, { updatedSettings: MOCK_FX_SETTINGS });
   return MOCK_FX_SETTINGS;
 }
+

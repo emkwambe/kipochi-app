@@ -1,7 +1,8 @@
+
 // src/contexts/CampaignsContext.tsx
 "use client";
 
-import type { Campaign, Donation, ImpactStory, ReconciliationStatus } from '@/lib/types';
+import type { Campaign, Donation, ImpactStory, ReconciliationStatus, Pledge } from '@/lib/types'; // Added Pledge
 import React, { createContext, useContext, useState, ReactNode, useCallback, useEffect } from 'react';
 
 const pseudoUuidV4 = () => {
@@ -21,11 +22,12 @@ interface CampaignsContextType {
   getCampaignById: (id: string) => Campaign | undefined;
   addDonation: (
     campaignId: string, 
-    // donationData is now the full Donation object as returned by makeDonationAction (which calls the API)
     donationDataFromServer: Donation 
   ) => Donation | undefined;
   addImpactStory: (campaignId: string, storyData: Omit<ImpactStory, 'id' | 'date'>) => ImpactStory | undefined;
   updateDonationReconciliationStatus: (campaignId: string, donationId: string, status: ReconciliationStatus, gatewayTimestamp?: string) => void;
+  addPledge: (campaignId: string, pledgeData: Omit<Pledge, 'id'>) => Pledge | undefined; // New
+  updatePledgeStatus: (campaignId: string, pledgeId: string, status: Pledge['status']) => Pledge | undefined; // New
   isLoading: boolean;
 }
 
@@ -44,11 +46,11 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
     if (!initialData && campaigns.length === 0) {
       setIsLoading(true);
       if (initialData) {
-        setCampaigns(initialData); 
+        setCampaigns(initialData.map(c => ({ ...c, pledges: c.pledges || [] }))); // Ensure pledges array exists
         setIsLoading(false);
       }
     } else if (initialData && campaigns.length === 0 && initialData.length > 0) {
-        setCampaigns(initialData); 
+        setCampaigns(initialData.map(c => ({ ...c, pledges: c.pledges || [] }))); 
         setIsLoading(false);
     } else if (!initialData && campaigns.length > 0) {
       setIsLoading(false);
@@ -57,8 +59,9 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
 
 
   const addCampaign = useCallback((newCampaignFromAction: Campaign) => {
-    setCampaigns(prev => [newCampaignFromAction, ...prev]);
-    return newCampaignFromAction;
+    const campaignWithPledges = { ...newCampaignFromAction, pledges: newCampaignFromAction.pledges || [] };
+    setCampaigns(prev => [campaignWithPledges, ...prev]);
+    return campaignWithPledges;
   }, []);
 
   const getCampaignById = useCallback((id: string) => campaigns.find(c => c.id === id), [campaigns]);
@@ -88,6 +91,7 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
           ...campaign,
           currentAmount: updatedCurrentAmount,
           donations: updatedDonations,
+          pledges: campaign.pledges || [], // Ensure pledges array exists
           updatedAt: new Date().toISOString(), // Also update campaign's updatedAt
         };
       }
@@ -109,6 +113,7 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
         return {
           ...campaign,
           impactStories: [newStory, ...campaign.impactStories],
+          pledges: campaign.pledges || [], // Ensure pledges array exists
         };
       }
       return campaign;
@@ -133,11 +138,52 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
               }
               return donation;
             }),
+            pledges: campaign.pledges || [], // Ensure pledges array exists
           };
         }
         return campaign;
       })
     );
+  }, []);
+
+  const addPledge = useCallback((campaignId: string, pledgeData: Omit<Pledge, 'id'>) => {
+    let newPledge: Pledge | undefined = undefined;
+    setCampaigns(prevCampaigns =>
+      prevCampaigns.map(campaign => {
+        if (campaign.id === campaignId) {
+          newPledge = {
+            id: pseudoUuidV4(),
+            ...pledgeData,
+            pledgeDate: pledgeData.pledgeDate || new Date().toISOString(),
+            status: pledgeData.status || 'pending',
+          };
+          const updatedPledges = [...(campaign.pledges || []), newPledge];
+          return { ...campaign, pledges: updatedPledges, updatedAt: new Date().toISOString() };
+        }
+        return campaign;
+      })
+    );
+    return newPledge;
+  }, []);
+
+  const updatePledgeStatus = useCallback((campaignId: string, pledgeId: string, status: Pledge['status']) => {
+    let updatedPledge: Pledge | undefined = undefined;
+    setCampaigns(prevCampaigns =>
+      prevCampaigns.map(campaign => {
+        if (campaign.id === campaignId) {
+          const updatedPledges = (campaign.pledges || []).map(pledge => {
+            if (pledge.id === pledgeId) {
+              updatedPledge = { ...pledge, status };
+              return updatedPledge;
+            }
+            return pledge;
+          });
+          return { ...campaign, pledges: updatedPledges, updatedAt: new Date().toISOString() };
+        }
+        return campaign;
+      })
+    );
+    return updatedPledge;
   }, []);
 
 
@@ -149,6 +195,8 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
         addDonation, 
         addImpactStory, 
         updateDonationReconciliationStatus,
+        addPledge,
+        updatePledgeStatus,
         isLoading 
     }}>
       {children}
