@@ -10,12 +10,13 @@ if (process.env.NODE_ENV === 'production') {
 } else {
   // Ensure the prisma instance is re-used during hot-reloading
   // Prevents too many connections during development.
-  if (!global.prisma) {
-    global.prisma = new PrismaClient({
+  // Cast to any to satisfy TypeScript for globalThis.prisma
+  if (!(globalThis as any).prisma) {
+    (globalThis as any).prisma = new PrismaClient({
       log: ['query', 'info', 'warn', 'error'],
     });
   }
-  prisma = global.prisma;
+  prisma = (globalThis as any).prisma;
 }
 
 export default prisma;

@@ -5,56 +5,22 @@ import { z } from "zod";
 import { generateAutomatedReceipt } from "@/ai/flows/generate-receipt";
 import { generateImpactStorySummary } from "@/ai/flows/generate-impact-summary";
 import { sendWhatsAppMessage } from "@/ai/flows/send-whatsapp-message";
-import type { SendWhatsAppMessageOutput } from "@/ai/types/whatsapp-message-types";
+import type { SendWhatsAppMessageOutput, WhatsAppInteractiveMessage } from "@/ai/types/whatsapp-message-types";
 import { reconcileTransactions } from "@/services/reconciliationService";
-import { 
-  campaignService
-} from '@/services/campaignService'; // Assuming campaignService is refactored and exported
-import { 
-  userService, 
-  type UserRegistrationData,
-  type UserLoginData,
-  type UserUpdateData
-} from '@/services/userService'; // userService will be the new class instance
-
-import { hashPassword, verifyPassword, generateToken } from "@/services/authService"; // Old authService, to be phased out or re-evaluated
-import { setMockSession, clearMockSession, getCurrentUserWithRole, getCurrentUser } from "@/lib/auth"; // Mock session, needs update
+import { campaignService } from '@/services/campaignService'; 
+import { userService, type UserRegistrationData, type UserLoginData, type UserUpdateData } from '@/services/userService'; 
+import { getCurrentUserWithRole, getCurrentUser, setMockSession, clearMockSession } from "@/lib/auth"; 
 import { sendDonationReceiptNotification, sendNewCampaignNotification, sendCampaignUpdateNotification, sendReminderNotification, type RecipientContactDetails } from "@/services/notificationService"; 
-import { auditService } from '@/services/auditService'; // Assuming auditService is available
-
-import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus, Role, UserProfile, FxSettings, FxRate, PlainTextPassword, Pledge, CampaignStatus, CampaignCategory, PaymentMethod as AppPaymentMethod, RecurringFrequency as AppRecurringFrequency } from "./types"; // Keep existing types for now
+import { auditService } from '@/services/auditService'; 
+import type { Campaign, Donation, ImpactStory, RecurringDonationDetails, ReconciliationReport, ReconciliationStatus, Role, UserProfile, FxSettings, PlainTextPassword, Pledge, CampaignCategory, PaymentMethod as AppPaymentMethod, RecurringFrequency as AppRecurringFrequency } from "./types"; 
 import { parseISO, isFuture, isPast, format } from 'date-fns';
 import { FX_BUFFER_PERCENTAGE as GLOBAL_FX_BUFFER_PERCENTAGE } from "@/lib/config";
-// import { getExchangeRates } from '@/services/fxService'; // This might be handled internally by paymentService or fxService now
+// import { getExchangeRates } from '@/services/fxService'; // Not directly used here if fxService manages its own rates
 
-import type { Prisma, AccountType as PrismaAccountType, RoleType as PrismaRoleType } from '@prisma/client';
+import { Prisma, AccountType as PrismaAccountType, RoleType as PrismaRoleType, CampaignStatus as PrismaCampaignStatus, PaymentMethod as PrismaPaymentMethod, RecurringFrequency as PrismaRecurringFrequency, CampaignCategory as PrismaCampaignCategory } from '@prisma/client';
 
 
-// --- Utility for Logging (Now uses auditService) ---
-const logAudit = async (
-  actorId: string | null, 
-  actorRole: Role | PrismaRoleType, // Accept both for transition
-  action: string,
-  status: 'SUCCESS' | 'FAILURE' | 'INITIATED',
-  entityType?: string,
-  entityId?: string,
-  details?: object | Prisma.JsonValue
-) => {
-  try {
-    await auditService.log({
-      userId: actorId,
-      action: `ACTION_${action}`, // Prefix to distinguish from service-level audits
-      status,
-      entity: entityType,
-      entityId,
-      details: details as Prisma.JsonValue, // Cast to Prisma.JsonValue
-      // actorRole is not a direct field in AuditTrail, might be part of 'details' or inferred if needed
-    });
-  } catch (error) {
-    console.error(`[AUDIT_LOG_ACTION_ERROR] Failed to log audit for ${action}:`, error);
-  }
-};
-
+// --- Utility for Logging (already using auditService directly in services) ---
 
 // --- Zod Schemas for Action Inputs ---
 const RegisterUserInputSchema = z.object({
@@ -62,10 +28,10 @@ const RegisterUserInputSchema = z.object({
   email: z.string().email("Invalid email address."),
   password: z.string().min(8, "Password must be at least 8 characters."),
   phoneNumber: z.string().optional(),
-  accountType: z.enum(['INDIVIDUAL', 'CORPORATE', 'NON_PROFIT', 'CHURCH', 'MOSQUE', 'ORPHANAGE', 'COMMUNITY_GROUP', 'OTHER']).default('INDIVIDUAL'),
+  accountType: z.nativeEnum(PrismaAccountType).default(PrismaAccountType.INDIVIDUAL),
   organizationName: z.string().optional(),
   taxId: z.string().optional(),
-  role: z.enum(['ADMIN', 'ORGANIZER', 'DONOR', 'ANONYMOUS', 'CORPORATE']).default('DONOR').optional(),
+  role: z.nativeEnum(PrismaRoleType).default(PrismaRoleType.DONOR).optional(),
 });
 export type RegisterUserInput = z.infer<typeof RegisterUserInputSchema>;
 
@@ -79,15 +45,14 @@ const CreateCampaignActionInputSchema = z.object({
   name: z.string().min(3, "Campaign name must be at least 3 characters."),
   description: z.string().min(10, "Description must be at least 10 characters."),
   goalAmount: z.number().positive("Goal amount must be positive."),
-  // creatorName is derived from logged-in user
   currency: z.string().length(3, "Currency code must be 3 characters.").default("KES"),
-  category: z.nativeEnum(Prisma.CampaignCategoryScalarFieldEnum).default("OTHER" as CampaignCategory),
+  category: z.nativeEnum(PrismaCampaignCategory).default(PrismaCampaignCategory.OTHER),
   startDate: z.string().refine(val => !val || !isNaN(Date.parse(val)), {
     message: "Start date must be a valid date string."
   }).optional(),
   endDate: z.string().optional().refine(val => !val || !isNaN(Date.parse(val)), {
     message: "End date must be a valid date string."
-  }), // Further validation (endDate > startDate) handled in service
+  }), 
   coverImage: z.string().url("Cover image must be a valid URL.").optional().or(z.literal('')),
   isGroupOnly: z.boolean().optional().default(false),
   whatsAppGroupId: z.string().optional().or(z.literal('')),
@@ -100,15 +65,12 @@ type CreateCampaignActionInput = z.infer<typeof CreateCampaignActionInputSchema>
 
 const UpdateCampaignActionInputSchema = CreateCampaignActionInputSchema.partial().extend({
   id: z.string().min(1, "Campaign ID is required."),
+  status: z.nativeEnum(PrismaCampaignStatus).optional(), // Allow status updates
 });
 type UpdateCampaignActionInput = z.infer<typeof UpdateCampaignActionInputSchema>;
 
-
-const RecurringDonationDetailsSchema = z.object({
-  frequency: z.enum(["WEEKLY", "MONTHLY", "QUARTERLY", "ANNUALLY"]),
-  // nextDonationDate: z.string().optional(), // Handled by service
-  // endDate: z.string().optional(), // Handled by service
-  // status: z.enum(["ACTIVE", "PAUSED", "CANCELLED", "COMPLETED"]).optional(), // Handled by service
+const RecurringDonationDetailsActionSchema = z.object({
+  frequency: z.nativeEnum(PrismaRecurringFrequency),
 }).optional();
 
 const MakeDonationActionInputSchema = z.object({
@@ -116,29 +78,27 @@ const MakeDonationActionInputSchema = z.object({
   donorName: z.string().min(2, "Donor name must be at least 2 characters."), 
   amount: z.number().positive("Amount must be positive."),
   currency: z.string().length(3, "Currency code must be 3 characters."),
-  paymentMethod: z.nativeEnum(Prisma.PaymentMethodScalarFieldEnum),
-  recurringDetails: RecurringDonationDetailsSchema,
-  donorId: z.string().optional(), // Kipochi User ID if logged in
+  paymentMethod: z.nativeEnum(PrismaPaymentMethod),
+  recurringDetails: RecurringDonationDetailsActionSchema,
+  donorId: z.string().optional(), 
   donorPhoneNumber: z.string().optional(),
-  donorEmail: z.string().optional(),
+  donorEmail: z.string().email().optional(),
 });
 type MakeDonationActionInput = z.infer<typeof MakeDonationActionInputSchema>;
-
 
 const GenerateStorySummaryActionInputSchema = z.object({
   campaignId: z.string().min(1, "Campaign ID is required."),
   title: z.string().min(3, "Story title must be at least 3 characters."),
   content: z.string().min(10, "Story content is required."),
-  mediaDataUri: z.string().startsWith("data:", "Media must be a valid data URI.").optional(), // For AI
-  imageUrls: z.array(z.string().url()).optional(), // For direct image URLs
+  mediaDataUri: z.string().startsWith("data:", "Media must be a valid data URI.").optional(),
+  imageUrls: z.array(z.string().url()).optional(), 
   videoUrl: z.string().url().optional(),
 });
 type GenerateStorySummaryActionInput = z.infer<typeof GenerateStorySummaryActionInputSchema>;
 
-
 const NotifyWhatsAppGroupActionInputSchema = z.object({
   groupId: z.string().min(5, "WhatsApp Group ID must be valid."), 
-  campaignName: z.string().min(1, "Campaign name is required."),
+  campaignName: z.string().min(1, "Campaign name is required."), // This might be campaignId in practice
   storyTitle: z.string().optional(), 
   storySummary: z.string().optional(),
   mediaDataUri: z.string().startsWith("data:", "Media must be a valid data URI.").optional(),
@@ -151,12 +111,16 @@ const ReconciliationActionInputSchema = z.object({
   gatewayName: z.string().min(3, "Payment gateway name is required (e.g., M-Pesa, Card)."),
   startDate: z.string().refine(val => !isNaN(Date.parse(val)), { message: "Start date must be a valid date string."}),
   endDate: z.string().refine(val => !isNaN(Date.parse(val)), { message: "End date must be a valid date string."}),
-  // allCampaignsForSim is removed, reconciliation service will fetch from DB
 });
 type ReconciliationActionInput = z.infer<typeof ReconciliationActionInputSchema>;
 
+const RequestPasswordResetInputSchema = z.object({
+  email: z.string().email("Invalid email address."),
+});
+
 const ResetPasswordInputSchema = z.object({
-    token: z.string().min(1, "Reset token is required."),
+    email: z.string().email("User's email is required."), // Changed from token to email + code
+    code: z.string().min(1, "Reset code is required."),
     newPassword: z.string().min(8, "New password must be at least 8 characters."),
 });
 
@@ -166,13 +130,14 @@ const FxSettingsInputSchema = z.object({
 });
 export type FxSettingsInput = z.infer<typeof FxSettingsInputSchema>;
 
+// Output schema can remain as is if it defines what the client expects
 const FxSettingsOutputSchema = z.object({
   globalBufferPercentage: z.number(),
   specificBuffers: z.record(z.string(), z.number()).optional(),
   rates: z.array(z.object({
     pair: z.string(),
-    rate: z.number(), // Prisma Decimal will be number here
-    lastUpdated: z.string(), // ISO String
+    rate: z.number(), 
+    lastUpdated: z.string(), 
   })),
 });
 export type FxSettingsOutput = z.infer<typeof FxSettingsOutputSchema>;
@@ -201,37 +166,28 @@ export type SendPledgeReminderActionInput = z.infer<typeof SendPledgeReminderAct
 export async function registerUserAction(
   rawInput: RegisterUserInput
 ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
-  await logAudit(null, 'ANONYMOUS' as PrismaRoleType, 'REGISTER_USER_ATTEMPT', 'INITIATED', 'User', undefined, { email: rawInput.email, accountType: rawInput.accountType });
+  await auditService.log({ action: 'REGISTER_USER_ACTION_ATTEMPT', status: 'INITIATED', details: { email: rawInput.email } });
   const validationResult = RegisterUserInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    await logAudit(null, 'ANONYMOUS' as PrismaRoleType, 'REGISTER_USER', 'FAILURE', 'User', undefined, { reason: 'Validation failed', errors: errorDetails });
+    await auditService.log({ action: 'REGISTER_USER_ACTION', status: 'FAILURE', details: { reason: 'Validation failed', errors: errorDetails } });
     return { success: false, error: `Invalid registration data. Errors: ${JSON.stringify(errorDetails)}` };
   }
   const data = validationResult.data;
 
   try {
-    // Map Zod enum to Prisma enum
-    const accountTypeForDb = data.accountType as PrismaAccountType;
-    const roleForDb = data.role as PrismaRoleType;
-
-
-    const registrationData: UserRegistrationData = {
-        name: data.name,
-        email: data.email,
-        password: data.password,
-        phoneNumber: data.phoneNumber,
-        accountType: accountTypeForDb,
-        organizationName: data.organizationName,
-        taxId: data.taxId,
-        role: roleForDb,
-    };
-
-    const userProfile = await userService.register(registrationData);
-    // No need to logAudit here, userService.register does it.
+    const userProfile = await userService.register({
+      name: data.name,
+      email: data.email,
+      password: data.password,
+      phoneNumber: data.phoneNumber,
+      accountType: data.accountType,
+      organizationName: data.organizationName,
+      taxId: data.taxId,
+      role: data.role,
+    });
     return { success: true, user: userProfile };
   } catch (error: any) {
-    // userService.register logs its own failures
     return { success: false, error: error.message || "Failed to register user." };
   }
 }
@@ -239,11 +195,11 @@ export async function registerUserAction(
 export async function loginUserAction(
   rawInput: LoginUserInput
 ): Promise<{ success: boolean; user?: UserProfile; token?: string; error?: string }> {
-  await logAudit(null, 'ANONYMOUS' as PrismaRoleType, 'LOGIN_USER_ATTEMPT', 'INITIATED', 'UserSession', undefined, { email: rawInput.email });
+  await auditService.log({ action: 'LOGIN_USER_ACTION_ATTEMPT', status: 'INITIATED', details: { email: rawInput.email } });
   const validationResult = LoginUserInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    await logAudit(null, 'ANONYMOUS' as PrismaRoleType, 'LOGIN_USER', 'FAILURE', 'UserSession', undefined, { reason: 'Validation failed', errors: errorDetails });
+    await auditService.log({ action: 'LOGIN_USER_ACTION', status: 'FAILURE', details: { reason: 'Validation failed', errors: errorDetails } });
     return { success: false, error: `Invalid login data. Errors: ${JSON.stringify(errorDetails)}` };
   }
   const data = validationResult.data;
@@ -251,165 +207,153 @@ export async function loginUserAction(
   try {
     const loginResult = await userService.login(data);
     if (loginResult) {
-      // Set up mock session (to be replaced with real session management)
       await setMockSession(loginResult.user, loginResult.token);
-      // userService.login logs its own success/failure
       return { success: true, user: loginResult.user, token: loginResult.token };
     } else {
-      // userService.login would have logged the specific reason for failure (e.g. user not found, invalid password)
       return { success: false, error: "Invalid email or password." };
     }
   } catch (error: any) {
-    // userService.login logs its own failures for internal errors
     return { success: false, error: error.message || "Failed to login." };
   }
 }
 
 export async function logoutUserAction(): Promise<void> {
-  const { user, role } = await getCurrentUserWithRole(); // Uses mock session for now
-  await logAudit(user?.id || null, role as PrismaRoleType, 'LOGOUT_USER', 'INITIATED', 'UserSession', user?.id);
-  await clearMockSession(); // Clears mock session
-  await logAudit(user?.id || null, role as PrismaRoleType, 'LOGOUT_USER', 'SUCCESS', 'UserSession', user?.id);
+  const { user } = await getCurrentUserWithRole(); 
+  await auditService.log({ userId: user?.id, action: 'LOGOUT_USER_ACTION', status: 'INITIATED', entityId: user?.id });
+  await clearMockSession(); 
+  await auditService.log({ userId: user?.id, action: 'LOGOUT_USER_ACTION', status: 'SUCCESS', entityId: user?.id });
 }
 
 export async function requestPasswordResetAction(
-    email: string
-): Promise<{ success: boolean; message?: string; error?: string }> {
-    await logAudit(null, 'ANONYMOUS' as PrismaRoleType, 'REQUEST_PASSWORD_RESET_ATTEMPT', 'INITIATED', 'PasswordReset', undefined, { email });
-    if (!email || !z.string().email().safeParse(email).success) {
-        await logAudit(null, 'ANONYMOUS' as PrismaRoleType, 'REQUEST_PASSWORD_RESET', 'FAILURE', 'PasswordReset', undefined, { reason: 'Invalid email format' });
-        return { success: false, error: "Please provide a valid email address." };
+    rawInput: { email: string }
+): Promise<{ success: boolean; message?: string; error?: string; resetCode?: string | null }> {
+    await auditService.log({ action: 'REQUEST_PASSWORD_RESET_ACTION_ATTEMPT', status: 'INITIATED', details: { email: rawInput.email } });
+    const validationResult = RequestPasswordResetInputSchema.safeParse(rawInput);
+    if (!validationResult.success) {
+        const errorDetails = validationResult.error.flatten().fieldErrors;
+        await auditService.log({ action: 'REQUEST_PASSWORD_RESET_ACTION', status: 'FAILURE', details: { reason: 'Validation failed', errors: errorDetails } });
+        return { success: false, error: `Invalid input. Errors: ${JSON.stringify(errorDetails)}` };
     }
+    const { email } = validationResult.data;
     try {
-        const success = await userService.requestPasswordReset(email);
-        // userService.requestPasswordReset logs its own audit
-        if (success) {
-            return { success: true, message: "If an account with this email exists, a password reset link has been sent." };
+        const resetCode = await userService.requestPasswordReset(email);
+        if (resetCode) { // userService now returns the code for email sending simulation
+            return { success: true, message: "If an account with this email exists, a password reset code has been generated.", resetCode };
         } else {
-             // For security, usually return a generic success message even if user not found
-            return { success: true, message: "If an account with this email exists, a password reset link has been sent." };
+            // For security, usually return a generic success message even if user not found
+            return { success: true, message: "If an account with this email exists, a password reset code has been generated.", resetCode: null };
         }
     } catch (error: any) {
-        // userService.requestPasswordReset logs its own audit for failures
         return { success: false, error: "An error occurred. Please try again." };
     }
 }
 
 export async function resetPasswordAction(
-    rawInput: { token: string; newPassword: PlainTextPassword }
+    rawInput: { email: string; code: string; newPassword: PlainTextPassword }
 ): Promise<{ success: boolean; message?: string; error?: string }> {
-    await logAudit(null, 'ANONYMOUS' as PrismaRoleType, 'RESET_PASSWORD_ATTEMPT', 'INITIATED', 'PasswordReset');
+    await auditService.log({ action: 'RESET_PASSWORD_ACTION_ATTEMPT', status: 'INITIATED', details: { email: rawInput.email } });
     const validationResult = ResetPasswordInputSchema.safeParse(rawInput);
     if (!validationResult.success) {
         const errorDetails = validationResult.error.flatten().fieldErrors;
-        await logAudit(null, 'ANONYMOUS' as PrismaRoleType, 'RESET_PASSWORD', 'FAILURE', 'PasswordReset', undefined, { reason: 'Validation failed', errors: errorDetails });
+        await auditService.log({ action: 'RESET_PASSWORD_ACTION', status: 'FAILURE', details: { reason: 'Validation failed', errors: errorDetails } });
         return { success: false, error: `Invalid input. Errors: ${JSON.stringify(errorDetails)}` };
     }
-    const { token, newPassword } = validationResult.data;
+    const { email, code, newPassword } = validationResult.data;
 
     try {
-        const success = await userService.resetPassword(token, newPassword);
-        // userService.resetPassword logs its own audit
+        const success = await userService.resetPassword(email, code, newPassword);
         if (success) {
             return { success: true, message: "Your password has been reset successfully." };
         } else {
-            return { success: false, error: "Invalid or expired reset token." };
+            return { success: false, error: "Invalid or expired reset code." };
         }
     } catch (error: any) {
-        // userService.resetPassword logs its own audit for failures
         return { success: false, error: "An error occurred while resetting your password." };
     }
 }
 
-
 // --- Campaign Actions ---
 export async function createCampaignAction(
   rawInput: CreateCampaignActionInput
-): Promise<Campaign> { // Consider returning UserProfile's Campaign type
+): Promise<Campaign> { 
   const { user, role } = await getCurrentUserWithRole();
-  await logAudit(user?.id || null, role as PrismaRoleType, 'CREATE_CAMPAIGN_ATTEMPT', 'INITIATED', 'Campaign', undefined, { name: rawInput.name });
+  await auditService.log({ userId: user?.id, action: 'CREATE_CAMPAIGN_ACTION_ATTEMPT', status: 'INITIATED', details: { name: rawInput.name } });
 
   if (!user || (role !== 'ADMIN' && role !== 'ORGANIZER' && role !== 'CORPORATE')) {
-    await logAudit(user?.id || null, role as PrismaRoleType, 'CREATE_CAMPAIGN', 'FAILURE', 'Campaign', undefined, { reason: 'Unauthorized' });
+    await auditService.log({ userId: user?.id, action: 'CREATE_CAMPAIGN_ACTION', status: 'FAILURE', details: { reason: 'Unauthorized' } });
     throw new Error("Unauthorized: You do not have permission to create campaigns.");
   }
 
   const validationResult = CreateCampaignActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    await logAudit(user.id, role as PrismaRoleType, 'CREATE_CAMPAIGN', 'FAILURE', 'Campaign', undefined, { reason: 'Validation failed', errors: errorDetails });
+    await auditService.log({ userId: user.id, action: 'CREATE_CAMPAIGN_ACTION', status: 'FAILURE', details: { reason: 'Validation failed', errors: errorDetails } });
     throw new Error(`Invalid campaign data. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const data = validationResult.data;
 
   try {
-    // Map Zod enums to Prisma enums if necessary, Prisma client usually handles string values for enums fine
     const campaignDataForService = { 
         ...data,
-        goalAmount: new Prisma.Decimal(data.goalAmount),
+        goalAmount: data.goalAmount, // Prisma service expects Decimal, action expects number
         currency: data.currency,
-        category: data.category as CampaignCategory, // Prisma should accept string
+        category: data.category,
         startDate: data.startDate ? new Date(data.startDate) : new Date(), 
         endDate: data.endDate ? new Date(data.endDate) : undefined,
         coverImage: data.coverImage || `https://picsum.photos/seed/${data.name.replace(/\s+/g, '-')}/600/400`, 
-        fxBufferPercentage: data.fxBufferPercentage ? new Prisma.Decimal(data.fxBufferPercentage / 100) : undefined,
+        fxBufferPercentage: data.fxBufferPercentage ? data.fxBufferPercentage / 100 : undefined, // Convert % to decimal
     };
-    // campaignService.create should now take Prisma-compatible types
-    const newCampaign = await campaignService.create(campaignDataForService, user.id);
     
-    // campaignService.create logs its own audit trail
-    await sendNewCampaignNotification(newCampaign); // This needs to accept Prisma Campaign type or mapped type
+    const newCampaignFromPrisma = await campaignService.create(campaignDataForService, user.id);
+    const appCampaign = campaignService.mapPrismaCampaignToAppCampaign(newCampaignFromPrisma); // Map to app type
     
-    // Map Prisma Campaign to app's Campaign type if different for return
-    return newCampaign;
+    await sendNewCampaignNotification(appCampaign); 
+    
+    return appCampaign;
 
   } catch (error: any) {
-    await logAudit(user.id, role as PrismaRoleType, 'CREATE_CAMPAIGN', 'FAILURE', 'Campaign', undefined, { reason: 'Server error', error: error.message, stack: error.stack });
+    await auditService.log({ userId: user.id, action: 'CREATE_CAMPAIGN_ACTION', status: 'FAILURE', details: { reason: 'Server error', error: error.message, stack: error.stack } });
     throw new Error(error.message || "Server error: Failed to create campaign. Please try again.");
   }
 }
 
-// updateCampaignAction, deleteCampaignAction will need similar refactoring to use campaignService
-// and ensure data types match Prisma expectations.
-
 export async function updateCampaignAction(
   rawInput: UpdateCampaignActionInput
-): Promise<{ success: boolean; campaign?: Campaign; error?: string }> { // Consider Prisma Campaign type
+): Promise<{ success: boolean; campaign?: Campaign; error?: string }> { 
     const { user, role } = await getCurrentUserWithRole();
-    await logAudit(user?.id || null, role as PrismaRoleType, 'UPDATE_CAMPAIGN_ATTEMPT', 'INITIATED', 'Campaign', rawInput.id);
+    await auditService.log({ userId: user?.id, action: 'UPDATE_CAMPAIGN_ACTION_ATTEMPT', status: 'INITIATED', entityType: 'Campaign', entityId: rawInput.id });
 
     if (!user) {
-        await logAudit(null, 'ANONYMOUS' as PrismaRoleType, 'UPDATE_CAMPAIGN', 'FAILURE', 'Campaign', rawInput.id, { reason: 'Unauthorized - Not logged in' });
+        await auditService.log({ userId: null, action: 'UPDATE_CAMPAIGN_ACTION', status: 'FAILURE', entityType: 'Campaign', entityId: rawInput.id, details: { reason: 'Unauthorized - Not logged in' } });
         return { success: false, error: "Unauthorized: You must be logged in to update campaigns." };
     }
     
     const validationResult = UpdateCampaignActionInputSchema.safeParse(rawInput);
     if (!validationResult.success) {
         const errorDetails = validationResult.error.flatten().fieldErrors;
-        await logAudit(user.id, role as PrismaRoleType, 'UPDATE_CAMPAIGN', 'FAILURE', 'Campaign', rawInput.id, { reason: 'Validation failed', errors: errorDetails });
+        await auditService.log({ userId: user.id, action: 'UPDATE_CAMPAIGN_ACTION', status: 'FAILURE', entityType: 'Campaign', entityId: rawInput.id, details: { reason: 'Validation failed', errors: errorDetails } });
         return { success: false, error: `Invalid campaign data. Errors: ${JSON.stringify(errorDetails)}` };
     }
     const { id: campaignId, ...updateData } = validationResult.data;
     
-    const updateDataForService: Partial<Parameters<typeof campaignService.update>[1]> = { // Infer type
+    const updateDataForService: Partial<Parameters<typeof campaignService.update>[1]> = { 
         ...updateData,
-        goalAmount: updateData.goalAmount ? new Prisma.Decimal(updateData.goalAmount) : undefined,
+        goalAmount: updateData.goalAmount, // Prisma service expects Decimal
         startDate: updateData.startDate ? new Date(updateData.startDate) : undefined,
         endDate: updateData.endDate ? new Date(updateData.endDate) : undefined,
-        fxBufferPercentage: updateData.fxBufferPercentage ? new Prisma.Decimal(updateData.fxBufferPercentage / 100) : undefined,
-        category: updateData.category as CampaignCategory,
+        fxBufferPercentage: updateData.fxBufferPercentage ? updateData.fxBufferPercentage / 100 : undefined,
+        category: updateData.category,
+        status: updateData.status,
     };
 
     try {
-        // updateCampaignService needs currentUserId and role for permission checks
-        const updatedCampaign = await campaignService.update(campaignId, updateDataForService, user.id, role as PrismaRoleType);
-        if (!updatedCampaign) {
+        const updatedCampaignFromPrisma = await campaignService.update(campaignId, updateDataForService, user.id);
+        if (!updatedCampaignFromPrisma) {
             return { success: false, error: "Campaign not found or update failed." };
         }
-        // campaignService.update logs its own audit
-        return { success: true, campaign: updatedCampaign };
+        return { success: true, campaign: campaignService.mapPrismaCampaignToAppCampaign(updatedCampaignFromPrisma) };
     } catch (error: any) {
-        await logAudit(user.id, role as PrismaRoleType, 'UPDATE_CAMPAIGN', 'FAILURE', 'Campaign', campaignId, { reason: 'Server error', error: error.message, stack: error.stack });
+        await auditService.log({ userId: user.id, action: 'UPDATE_CAMPAIGN_ACTION', status: 'FAILURE', entityType: 'Campaign', entityId: campaignId, details: { reason: 'Server error', error: error.message, stack: error.stack } });
         return { success: false, error: error.message || "Failed to update campaign." };
     }
 }
@@ -418,60 +362,58 @@ export async function deleteCampaignAction(
   campaignId: string
 ): Promise<{ success: boolean; error?: string }> {
     const { user, role } = await getCurrentUserWithRole();
-    await logAudit(user?.id || null, role as PrismaRoleType, 'DELETE_CAMPAIGN_ATTEMPT', 'INITIATED', 'Campaign', campaignId);
+    await auditService.log({ userId: user?.id, action: 'DELETE_CAMPAIGN_ACTION_ATTEMPT', status: 'INITIATED', entityType: 'Campaign', entityId: campaignId });
 
     if (!user) {
-        await logAudit(null, 'ANONYMOUS' as PrismaRoleType, 'DELETE_CAMPAIGN', 'FAILURE', 'Campaign', campaignId, { reason: 'Unauthorized - Not logged in' });
+        await auditService.log({ userId: null, action: 'DELETE_CAMPAIGN_ACTION', status: 'FAILURE', entityType: 'Campaign', entityId: campaignId, details: { reason: 'Unauthorized - Not logged in' } });
         return { success: false, error: "Unauthorized: You must be logged in." };
     }
      if (role !== 'ADMIN' && role !== 'ORGANIZER' && role !== 'CORPORATE') { 
-        await logAudit(user.id, role as PrismaRoleType, 'DELETE_CAMPAIGN', 'FAILURE', 'Campaign', campaignId, { reason: 'Unauthorized - Insufficient role' });
+        await auditService.log({ userId: user.id, action: 'DELETE_CAMPAIGN_ACTION', status: 'FAILURE', entityType: 'Campaign', entityId: campaignId, details: { reason: 'Unauthorized - Insufficient role' } });
         return { success: false, error: "Unauthorized: Insufficient permissions." };
     }
 
     try {
-        const success = await campaignService.delete(campaignId, user.id, role as PrismaRoleType);
-        // campaignService.delete logs its own audit
+        const success = await campaignService.delete(campaignId, user.id);
         if (success) {
             return { success: true };
         } else {
             return { success: false, error: "Campaign not found or delete failed." };
         }
     } catch (error: any) {
-        await logAudit(user.id, role as PrismaRoleType, 'DELETE_CAMPAIGN', 'FAILURE', 'Campaign', campaignId, { reason: 'Server error', error: error.message, stack: error.stack });
+        await auditService.log({ userId: user.id, action: 'DELETE_CAMPAIGN_ACTION', status: 'FAILURE', entityType: 'Campaign', entityId: campaignId, details: { reason: 'Server error', error: error.message, stack: error.stack } });
         return { success: false, error: error.message || "Failed to delete campaign." };
     }
 }
 
-
 // --- Donation Actions ---
 export async function makeDonationAction(
   rawInput: MakeDonationActionInput
-): Promise<Donation> { // This should return Prisma Donation or mapped type
+): Promise<Donation> { 
   const { user: currentUser, role } = await getCurrentUserWithRole();
-  await logAudit(currentUser?.id || rawInput.donorId || null, role as PrismaRoleType, 'MAKE_DONATION_ACTION_CALL_API', 'INITIATED', 'DonationAPICall', undefined, { campaignId: rawInput.campaignId, amount: rawInput.amount });
+  const auditActor = currentUser?.id || rawInput.donorId || 'anonymous_api_caller';
+  await auditService.log({ userId: auditActor, action: 'MAKE_DONATION_ACTION_API_CALL', status: 'INITIATED', entityType: 'DonationAPICall', details: { campaignId: rawInput.campaignId, amount: rawInput.amount } });
 
   const validationResult = MakeDonationActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    await logAudit(currentUser?.id || rawInput.donorId || null, role as PrismaRoleType, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'DonationAPICall', undefined, { campaignId: rawInput.campaignId, reason: 'Validation failed', errors: errorDetails });
+    await auditService.log({ userId: auditActor, action: 'MAKE_DONATION_ACTION_API_CALL', status: 'FAILURE', details: { campaignId: rawInput.campaignId, reason: 'Validation failed', errors: errorDetails } });
     throw new Error(`Invalid donation data for API call. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const input = validationResult.data;
 
   try {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:9002';
-    // The /api/payments/initiate route will use Prisma services internally
     const response = await fetch(`${appUrl}/api/payments/initiate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', },
       body: JSON.stringify({
         ...input,
-        amount: new Prisma.Decimal(input.amount), // Ensure Decimal for API
-        paymentMethod: input.paymentMethod as AppPaymentMethod, // Map if needed
+        amount: input.amount, // API expects number, Prisma service handles Decimal
+        paymentMethod: input.paymentMethod,
         recurringDetails: input.recurringDetails ? {
             ...input.recurringDetails,
-            frequency: input.recurringDetails.frequency as AppRecurringFrequency,
+            frequency: input.recurringDetails.frequency,
         } : undefined,
       }),
     });
@@ -479,235 +421,208 @@ export async function makeDonationAction(
     const result = await response.json();
 
     if (!response.ok || !result.success || !result.donation) {
-      await logAudit(currentUser?.id || rawInput.donorId || null, role as PrismaRoleType, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'DonationAPICall', result.donation?.transactionId, { campaignId: input.campaignId, reason: 'API call failed or no donation object returned', error: result.error, details: result.details });
+      await auditService.log({ userId: auditActor, action: 'MAKE_DONATION_ACTION_API_CALL', status: 'FAILURE', entityType: 'DonationAPICall', entityId: result.donation?.transactionId, details: { campaignId: input.campaignId, reason: 'API call failed or no donation object returned', error: result.error, details: result.details } });
       throw new Error(result.error || `Failed to initiate payment via API. Status: ${response.status}`);
     }
     
-    const savedDonation = result.donation as Donation; // Assuming API returns app's Donation type
-    await logAudit(currentUser?.id || rawInput.donorId || null, role as PrismaRoleType, 'MAKE_DONATION_ACTION_CALL_API', 'SUCCESS', 'DonationAPICall', savedDonation.transactionId, { campaignId: input.campaignId, amount: input.amount });
+    const savedDonation = result.donation as Donation; 
+    await auditService.log({ userId: auditActor, action: 'MAKE_DONATION_ACTION_API_CALL', status: 'SUCCESS', entityType: 'DonationAPICall', entityId: savedDonation.transactionId, details: { campaignId: input.campaignId, amount: input.amount } });
 
-    const campaign = await campaignService.getById(savedDonation.campaignId);
+    const campaign = await campaignService.getById(savedDonation.campaignId); // This returns App Campaign type
     if (!campaign) {
         console.warn(`[MAKE_DONATION_ACTION_WARN] Campaign ${savedDonation.campaignId} not found after successful donation ${savedDonation.id}.`);
+    } else {
+       // If a pledge was fulfilled by this donation, its status would have been updated by payment API/service layer
+       const wasPledgeFulfilled = campaign.pledges.some(p => p.id === savedDonation.metadata?.pledgeId && p.status === 'fulfilled');
+       if (wasPledgeFulfilled) {
+           console.info(`[MAKE_DONATION_ACTION_INFO] Donation ${savedDonation.id} fulfilled pledge ${savedDonation.metadata?.pledgeId}.`);
+       }
     }
-    
-    // Pledge fulfillment logic might need adjustment based on Prisma pledge structure
-    // This logic should ideally be in a service layer (e.g. triggered by an event)
-
     return savedDonation;
 
   } catch (error: any) {
-    await logAudit(currentUser?.id || rawInput.donorId || null, role as PrismaRoleType, 'MAKE_DONATION_ACTION_CALL_API', 'FAILURE', 'DonationAPICall', undefined, { campaignId: input.campaignId, reason: 'Fetch error or unexpected API response', error: error.message, stack: error.stack });
+    await auditService.log({ userId: auditActor, action: 'MAKE_DONATION_ACTION_API_CALL', status: 'FAILURE', entityType: 'DonationAPICall', details: { campaignId: input.campaignId, reason: 'Fetch error or unexpected API response', error: error.message, stack: error.stack } });
     throw new Error(`Failed to process donation: ${error.message || 'An unexpected error occurred.'}`);
   }
 }
 
-
 // --- Impact Story Actions ---
-interface GenerateStorySummaryOutput { // Keep this as is if AI flow returns this structure
+interface GenerateStorySummaryOutput { 
   title: string;
   summary?: string;
   mediaDataUri?: string;
   imageUrls?: string[];
   videoUrl?: string;
-  content: string;
+  content: string; // original content
 }
 
 export async function generateStorySummaryAction(
   input: GenerateStorySummaryActionInput
-): Promise<GenerateStorySummaryOutput> { // ImpactStory type from Prisma might be better
+): Promise<GenerateStorySummaryOutput> { 
   const { user, role } = await getCurrentUserWithRole();
-  await logAudit(user?.id || null, role as PrismaRoleType, 'GENERATE_STORY_SUMMARY_ATTEMPT', 'INITIATED', 'ImpactStory', undefined, { campaignId: input.campaignId, title: input.title });
+  await auditService.log({ userId: user?.id, action: 'GENERATE_STORY_SUMMARY_ACTION_ATTEMPT', status: 'INITIATED', entityType: 'ImpactStory', details: { campaignId: input.campaignId, title: input.title } });
 
   const validationResult = GenerateStorySummaryActionInputSchema.safeParse(input);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    await logAudit(user?.id || null, role as PrismaRoleType, 'GENERATE_STORY_SUMMARY', 'FAILURE', 'ImpactStory', undefined, { campaignId: input.campaignId, reason: 'Validation failed', errors: errorDetails });
+    await auditService.log({ userId: user?.id, action: 'GENERATE_STORY_SUMMARY_ACTION', status: 'FAILURE', entityType: 'ImpactStory', details: { campaignId: input.campaignId, reason: 'Validation failed', errors: errorDetails } });
     throw new Error(`Invalid story data. Errors: ${JSON.stringify(errorDetails)}`);
   }
   
-  const campaign = await campaignService.getById(input.campaignId); // Uses Prisma now
-  if (!campaign) {
-    await logAudit(user?.id || null, role as PrismaRoleType, 'GENERATE_STORY_SUMMARY', 'FAILURE', 'ImpactStory', undefined, { campaignId: input.campaignId, reason: 'Campaign not found' });
+  const campaignFromPrisma = await campaignService.getPrismaCampaignById(input.campaignId);
+  if (!campaignFromPrisma) {
+    await auditService.log({ userId: user?.id, action: 'GENERATE_STORY_SUMMARY_ACTION', status: 'FAILURE', entityType: 'ImpactStory', details: { campaignId: input.campaignId, reason: 'Campaign not found' } });
     throw new Error("Campaign not found.");
   }
-  // Ensure user is logged in for authorId
   if (!user) {
-    await logAudit(null, 'ANONYMOUS' as PrismaRoleType, 'GENERATE_STORY_SUMMARY', 'FAILURE', 'ImpactStory', undefined, { campaignId: input.campaignId, reason: 'User not logged in' });
+    await auditService.log({ userId: null, action: 'GENERATE_STORY_SUMMARY_ACTION', status: 'FAILURE', entityType: 'ImpactStory', details: { campaignId: input.campaignId, reason: 'User not logged in' } });
     throw new Error("User must be logged in to post impact stories.");
   }
-  if (role !== 'ADMIN' && campaign.organizerId !== user?.id) {
-    await logAudit(user.id, role as PrismaRoleType, 'GENERATE_STORY_SUMMARY', 'FAILURE', 'ImpactStory', undefined, { campaignId: input.campaignId, reason: 'Unauthorized to add story' });
+  if (role !== 'ADMIN' && campaignFromPrisma.organizerId !== user?.id) {
+    await auditService.log({ userId: user.id, action: 'GENERATE_STORY_SUMMARY_ACTION', status: 'FAILURE', entityType: 'ImpactStory', details: { campaignId: input.campaignId, reason: 'Unauthorized to add story' } });
     throw new Error("Unauthorized: You cannot add stories to this campaign.");
   }
   
-  let aiSummaryContent = input.content; // Default to full content if AI summary fails
-  if (input.mediaDataUri) { // Only call AI if mediaDataUri is present for summarization
+  let aiSummaryContent = input.content; 
+  if (input.mediaDataUri) { 
     try {
       const flowInput = { mediaDataUri: input.mediaDataUri };
-      const summaryOutputFromAI = await generateImpactStorySummary(flowInput); // This is an AI call
+      const summaryOutputFromAI = await generateImpactStorySummary(flowInput); 
       if (summaryOutputFromAI.summary) {
         aiSummaryContent = summaryOutputFromAI.summary;
       }
     } catch (aiError: any) {
       console.error("[GENERATE_STORY_SUMMARY_ACTION_ERROR] Error generating AI story summary:", { errorMessage: aiError.message, campaignId: input.campaignId, stack: aiError.stack });
-      // Proceed with user-provided content or a default message
     }
   }
 
   const storyDataForService = {
     title: input.title,
-    content: input.content, // Full content from user
-    aiSummary: aiSummaryContent !== input.content ? aiSummaryContent : undefined, // Store AI summary if different
+    content: input.content, 
+    aiSummary: aiSummaryContent !== input.content ? aiSummaryContent : undefined, 
     imageUrls: input.imageUrls || [],
     videoUrl: input.videoUrl,
-    // mediaDataUri is for processing, not typically stored long-term unless needed
-    authorId: user.id, // Ensure user is not null here
+    authorId: user.id, 
+    mediaDataUri: input.mediaDataUri, // Pass for service to potentially handle (e.g., upload if needed)
   };
 
-  // addImpactStoryToCampaignService needs to be updated for Prisma
-  const savedStory = await campaignService.addImpactStory(input.campaignId, storyDataForService);
-  if (!savedStory) {
-    await logAudit(user.id, role as PrismaRoleType, 'GENERATE_STORY_SUMMARY', 'FAILURE', 'ImpactStory', undefined, { campaignId: input.campaignId, reason: 'Failed to save story via service' });
-    throw new Error("Failed to save impact story.");
-  }
+  const savedStoryFromPrisma = await campaignService.addImpactStory(input.campaignId, storyDataForService);
   
-  // campaignService.addImpactStory logs its own audit
-  
-  // Notify group if applicable
-  // This logic might move into an event consumer for 'ImpactStoryAdded' event
-  if (campaign.isGroupOnly && campaign.whatsAppGroupId) {
+  if (campaignFromPrisma.isGroupOnly && campaignFromPrisma.whatsAppGroupId) {
+      const appCampaign = campaignService.mapPrismaCampaignToAppCampaign(campaignFromPrisma); // Map for notification
       await sendCampaignUpdateNotification(
-          campaign, // This needs to be Prisma Campaign or mapped
-          { title: savedStory.title, summary: savedStory.aiSummary || savedStory.content, mediaDataUri: undefined /* Or pass actual media if needed */ },
-          { whatsappGroupId: campaign.whatsAppGroupId }
+          appCampaign, 
+          { title: savedStoryFromPrisma.title, summary: savedStoryFromPrisma.aiSummary || savedStoryFromPrisma.content, mediaDataUri: savedStoryFromPrisma.mediaDataUri || undefined },
+          { whatsappGroupId: campaignFromPrisma.whatsAppGroupId }
       );
   }
-  return { // Return structure based on GenerateStorySummaryOutput
-      title: savedStory.title,
-      summary: savedStory.aiSummary,
-      mediaDataUri: undefined, // Or the original if needed by frontend
-      imageUrls: savedStory.imageUrls,
-      videoUrl: savedStory.videoUrl,
-      content: savedStory.content,
+  return { 
+      title: savedStoryFromPrisma.title,
+      summary: savedStoryFromPrisma.aiSummary || undefined,
+      mediaDataUri: savedStoryFromPrisma.mediaDataUri || undefined, 
+      imageUrls: savedStoryFromPrisma.imageUrls,
+      videoUrl: savedStoryFromPrisma.videoUrl || undefined,
+      content: savedStoryFromPrisma.content,
   };
 }
 
 // --- Pledge Actions ---
 export async function makePledgeAction(
   rawInput: MakePledgeActionInput
-): Promise<{ success: boolean; pledge?: Pledge; error?: string }> { // Return Prisma Pledge or mapped type
-  const { user: currentUser, role } = await getCurrentUserWithRole(); 
+): Promise<{ success: boolean; pledge?: Pledge; error?: string }> { 
+  const { user: currentUser } = await getCurrentUserWithRole(); 
   const pledgeeUserId = currentUser?.id || rawInput.userId; 
-  const pledgeeName = currentUser?.name || rawInput.userName;
-  const pledgeeRole = currentUser?.role || 'DONOR'; 
-
-  await logAudit(pledgeeUserId, pledgeeRole as PrismaRoleType, 'MAKE_PLEDGE_ATTEMPT', 'INITIATED', 'Pledge', undefined, { campaignId: rawInput.campaignId, amount: rawInput.amount });
+  const pledgeeUserName = currentUser?.name || rawInput.userName;
+  
+  await auditService.log({ userId: pledgeeUserId, action: 'MAKE_PLEDGE_ACTION_ATTEMPT', status: 'INITIATED', entityType: 'Pledge', details: { campaignId: rawInput.campaignId, amount: rawInput.amount } });
 
   const validationResult = MakePledgeActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    await logAudit(pledgeeUserId, pledgeeRole as PrismaRoleType, 'MAKE_PLEDGE', 'FAILURE', 'Pledge', undefined, { campaignId: rawInput.campaignId, reason: 'Validation failed', errors: errorDetails });
+    await auditService.log({ userId: pledgeeUserId, action: 'MAKE_PLEDGE_ACTION', status: 'FAILURE', entityType: 'Pledge', details: { campaignId: rawInput.campaignId, reason: 'Validation failed', errors: errorDetails } });
     return { success: false, error: `Invalid pledge data. Errors: ${JSON.stringify(errorDetails)}` };
   }
   const data = validationResult.data;
 
-  const targetCampaign = await campaignService.getById(data.campaignId); // Uses Prisma
-  if (!targetCampaign) {
-    await logAudit(pledgeeUserId, pledgeeRole as PrismaRoleType, 'MAKE_PLEDGE', 'FAILURE', 'Pledge', undefined, { campaignId: data.campaignId, reason: 'Campaign not found' });
+  const targetCampaignFromPrisma = await campaignService.getPrismaCampaignById(data.campaignId);
+  if (!targetCampaignFromPrisma) {
+    await auditService.log({ userId: pledgeeUserId, action: 'MAKE_PLEDGE_ACTION', status: 'FAILURE', entityType: 'Pledge', details: { campaignId: data.campaignId, reason: 'Campaign not found' } });
     return { success: false, error: "Campaign not found." };
   }
-  if (targetCampaign.status !== 'ACTIVE') { // Prisma enum
-    await logAudit(pledgeeUserId, pledgeeRole as PrismaRoleType, 'MAKE_PLEDGE', 'FAILURE', 'Pledge', undefined, { campaignId: data.campaignId, reason: `Campaign not active, status: ${targetCampaign.status}` });
-    return { success: false, error: `Campaign "${targetCampaign.name}" is not currently active and cannot accept pledges.` };
+  if (targetCampaignFromPrisma.status !== 'ACTIVE') { 
+    await auditService.log({ userId: pledgeeUserId, action: 'MAKE_PLEDGE_ACTION', status: 'FAILURE', entityType: 'Pledge', details: { campaignId: data.campaignId, reason: `Campaign not active, status: ${targetCampaignFromPrisma.status}` } });
+    return { success: false, error: `Campaign "${targetCampaignFromPrisma.name}" is not currently active and cannot accept pledges.` };
   }
 
   try {
-    // Ensure user exists for pledge or handle anonymous pledges if design allows
-    const pledgeUser = await userService.getById(data.userId) || (await userService.findByPhoneNumber(data.userId)); // Or create a light user record
-    if (!pledgeUser) {
-        // Decide how to handle pledges from non-registered WhatsApp numbers if `data.userId` is a phone number
-        // For now, let's assume `data.userId` must be a valid existing Kipochi user ID for simplicity
-        await logAudit(pledgeeUserId, pledgeeRole as PrismaRoleType, 'MAKE_PLEDGE', 'FAILURE', 'Pledge', undefined, { campaignId: data.campaignId, reason: 'Pledger user not found by ID/Phone' });
-        return { success: false, error: "Pledger user profile not found." };
+    const pledgeUser = await userService.getById(data.userId) || (data.userId.includes('@') ? null : await userService.findByPhoneNumber(data.userId));
+    if (!pledgeUser && !data.userId.startsWith('WA_USER_')) { // Allow anonymous WA users based on ID pattern
+        await auditService.log({ userId: pledgeeUserId, action: 'MAKE_PLEDGE_ACTION', status: 'FAILURE', entityType: 'Pledge', details: { campaignId: data.campaignId, reason: 'Pledger user not found by ID/Phone' } });
+        return { success: false, error: "Pledger user profile not found or invalid ID." };
     }
-
+    const resolvedUserId = pledgeUser ? pledgeUser.id : data.userId; // Use actual ID or WhatsApp ID
 
     const pledgeDataForService = {
       campaignId: data.campaignId,
-      userId: pledgeUser.id, // Use the resolved Kipochi User ID
+      userId: resolvedUserId, 
       userName: data.userName, 
-      amount: new Prisma.Decimal(data.amount),
+      amount: data.amount, // Prisma service expects Decimal
       currency: data.currency,
-      // pledgeDate: new Date().toISOString(), // Prisma handles default
-      status: 'PENDING' as Prisma.CampaignStatus, // Prisma enum
+      status: Prisma.PledgeStatus.PENDING, 
       expectedFulfilmentDate: data.expectedFulfilmentDate ? new Date(data.expectedFulfilmentDate) : undefined,
       notes: data.notes,
     };
-    // addPledgeToCampaignService needs to be updated for Prisma
-    const newPledge = await campaignService.addPledge(data.campaignId, pledgeDataForService);
-    if (!newPledge) {
-      await logAudit(pledgeeUserId, pledgeeRole as PrismaRoleType, 'MAKE_PLEDGE', 'FAILURE', 'Pledge', undefined, { campaignId: data.campaignId, reason: 'Failed to save pledge via service' });
-      return { success: false, error: "Could not record pledge." };
-    }
-    // campaignService.addPledge logs its own audit
-    return { success: true, pledge: newPledge };
+    const newPledgeFromPrisma = await campaignService.addPledge(data.campaignId, pledgeDataForService);
+    return { success: true, pledge: campaignService.mapPrismaPledgeToAppPledge(newPledgeFromPrisma) };
   } catch (error: any) {
-    await logAudit(pledgeeUserId, pledgeeRole as PrismaRoleType, 'MAKE_PLEDGE', 'FAILURE', 'Pledge', undefined, { campaignId: data.campaignId, reason: 'Server error', error: error.message, stack: error.stack });
+    await auditService.log({ userId: pledgeeUserId, action: 'MAKE_PLEDGE_ACTION', status: 'FAILURE', entityType: 'Pledge', details: { campaignId: data.campaignId, reason: 'Server error', error: error.message, stack: error.stack } });
     return { success: false, error: error.message || "Failed to make pledge." };
   }
 }
 
-
 // --- Admin/User Management Actions ---
 export async function updateUserRoleAction(
   userIdToUpdate: string,
-  newRole: PrismaRoleType // Use Prisma RoleType
+  newRole: PrismaRoleType 
 ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
     const { user: adminUser, role: adminRole } = await getCurrentUserWithRole();
-    await logAudit(adminUser?.id || null, adminRole as PrismaRoleType, 'UPDATE_USER_ROLE_ATTEMPT', 'INITIATED', 'UserRole', userIdToUpdate, { newRole });
+    await auditService.log({ userId: adminUser?.id, action: 'UPDATE_USER_ROLE_ACTION_ATTEMPT', status: 'INITIATED', entityType: 'UserRole', entityId: userIdToUpdate, details: { newRole } });
 
-    if (!adminUser || adminRole !== 'ADMIN') { // Check against Prisma RoleType
-        await logAudit(adminUser?.id || null, adminRole as PrismaRoleType, 'UPDATE_USER_ROLE', 'FAILURE', 'UserRole', userIdToUpdate, { reason: 'Unauthorized - Admin only' });
+    if (!adminUser || adminRole !== 'ADMIN') { 
+        await auditService.log({ userId: adminUser?.id, action: 'UPDATE_USER_ROLE_ACTION', status: 'FAILURE', entityType: 'UserRole', entityId: userIdToUpdate, details: { reason: 'Unauthorized - Admin only' } });
         return { success: false, error: "Unauthorized: Only admins can change user roles." };
     }
     try {
         const updatedUser = await userService.updateUserRole(userIdToUpdate, newRole);
-        // userService.updateUserRole logs its own audit
-        if (updatedUser) {
+        if (updatedUser) { // userService.updateUserRole returns UserProfile
             return { success: true, user: updatedUser };
         } else {
             return { success: false, error: "User not found or role update failed." };
         }
     } catch (error: any) {
-        // userService.updateUserRole logs its own audit for failures
         return { success: false, error: error.message || "Failed to update user role." };
     }
 }
-
-// notifyWhatsAppGroupAboutStoryAction and notifyGroupCampaignCreatedAction
-// would need updates to fetch Campaign data using the new campaignService.getById
-// and pass Prisma Campaign type or mapped data to notificationService.
 
 export async function notifyWhatsAppGroupAboutStoryAction(
   rawInput: NotifyWhatsAppGroupActionInput
 ): Promise<SendWhatsAppMessageOutput> {
   const { user, role } = await getCurrentUserWithRole(); 
-  await logAudit(user?.id || null, role as PrismaRoleType, 'NOTIFY_WHATSAPP_STORY_ATTEMPT_LEGACY', 'INITIATED', 'Notification', rawInput.groupId, { campaignName: rawInput.campaignName });
+  await auditService.log({ userId: user?.id, action: 'NOTIFY_WHATSAPP_STORY_ACTION_ATTEMPT', status: 'INITIATED', entityType: 'Notification', entityId: rawInput.groupId, details: { campaignName: rawInput.campaignName } });
 
   const validationResult = NotifyWhatsAppGroupActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    await logAudit(user?.id || null, role as PrismaRoleType, 'NOTIFY_WHATSAPP_STORY_LEGACY', 'FAILURE', 'Notification', rawInput.groupId, { reason: 'Validation failed', errors: errorDetails });
+    await auditService.log({ userId: user?.id, action: 'NOTIFY_WHATSAPP_STORY_ACTION', status: 'FAILURE', entityType: 'Notification', entityId: rawInput.groupId, details: { reason: 'Validation failed', errors: errorDetails } });
     throw new Error(`Invalid notification data. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const input = validationResult.data;
   
-  // Assuming campaignName can be an ID here for lookup
-  const campaign = await campaignService.getById(input.campaignName); 
-  if(campaign){
+  const campaignFromPrisma = await campaignService.getPrismaCampaignById(input.campaignName); // Assume campaignName can be ID
+  if(campaignFromPrisma){
+     const appCampaign = campaignService.mapPrismaCampaignToAppCampaign(campaignFromPrisma);
      await sendCampaignUpdateNotification(
-         campaign, // Pass Prisma Campaign or ensure notificationService handles it
+         appCampaign, 
          { title: input.storyTitle || "New Update", summary: input.storySummary, mediaDataUri: input.mediaDataUri },
          { whatsappGroupId: input.groupId }
      );
@@ -722,17 +637,16 @@ export async function notifyWhatsAppGroupAboutStoryAction(
   }
 }
 
-
 export async function notifyGroupCampaignCreatedAction(
   rawInput: Pick<NotifyWhatsAppGroupActionInput, 'groupId' | 'campaignName' | 'customMessage'>
 ): Promise<SendWhatsAppMessageOutput> {
   const { user, role } = await getCurrentUserWithRole(); 
-  await logAudit(user?.id || null, role as PrismaRoleType, 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED_ATTEMPT_LEGACY', 'INITIATED', 'Notification', rawInput.groupId, { campaignName: rawInput.campaignName });
-
-  // Assuming campaignName can be an ID here for lookup
-  const campaign = await campaignService.getById(rawInput.campaignName); 
-  if (campaign) {
-      await sendNewCampaignNotification(campaign);  // Pass Prisma Campaign or ensure notificationService handles it
+  await auditService.log({ userId: user?.id, action: 'NOTIFY_WHATSAPP_CAMPAIGN_CREATED_ACTION_ATTEMPT', status: 'INITIATED', entityType: 'Notification', entityId: rawInput.groupId, details: { campaignName: rawInput.campaignName } });
+  
+  const campaignFromPrisma = await campaignService.getPrismaCampaignById(rawInput.campaignName); // Assume campaignName can be ID
+  if (campaignFromPrisma) {
+      const appCampaign = campaignService.mapPrismaCampaignToAppCampaign(campaignFromPrisma);
+      await sendNewCampaignNotification(appCampaign);  
       return { success: true, messageId: `sim_new_camp_notif_${Date.now()}` }; 
   } else {
       const message = rawInput.customMessage || `Salaam! A new Kipochi fundraising campaign "${rawInput.campaignName}" has been set up for this group. Let's make it a success! 🎉`;
@@ -743,50 +657,45 @@ export async function notifyGroupCampaignCreatedAction(
   }
 }
 
-
 export async function runReconciliationAction(
   rawInput: ReconciliationActionInput
 ): Promise<{report: ReconciliationReport, updatedDonationStatuses: Array<{donationId: string, newStatus: ReconciliationStatus, gatewayTimestamp?: string}>}> {
   const { user, role } = await getCurrentUserWithRole();
-  await logAudit(user?.id || null, role as PrismaRoleType, 'RUN_RECONCILIATION_ATTEMPT', 'INITIATED', 'Reconciliation', rawInput.campaignId, { gateway: rawInput.gatewayName, period: `${rawInput.startDate}-${rawInput.endDate}` });
+  await auditService.log({ userId: user?.id, action: 'RUN_RECONCILIATION_ACTION_ATTEMPT', status: 'INITIATED', entityType: 'Reconciliation', entityId: rawInput.campaignId, details: { gateway: rawInput.gatewayName, period: `${rawInput.startDate}-${rawInput.endDate}` } });
 
   if (!user || role !== 'ADMIN') {
-    await logAudit(user?.id || null, role as PrismaRoleType, 'RUN_RECONCILIATION', 'FAILURE', 'Reconciliation', rawInput.campaignId, { reason: 'Unauthorized' });
+    await auditService.log({ userId: user?.id, action: 'RUN_RECONCILIATION_ACTION', status: 'FAILURE', entityType: 'Reconciliation', entityId: rawInput.campaignId, details: { reason: 'Unauthorized' } });
     throw new Error("Unauthorized: You do not have permission to run reconciliation.");
   }
 
   const validationResult = ReconciliationActionInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    await logAudit(user.id, role as PrismaRoleType, 'RUN_RECONCILIATION', 'FAILURE', 'Reconciliation', rawInput.campaignId, { reason: 'Validation failed', errors: errorDetails });
+    await auditService.log({ userId: user.id, action: 'RUN_RECONCILIATION_ACTION', status: 'FAILURE', entityType: 'Reconciliation', entityId: rawInput.campaignId, details: { reason: 'Validation failed', errors: errorDetails } });
     throw new Error(`Invalid reconciliation input. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const input = validationResult.data;
 
-  // The reconcileTransactions service will now fetch campaigns using Prisma
   try {
     const result = await reconcileTransactions(
       input.campaignId,
-      // allCampaignsForSim is removed; service fetches from DB
       input.gatewayName,
       { start: new Date(input.startDate), end: new Date(input.endDate) }
     );
     
-    // Update donation statuses in DB via campaignService or a new donationService
     for (const update of result.updatedDonationStatuses) {
         await campaignService.updateDonationReconciliationStatus(
-            input.campaignId, // This might be redundant if donationId is globally unique
             update.donationId,
-            update.newStatus as Prisma.ReconciliationStatus, // Prisma enum
+            update.newStatus as Prisma.ReconciliationStatus, 
             update.gatewayTimestamp
         );
     }
     
-    await logAudit(user.id, role as PrismaRoleType, 'RUN_RECONCILIATION', 'SUCCESS', 'Reconciliation', input.campaignId, /* simplified details */ { gateway: input.gatewayName, matched: result.report.matchedTransactions.length });
-    return result; // Keep return structure for now
+    await auditService.log({ userId: user.id, action: 'RUN_RECONCILIATION_ACTION', status: 'SUCCESS', entityType: 'Reconciliation', entityId: input.campaignId, details: { gateway: input.gatewayName, matched: result.report.matchedTransactions.length } });
+    return result; 
 
   } catch (error: any) {
-    await logAudit(user.id, role as PrismaRoleType, 'RUN_RECONCILIATION', 'FAILURE', 'Reconciliation', input.campaignId, { reason: 'Server error', error: error.message, stack: error.stack });
+    await auditService.log({ userId: user.id, action: 'RUN_RECONCILIATION_ACTION', status: 'FAILURE', entityType: 'Reconciliation', entityId: input.campaignId, details: { reason: 'Server error', error: error.message, stack: error.stack } });
     throw new Error(`Server error: Reconciliation failed. ${error.message}`);
   }
 }
@@ -798,18 +707,19 @@ export async function triggerReminderAction(
     relatedDonationId?: string,
     relatedPledgeId?: string 
 ): Promise<{success: boolean, error?: string}> {
-    const { user: adminUser, role: adminRole } = await getCurrentUserWithRole(); // Mock session
+    const { user: adminUser } = await getCurrentUserWithRole(); 
     const performingUserId = adminUser?.id || 'system_scheduler';
-    await logAudit(performingUserId, (adminUser?.role || 'SYSTEM') as PrismaRoleType, `TRIGGER_REMINDER_${reminderType.toUpperCase()}_ATTEMPT`, 'INITIATED', reminderType, relatedCampaignId);
+    await auditService.log({ userId: performingUserId, action: `TRIGGER_REMINDER_ACTION_${reminderType.toUpperCase()}_ATTEMPT`, status: 'INITIATED', entityType: reminderType, entityId: relatedCampaignId });
 
-    const recipientUser = await userService.getById(targetUserId); // Prisma User
-    const campaign = await campaignService.getById(relatedCampaignId); // Prisma Campaign
+    const recipientUser = await userService.getById(targetUserId); 
+    const campaignFromPrisma = await campaignService.getPrismaCampaignById(relatedCampaignId); 
 
-    if (!recipientUser || !campaign) {
+    if (!recipientUser || !campaignFromPrisma) {
         const reason = !recipientUser ? `Recipient user ${targetUserId} not found.` : `Campaign ${relatedCampaignId} not found.`;
-        await logAudit(performingUserId, (adminUser?.role || 'SYSTEM') as PrismaRoleType, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'FAILURE', reminderType, relatedCampaignId, { reason });
+        await auditService.log({ userId: performingUserId, action: `TRIGGER_REMINDER_ACTION_${reminderType.toUpperCase()}`, status: 'FAILURE', entityType: reminderType, entityId: relatedCampaignId, details: { reason } });
         return { success: false, error: `Cannot send reminder: ${reason}`};
     }
+    const appCampaign = campaignService.mapPrismaCampaignToAppCampaign(campaignFromPrisma);
 
     const recipientContacts: RecipientContactDetails = {
         email: recipientUser.email,
@@ -817,37 +727,36 @@ export async function triggerReminderAction(
         whatsapp: recipientUser.phoneNumber || targetUserId, 
     };
 
-    let reminderDetails: any = { campaignName: campaign.name, donorName: recipientUser.name, campaignKeywordOrId: campaign.id };
+    let reminderDetails: any = { campaignName: appCampaign.name, donorName: recipientUser.name, campaignKeywordOrId: appCampaign.id };
 
     if (reminderType === 'recurring_donation_due' && relatedDonationId) {
-        // Fetch recurring donation details from DB via campaignService or recurringDonationService
-        const donation = campaign.donations.find(d => d.id === relatedDonationId && d.recurringDonationId); // Simplified, needs DB query
-        if (donation?.recurringDonation) { // Assuming recurringDonation is populated
+        const donation = await campaignService.getDonationById(relatedDonationId); 
+        if (donation?.recurringDonationId && donation.recurringDetails) { 
              reminderDetails = {
                 ...reminderDetails,
-                amount: donation.recurringDonation.amount.toNumber(),
-                currency: donation.recurringDonation.currency,
-                nextDonationDate: donation.recurringDonation.nextChargeDate.toISOString(),
+                amount: donation.amount, // App type has number
+                currency: donation.currency,
+                nextDonationDate: donation.recurringDetails.nextDonationDate,
             };
         } else {
-             await logAudit(performingUserId, (adminUser?.role || 'SYSTEM') as PrismaRoleType, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'FAILURE', reminderType, relatedCampaignId, { reason: `Recurring donation ${relatedDonationId} details not found.` });
+             await auditService.log({ userId: performingUserId, action: `TRIGGER_REMINDER_ACTION_${reminderType.toUpperCase()}`, status: 'FAILURE', entityType: reminderType, entityId: relatedCampaignId, details: { reason: `Recurring donation ${relatedDonationId} details not found.` } });
             return { success: false, error: "Could not find recurring donation details for reminder."};
         }
     } else if (reminderType === 'campaign_ending_soon') {
-        reminderDetails.campaignEndDate = campaign.endDate?.toISOString();
+        reminderDetails.campaignEndDate = appCampaign.endDate;
     } else if (reminderType === 'pledge_due' && relatedPledgeId) {
-        const pledge = campaign.pledges.find(p => p.id === relatedPledgeId); // Simplified, needs DB query
-        if (pledge && pledge.status === 'PENDING') { 
+        const pledge = await campaignService.getPledgeById(relatedPledgeId); // App type Pledge
+        if (pledge && pledge.status === 'pending') { 
             reminderDetails = {
                 ...reminderDetails,
-                amount: pledge.amount.toNumber(),
+                amount: pledge.amount,
                 currency: pledge.currency,
-                pledgeDate: pledge.pledgeDate.toISOString(),
-                expectedFulfilmentDate: pledge.expectedFulfilmentDate?.toISOString(),
+                pledgeDate: pledge.pledgeDate,
+                expectedFulfilmentDate: pledge.expectedFulfilmentDate,
             };
         } else {
             const reason = !pledge ? `Pledge ${relatedPledgeId} not found.` : `Pledge ${relatedPledgeId} is not pending (status: ${pledge?.status}).`;
-            await logAudit(performingUserId, (adminUser?.role || 'SYSTEM') as PrismaRoleType, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'FAILURE', reminderType, relatedCampaignId, { reason });
+            await auditService.log({ userId: performingUserId, action: `TRIGGER_REMINDER_ACTION_${reminderType.toUpperCase()}`, status: 'FAILURE', entityType: reminderType, entityId: relatedCampaignId, details: { reason } });
             return { success: false, error: `Cannot send reminder: ${reason}` };
         }
     }
@@ -855,109 +764,109 @@ export async function triggerReminderAction(
     try {
         await sendReminderNotification(reminderType, reminderDetails, recipientContacts);
         if (reminderType === 'pledge_due' && relatedPledgeId) {
-            await campaignService.updatePledgeReminderSentTimestamp(relatedCampaignId, relatedPledgeId, new Date().toISOString());
+            await campaignService.updatePledgeReminderSentTimestamp(relatedPledgeId, new Date().toISOString());
         }
-        await logAudit(performingUserId, (adminUser?.role || 'SYSTEM') as PrismaRoleType, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'SUCCESS', reminderType, relatedCampaignId, { recipientUserId: targetUserId });
+        await auditService.log({ userId: performingUserId, action: `TRIGGER_REMINDER_ACTION_${reminderType.toUpperCase()}`, status: 'SUCCESS', entityType: reminderType, entityId: relatedCampaignId, details: { recipientUserId: targetUserId } });
         return { success: true };
     } catch (error: any) {
-        await logAudit(performingUserId, (adminUser?.role || 'SYSTEM') as PrismaRoleType, `TRIGGER_REMINDER_${reminderType.toUpperCase()}`, 'FAILURE', reminderType, relatedCampaignId, { recipientUserId: targetUserId, error: error.message, stack: error.stack });
+        await auditService.log({ userId: performingUserId, action: `TRIGGER_REMINDER_ACTION_${reminderType.toUpperCase()}`, status: 'FAILURE', entityType: reminderType, entityId: relatedCampaignId, details: { recipientUserId: targetUserId, error: error.message, stack: error.stack } });
         return { success: false, error: error.message as string };
     }
 }
 
-export async function getAllUsersAction(): Promise<UserProfile[]> { // Should return UserProfile[]
+export async function getAllUsersAction(options?: {
+    page?: number;
+    limit?: number;
+    accountType?: PrismaAccountType; // Use Prisma type for filtering
+    subscription?: PrismaSubscriptionTier; // Use Prisma type
+    role?: PrismaRoleType; // Use Prisma type
+    search?: string;
+  }): Promise<{ users: UserProfile[]; total: number, totalPages: number }> { 
   const { user, role } = await getCurrentUserWithRole();
-  await logAudit(user?.id || null, role as PrismaRoleType, 'GET_ALL_USERS_ATTEMPT', 'INITIATED', 'UserManagement');
+  await auditService.log({ userId: user?.id, action: 'GET_ALL_USERS_ACTION_ATTEMPT', status: 'INITIATED', entityType: 'UserManagement' });
 
   if (!user || role !== 'ADMIN') {
-    await logAudit(user?.id || null, role as PrismaRoleType, 'GET_ALL_USERS', 'FAILURE', 'UserManagement', undefined, { reason: 'Unauthorized' });
+    await auditService.log({ userId: user?.id, action: 'GET_ALL_USERS_ACTION', status: 'FAILURE', entityType: 'UserManagement', details: { reason: 'Unauthorized' } });
     throw new Error("Unauthorized: Only admins can view all users.");
   }
 
   try {
-    const {users: userProfiles } = await userService.getAll(); // userService.getAll now returns UserProfile[]
-    // userService.getAll logs its own audit
-    return userProfiles;
+    const result = await userService.getAll(options); 
+    return result; // userService.getAll now returns UserProfile[] and total/totalPages
   } catch (error: any) {
-    // userService.getAll logs its own audit for failures
     throw new Error("Failed to fetch users.");
   }
 }
 
 // --- FX Management Actions ---
-// These FX actions might be deprecated if FX is handled by a dedicated fxService with DB storage.
-// For now, adapting them to work with the new structure or marking as to-be-refactored.
+// Placeholder for actual FxConfigService or similar
+async function getDbFxRates(): Promise<FxRate[]> {
+    const ratesFromDb = await prisma.fXRate.findMany({ where: { validTo: null }, orderBy: { fromCurrency: 'asc', toCurrency: 'asc' } });
+    return ratesFromDb.map(r => ({
+        pair: `${r.fromCurrency}/${r.toCurrency}`,
+        rate: r.rate.toNumber(),
+        lastUpdated: r.updatedAt.toISOString(),
+    }));
+}
 
-// MOCK_FX_SETTINGS will be removed; fxService and DB will be source of truth.
-// let MOCK_FX_SETTINGS ... no longer needed here.
 
 export async function getFxSettingsAction(): Promise<FxSettingsOutput> {
   const { user, role } = await getCurrentUserWithRole();
-  await logAudit(user?.id || null, role as PrismaRoleType, 'GET_FX_SETTINGS_ATTEMPT', 'INITIATED', 'FxSettings');
+  await auditService.log({ userId: user?.id, action: 'GET_FX_SETTINGS_ACTION_ATTEMPT', status: 'INITIATED', entityType: 'FxSettings' });
 
   if (!user || role !== 'ADMIN') {
-    await logAudit(user?.id || null, role as PrismaRoleType, 'GET_FX_SETTINGS', 'FAILURE', 'FxSettings', undefined, { reason: 'Unauthorized' });
+    await auditService.log({ userId: user?.id, action: 'GET_FX_SETTINGS_ACTION', status: 'FAILURE', entityType: 'FxSettings', details: { reason: 'Unauthorized' } });
     throw new Error("Unauthorized: Only admins can view FX settings.");
   }
   
   try {
-    // This needs to be reimplemented to fetch from DB via a new fxConfigService or similar
-    // For now, returning a placeholder structure based on Prisma schema.
-    const ratesFromDb = await prisma.fXRate.findMany({ where: { validTo: null } }); // Get current rates
+    // In a real app, globalBufferPercentage and specificBuffers would come from a config table
+    const rates = await getDbFxRates(); 
     
-    const placeholderSettings = {
-        globalBufferPercentage: GLOBAL_FX_BUFFER_PERCENTAGE * 100, // Example
-        specificBuffers: {}, // Example
-        rates: ratesFromDb.map(r => ({
-            pair: `${r.fromCurrency}/${r.toCurrency}`,
-            rate: r.rate.toNumber(),
-            lastUpdated: r.updatedAt.toISOString(),
-        })),
+    const settings = {
+        globalBufferPercentage: GLOBAL_FX_BUFFER_PERCENTAGE * 100, 
+        specificBuffers: {}, // Placeholder for DB stored specific buffers
+        rates: rates,
     };
-    await logAudit(user.id, role as PrismaRoleType, 'GET_FX_SETTINGS', 'SUCCESS', 'FxSettings', undefined, { settings: placeholderSettings });
-    return placeholderSettings;
+    await auditService.log({ userId: user.id, action: 'GET_FX_SETTINGS_ACTION', status: 'SUCCESS', entityType: 'FxSettings', details: { settingsCount: rates.length } });
+    return settings;
   } catch (error: any) {
-    await logAudit(user.id, role as PrismaRoleType, 'GET_FX_SETTINGS', 'FAILURE', 'FxSettings', undefined, { reason: 'Error fetching FX settings/rates', error: error.message });
+    await auditService.log({ userId: user?.id, action: 'GET_FX_SETTINGS_ACTION', status: 'FAILURE', entityType: 'FxSettings', details: { reason: 'Error fetching FX settings/rates', error: error.message } });
     throw new Error("Failed to retrieve FX settings and rates.");
   }
 }
 
 export async function updateFxSettingsAction(
-  rawInput: FxSettingsInput // This input might change based on how FX settings are stored in DB
+  rawInput: FxSettingsInput 
 ): Promise<FxSettingsOutput> {
   const { user, role } = await getCurrentUserWithRole();
-  await logAudit(user?.id || null, role as PrismaRoleType, 'UPDATE_FX_SETTINGS_ATTEMPT', 'INITIATED', 'FxSettings', undefined, { input: rawInput });
+  await auditService.log({ userId: user?.id, action: 'UPDATE_FX_SETTINGS_ACTION_ATTEMPT', status: 'INITIATED', entityType: 'FxSettings', details: { input: rawInput } });
 
   if (!user || role !== 'ADMIN') {
-    await logAudit(user?.id || null, role as PrismaRoleType, 'UPDATE_FX_SETTINGS', 'FAILURE', 'FxSettings', undefined, { reason: 'Unauthorized' });
+    await auditService.log({ userId: user?.id, action: 'UPDATE_FX_SETTINGS_ACTION', status: 'FAILURE', entityType: 'FxSettings', details: { reason: 'Unauthorized' } });
     throw new Error("Unauthorized: Only admins can update FX settings.");
   }
 
   const validationResult = FxSettingsInputSchema.safeParse(rawInput);
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    await logAudit(user.id, role as PrismaRoleType, 'UPDATE_FX_SETTINGS', 'FAILURE', 'FxSettings', undefined, { reason: 'Validation failed', errors: errorDetails });
+    await auditService.log({ userId: user.id, action: 'UPDATE_FX_SETTINGS_ACTION', status: 'FAILURE', entityType: 'FxSettings', details: { reason: 'Validation failed', errors: errorDetails } });
     throw new Error(`Invalid FX settings data. Errors: ${JSON.stringify(errorDetails)}`);
   }
   const data = validationResult.data;
 
-  // TODO: Implement logic to update global/specific FX buffers in the database
-  // This might involve a dedicated FxConfiguration table or similar.
-  console.warn("[TODO] Implement database update for FX settings in updateFxSettingsAction.");
+  // TODO: Implement DB update for globalBufferPercentage and specificBuffers
+  // For now, this action will log and return the current rates with the provided buffer conceptually applied.
+  console.warn("[TODO] DB persistence for FX buffer settings in updateFxSettingsAction is not yet implemented.");
   
-  // For now, just log and return a conceptual updated state.
-  const currentRates = await prisma.fXRate.findMany({ where: { validTo: null } });
+  const currentRates = await getDbFxRates();
 
   const updatedSettings = {
     globalBufferPercentage: data.globalBufferPercentage,
     specificBuffers: data.specificBuffers || {},
-    rates: currentRates.map(r => ({
-        pair: `${r.fromCurrency}/${r.toCurrency}`,
-        rate: r.rate.toNumber(),
-        lastUpdated: r.updatedAt.toISOString(),
-    })),
+    rates: currentRates,
   };
 
-  await logAudit(user.id, role as PrismaRoleType, 'UPDATE_FX_SETTINGS', 'SUCCESS', 'FxSettings', undefined, { updatedSettings });
+  await auditService.log({ userId: user.id, action: 'UPDATE_FX_SETTINGS_ACTION', status: 'SUCCESS', entityType: 'FxSettings', details: { updatedGlobalBuffer: data.globalBufferPercentage } });
   return updatedSettings;
 }
