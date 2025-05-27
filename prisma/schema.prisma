@@ -1,0 +1,401 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String           @id @default(cuid())
+  name              String
+  email             String           @unique
+  password          String // This will store the hashed password
+  phoneNumber       String?          @unique
+  emailVerified     Boolean          @default(false)
+  phoneVerified     Boolean          @default(false)
+  verificationCode  String?
+  kycVerified       Boolean          @default(false)
+  amlStatus         String           @default("PENDING_REVIEW") // Example: PENDING_REVIEW, CLEARED, FLAGGED
+  accountType       AccountType      @default(INDIVIDUAL)
+  role              RoleType         @default(DONOR) // Added role based on existing Role type
+  onboardingStatus  OnboardingStatus @default(PENDING)
+  subscription      SubscriptionTier @default(FREE)
+  organizationName  String?
+  taxId             String?          // For corporate/non-profit entities
+
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  // Relations
+  campaigns         Campaign[]       @relation("CampaignOrganizer")
+  donations         Donation[]
+  notifications     Notification[]
+  auditTrails       AuditTrail[]
+  impactStories     ImpactStory[]    @relation("ImpactStoryAuthor")
+  recurringDonations RecurringDonation[]
+
+  @@index([email])
+  @@index([phoneNumber])
+  @@index([role])
+}
+
+model Campaign {
+  id                    String          @id @default(cuid())
+  name                  String
+  description           String          @db.Text
+  goalAmount            Decimal         @db.Decimal(15, 2)
+  currentAmount         Decimal         @default(0) @db.Decimal(15, 2) // Net amount raised
+  currency              String          @default("KES")
+  category              CampaignCategory
+  status                CampaignStatus  @default(DRAFT)
+  startDate             DateTime        @default(now())
+  endDate               DateTime?
+  coverImage            String?         @map("imageUrl") // Mapped from previous schema
+  isGroupOnly           Boolean         @default(false) @map("isWhatsAppOnly") // Mapped
+  whatsAppGroupId       String?
+  sendDonationUpdatesToGroup Boolean    @default(true) @map("shareUpdatesInGroup") // Mapped
+  allowsRecurringDonations Boolean      @default(true) @map("allowRecurring") // Mapped
+  
+  fxBufferPercentage    Decimal?        @db.Decimal(5, 4) // e.g., 0.05 for 5%
+
+  organizerId           String
+  organizer             User            @relation("CampaignOrganizer", fields: [organizerId], references: [id])
+  
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  // Relations
+  donations             Donation[]
+  impactStories         ImpactStory[]
+  campaignNotifications CampaignNotification[] @relation("CampaignTarget")
+  recurringDonations    RecurringDonation[]
+  
+  @@index([organizerId])
+  @@index([status])
+  @@index([category])
+}
+
+model Donation {
+  id                String          @id @default(cuid())
+  amount            Decimal         @db.Decimal(15, 2) // Gross amount
+  fees              Decimal?        @db.Decimal(10, 2) // Fees charged by payment gateway
+  netAmount         Decimal?        @db.Decimal(15, 2) // amount - fees
+  currency          String          @default("KES")
+  
+  // FX related fields (if applicable for this donation)
+  originalAmount    Decimal?        @db.Decimal(15, 2) // If donation was in foreign currency
+  originalCurrency  String?         // e.g., USD
+  exchangeRate      Decimal?        @db.Decimal(10, 6) @map("fxRate") // Mapped
+  fxBufferApplied   Decimal?        @db.Decimal(5, 4) // e.g., 0.05 if 5% buffer was applied
+
+  status            DonationStatus  @default(PENDING)
+  paymentMethod     PaymentMethod
+  transactionId     String?         @unique @map("paymentReference") // Gateway's transaction ID
+  paymentGatewayReference String?   // Additional reference from gateway
+  receiptImage      String?         @map("receiptUrl") // Mapped
+
+  donorId           String?         // Kipochi user ID if donor is registered
+  donor             User?           @relation(fields: [donorId], references: [id])
+  donorName         String          // Name provided at donation time (could be different from registered user)
+  donorPhoneNumber  String?         // Optional, captured during donation
+  donorEmail        String?         // Optional, captured during donation
+  anonymousDonor    Json?           // Fallback if not a registered user or prefers anonymity. {name?, phoneNumber?, email?}
+  
+  campaignId        String
+  campaign          Campaign        @relation(fields: [campaignId], references: [id])
+  
+  recurringDonationId String?
+  recurringDonation   RecurringDonation? @relation(fields: [recurringDonationId], references: [id])
+  
+  metadata          Json?           // For storing any other rail-specific data
+  reconciliationStatus ReconciliationStatus @default(UNRECONCILED)
+  gatewayTimestamp  DateTime?       // Timestamp from the gateway for the transaction
+  suspiciousActivityLog String?     @db.Text
+
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  @@index([campaignId])
+  @@index([donorId])
+  @@index([status])
+  @@index([transactionId])
+}
+
+model RecurringDonation {
+  id                String              @id @default(cuid())
+  amount            Decimal             @db.Decimal(15, 2)
+  currency          String              @default("KES")
+  frequency         RecurringFrequency
+  paymentMethod     PaymentMethod       // Method used for the recurring setup
+  status            RecurringStatus     @default(ACTIVE)
+  
+  startDate         DateTime            @default(now())
+  nextChargeDate    DateTime
+  endDate           DateTime?
+  lastChargedAt     DateTime?
+  
+  donorId           String
+  donor             User                @relation(fields: [donorId], references: [id])
+  campaignId        String
+  campaign          Campaign            @relation(fields: [campaignId], references: [id])
+  donations         Donation[]          // History of donations made through this recurrence
+  
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  
+  @@index([donorId])
+  @@index([campaignId])
+  @@index([status])
+  @@index([nextChargeDate])
+}
+
+model ImpactStory {
+  id                String          @id @default(cuid())
+  title             String
+  summary           String?         @db.Text @map("aiSummary") // Mapped
+  mediaDataUri      String?         @db.Text // For AI processing, potentially large
+  mediaUrl          String?         // Public URL if stored externally, array for multiple images
+  
+  // Content structure from new schema
+  content           String          @db.Text 
+  imageUrls         String[]        // For multiple images
+  videoUrl          String?         // For a single video
+
+  campaignId        String
+  campaign          Campaign        @relation(fields: [campaignId], references: [id])
+  authorId          String
+  author            User            @relation("ImpactStoryAuthor", fields: [authorId], references: [id])
+  
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  @@index([campaignId])
+  @@index([authorId])
+}
+
+model Notification {
+  id                String              @id @default(cuid())
+  type              NotificationType
+  channel           NotificationChannel
+  recipient         String              // phone number, email, or user ID
+  subject           String?
+  message           String              @db.Text
+  status            NotificationStatus  @default(PENDING)
+  sentAt            DateTime?
+  errorMessage      String?
+  
+  userId            String?             // Link to user if it's a user-specific notification
+  user              User?               @relation(fields: [userId], references: [id])
+  
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  
+  @@index([userId])
+  @@index([status])
+  @@index([type])
+}
+
+model CampaignNotification {
+  id                String          @id @default(cuid())
+  campaignId        String
+  campaign          Campaign        @relation("CampaignTarget", fields: [campaignId], references: [id])
+  whatsAppGroupId   String
+  notificationType  String          // 'DONATION_UPDATE' | 'IMPACT_STORY_POSTED' | 'CAMPAIGN_MILESTONE'
+  enabled           Boolean         @default(true)
+  
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  @@unique([campaignId, whatsAppGroupId, notificationType])
+  @@index([campaignId])
+}
+
+model AuditTrail {
+  id                String          @id @default(cuid())
+  userId            String?         // Can be system action
+  user              User?           @relation(fields: [userId], references: [id])
+  action            String          // e.g., 'USER_LOGIN', 'CAMPAIGN_CREATED', 'DONATION_PROCESSED'
+  entity            String?         // e.g., 'User', 'Campaign', 'Donation'
+  entityId          String?
+  changes           Json?           // Details of what changed, if applicable
+  ipAddress         String?
+  userAgent         String?
+  status            String          @default("SUCCESS") // SUCCESS, FAILURE, INITIATED
+  details           Json?           // Additional context or error messages
+
+  createdAt         DateTime        @default(now())
+  
+  @@index([userId])
+  @@index([entity, entityId])
+  @@index([action])
+}
+
+model FXRate {
+  id                String          @id @default(cuid())
+  fromCurrency      String
+  toCurrency        String
+  rate              Decimal         @db.Decimal(10, 6)
+  source            String          // 'OPEN_EXCHANGE_RATES', 'MANUAL', 'PARTNER_API'
+  validFrom         DateTime        @default(now())
+  validTo           DateTime?
+  
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  @@unique([fromCurrency, toCurrency, validFrom])
+  @@index([fromCurrency, toCurrency])
+}
+
+// Enums
+enum RoleType {
+  ADMIN
+  ORGANIZER
+  DONOR
+  ANONYMOUS
+  CORPORATE
+}
+
+enum AccountType {
+  INDIVIDUAL
+  CORPORATE
+  NON_PROFIT
+  CHURCH // Replaced RELIGIOUS_CHRISTIAN
+  MOSQUE // Replaced RELIGIOUS_MUSLIM
+  ORPHANAGE // New
+  COMMUNITY_GROUP // New for Chamas etc.
+  OTHER // New
+}
+
+enum OnboardingStatus {
+  PENDING             // Initial state
+  BASIC_INFO_COMPLETED // Name, email, phone
+  DOCUMENTS_UPLOADED  // If KYC docs are required
+  VERIFICATION_PENDING // Awaiting admin/system review
+  VERIFIED_PARTIAL    // E.g., Email verified, phone pending
+  COMPLETED           // Fully onboarded
+  SUSPENDED
+  CLOSED
+}
+
+enum SubscriptionTier {
+  FREE
+  BASIC
+  PREMIUM
+  ENTERPRISE
+}
+
+enum CampaignCategory {
+  EDUCATION
+  HEALTH
+  EMERGENCY
+  RELIGIOUS // General religious category
+  COMMUNITY_DEVELOPMENT // Broader than just 'Community'
+  PERSONAL_CAUSE // Funerals, weddings, medical bills for individuals
+  NON_PROFIT_OPERATIONS
+  ENVIRONMENT
+  ARTS_CULTURE
+  SPORTS
+  TECHNOLOGY
+  ANIMALS
+  OTHER
+}
+
+enum CampaignStatus {
+  DRAFT     // Still being set up by organizer
+  PENDING_APPROVAL // If admin approval workflow is added
+  ACTIVE    // Accepting donations
+  PAUSED    // Temporarily not accepting donations
+  COMPLETED // Goal reached or time ended successfully
+  ENDED_UNSUCCESSFUL // Time ended, goal not reached
+  CANCELLED // Cancelled by organizer or admin
+}
+
+enum DonationStatus {
+  PENDING     // Initiated, awaiting payment confirmation
+  PROCESSING  // Payment gateway is processing
+  SUCCEEDED   // Payment confirmed by gateway (maps to COMPLETED in your old enum)
+  FAILED      // Payment failed
+  REFUNDED    // Donation was refunded
+  DISPUTED    // Donation is under dispute
+  CANCELLED   // User cancelled before completion
+}
+
+enum PaymentMethod {
+  MPESA
+  AIRTEL_MONEY
+  MTN_MONEY
+  WORLDREMIT
+  NALA
+  SENDWAVE
+  BANK_TRANSFER
+  CARD // General card category
+  PAYPAL
+  OTHER_MOBILE_MONEY
+  CASH // If applicable for offline tracking
+}
+
+enum RecurringFrequency {
+  WEEKLY
+  MONTHLY
+  QUARTERLY // New
+  ANNUALLY  // New
+}
+
+enum RecurringStatus {
+  ACTIVE
+  PAUSED_BY_USER
+  PAUSED_PAYMENT_FAILED
+  CANCELLED_BY_USER
+  CANCELLED_ADMIN
+  COMPLETED // If it had an end date and it passed
+  EXPIRED   // e.g. card expired
+}
+
+enum NotificationType {
+  DONATION_RECEIVED
+  DONATION_FAILED
+  DONATION_REFUNDED
+  CAMPAIGN_CREATED
+  CAMPAIGN_APPROVED // If approval workflow exists
+  CAMPAIGN_UPDATE
+  IMPACT_STORY_POSTED
+  CAMPAIGN_MILESTONE_REACHED
+  CAMPAIGN_GOAL_REACHED
+  CAMPAIGN_ENDING_SOON
+  CAMPAIGN_ENDED
+  PLEDGE_MADE
+  PLEDGE_REMINDER
+  PLEDGE_FULFILLED
+  ACCOUNT_VERIFICATION_NEEDED
+  PASSWORD_RESET
+  WELCOME_EMAIL
+  GENERAL_ANNOUNCEMENT
+}
+
+enum NotificationChannel {
+  WHATSAPP
+  EMAIL
+  SMS
+  IN_APP // For future mobile app
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  DELIVERED // If delivery reports are available
+  FAILED
+  READ    // If read receipts are available
+}
+
+enum ReconciliationStatus {
+  UNRECONCILED
+  PENDING_GATEWAY
+  PENDING_INTERNAL
+  RECONCILED
+  DISCREPANCY
+  MANUAL_REVIEW_NEEDED
+}
