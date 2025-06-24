@@ -14,136 +14,137 @@ model User {
   name              String
   email             String           @unique
   password          String
+  role              RoleType         @default(DONOR)
   phoneNumber       String?          @unique
   emailVerified     Boolean          @default(false)
   phoneVerified     Boolean          @default(false)
   verificationCode  String?
   kycVerified       Boolean          @default(false)
-  amlStatus         String           @default("pending") // Consider an enum if statuses are fixed
+  amlStatus         String           @default("pending")
   accountType       AccountType      @default(INDIVIDUAL)
-  role              RoleType         @default(DONOR) // Added role
   onboardingStatus  OnboardingStatus @default(PENDING)
   subscription      SubscriptionTier @default(FREE)
   organizationName  String?
   taxId             String?
-  avatarUrl         String?          // Added avatarUrl based on UserProfile type
-
+  avatarUrl         String?
+  
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
-
+  
   // Relations
   campaigns         Campaign[]       @relation("CampaignOrganizer")
-  donations         Donation[]       @relation("UserDonations")
-  pledges           Pledge[]         @relation("UserPledges")
+  donations         Donation[]
+  pledges           Pledge[]
   notifications     Notification[]
-  auditTrails       AuditTrail[]     @relation("UserAuditTrails")
-  impactStories     ImpactStory[]    @relation("StoryAuthor")
-  recurringDonations RecurringDonation[] @relation("UserRecurringDonations")
-
+  auditTrails       AuditTrail[]
+  impactStories     ImpactStory[]
+  recurringDonations RecurringDonation[]
+  
   @@index([email])
   @@index([phoneNumber])
-  @@index([role])
 }
 
 model Campaign {
-  id                    String           @id @default(cuid())
+  id                    String          @id @default(cuid())
   name                  String
-  description           String           @db.Text // For longer descriptions
-  goalAmount            Decimal          @db.Decimal(15, 2)
-  currentAmount         Decimal          @default(0) @db.Decimal(15, 2) // Net amount
-  currency              String           @default("KES")
-  category              CampaignCategory @default(OTHER)
-  status                CampaignStatus   @default(DRAFT)
-  startDate             DateTime         @default(now())
+  description           String          @db.Text
+  goalAmount            Decimal         @db.Decimal(15, 2)
+  currentAmount         Decimal         @default(0) @db.Decimal(15, 2)
+  currency              String          @default("KES")
+  category              CampaignCategory
+  status                CampaignStatus  @default(ACTIVE)
+  startDate             DateTime        @default(now())
   endDate               DateTime?
-  coverImage            String?          @map("imageUrl") // Align with previous type
-  isGroupOnly           Boolean          @default(false) @map("isWhatsAppOnly") // Align
+  imageUrl              String?
+  isWhatsAppOnly        Boolean         @default(false)
   whatsAppGroupId       String?
-  whatsAppGroupInviteLink String?       // Added
-  sendDonationUpdatesToGroup Boolean     @default(true) @map("shareUpdatesInGroup") // Align
-  allowsRecurringDonations Boolean       @default(true) @map("allowRecurring") // Align
-
+  whatsAppGroupInviteLink String?
+  shareUpdatesInGroup   Boolean         @default(false)
+  allowRecurring        Boolean         @default(true)
+  
   // FX Buffer
-  fxBufferPercentage    Decimal?         @db.Decimal(5, 4) // e.g., 0.0500 for 5%
-
+  fxBufferPercentage    Decimal?        @db.Decimal(5, 4) // e.g. 0.0500 for 5%
+  
   // Organizer
   organizerId           String
-  organizer             User             @relation("CampaignOrganizer", fields: [organizerId], references: [id])
-
-  createdAt             DateTime         @default(now())
-  updatedAt             DateTime         @updatedAt
-
+  organizer             User            @relation("CampaignOrganizer", fields: [organizerId], references: [id])
+  
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  
   // Relations
   donations             Donation[]
-  impactStories         ImpactStory[]
   pledges               Pledge[]
-  campaignNotifications CampaignNotification[] @relation("CampaignNotifications")
+  impactStories         ImpactStory[]
+  notifications         CampaignNotification[]
   recurringDonations    RecurringDonation[]
-
+  
   @@index([organizerId])
   @@index([status])
   @@index([category])
 }
 
 model Donation {
-  id                  String            @id @default(cuid())
-  amount              Decimal           @db.Decimal(15, 2) // Gross amount
-  fees                Decimal?          @db.Decimal(15, 2)
-  netAmount           Decimal?          @db.Decimal(15, 2) // Amount after fees
-  currency            String            @default("KES")
-  convertedAmount     Decimal?          @db.Decimal(15, 2)
-  fxRate              Decimal?          @db.Decimal(10, 6)
-  fxBufferApplied     Decimal?          @db.Decimal(5, 4)  // e.g., 0.0500
-
-  status              DonationStatus    @default(PENDING)
-  paymentMethod       PaymentMethod
-  transactionId       String            @unique @map("paymentReference") // Align with previous schema, assumes this is gateway's primary ID
-  paymentGatewayReference String?       // Additional gateway ref if needed
-
-  donorId             String?
-  donor               User?             @relation("UserDonations", fields: [donorId], references: [id])
-  donorName           String            // Name provided at donation time (PII if not anonymous)
-  // anonymousDonor    Json?          // Store PII for anonymous donors securely if needed, or just donorName
-
-  campaignId          String
-  campaign            Campaign          @relation(fields: [campaignId], references: [id])
-
+  id                String          @id @default(cuid())
+  amount            Decimal         @db.Decimal(15, 2)
+  currency          String          @default("KES")
+  fees              Decimal?        @db.Decimal(15, 2)
+  netAmount         Decimal?        @db.Decimal(15, 2)
+  
+  // Status
+  status            DonationStatus  @default(PENDING)
+  paymentMethod     PaymentMethod
+  paymentReference  String?         @unique
+  gatewayTimestamp  DateTime?
+  reconciliationStatus ReconciliationStatus @default(UNRECONCILED)
+  
+  // Donor info
+  donorId           String?
+  donor             User?           @relation(fields: [donorId], references: [id])
+  donorName         String
+  
+  // Campaign
+  campaignId        String
+  campaign          Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  
+  // Recurring
   recurringDonationId String?
   recurringDonation   RecurringDonation? @relation(fields: [recurringDonationId], references: [id])
-
-  receiptImage        String?           @map("receiptUrl") // Align
-  metadata            Json?
-  reconciliationStatus ReconciliationStatus @default(UNRECONCILED)
-  gatewayTimestamp    DateTime?
-  suspiciousActivityLog String?         @db.Text
-
-  createdAt           DateTime          @default(now())
-  updatedAt           DateTime          @updatedAt
-
+  
+  // Metadata
+  metadata          Json?
+  receiptImageUrl   String?
+  suspiciousActivityLog String?
+  
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
   @@index([campaignId])
   @@index([donorId])
   @@index([status])
-  @@index([transactionId])
-  @@index([reconciliationStatus])
+  @@index([paymentReference])
 }
 
 model Pledge {
-  id                      String    @id @default(cuid())
-  campaignId              String
-  campaign                Campaign  @relation(fields: [campaignId], references: [id])
-  userId                  String
-  user                    User      @relation("UserPledges", fields: [userId], references: [id])
-  userName                String
-  amount                  Decimal   @db.Decimal(15, 2)
-  currency                String
-  pledgeDate              DateTime  @default(now())
-  status                  PledgeStatus @default(PENDING)
-  reminderSentAt          DateTime?
-  expectedFulfilmentDate  DateTime?
-  notes                   String?   @db.Text
+  id                     String      @id @default(cuid())
+  amount                 Decimal     @db.Decimal(15, 2)
+  currency               String      @default("KES")
+  status                 PledgeStatus @default(PENDING)
+  pledgeDate             DateTime    @default(now())
+  expectedFulfilmentDate DateTime?
+  reminderSentAt         DateTime?
+  notes                  String?     @db.Text
 
-  createdAt               DateTime  @default(now())
-  updatedAt               DateTime  @updatedAt
+  // Relations
+  userId                 String
+  user                   User        @relation(fields: [userId], references: [id])
+  userName               String      // Denormalized name at time of pledge
+  campaignId             String
+  campaign               Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  fulfilledByDonationId  String?     @unique
+  
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
 
   @@index([campaignId])
   @@index([userId])
@@ -157,21 +158,23 @@ model RecurringDonation {
   frequency         RecurringFrequency
   paymentMethod     PaymentMethod
   status            RecurringStatus     @default(ACTIVE)
-
+  
+  // Dates
   startDate         DateTime            @default(now())
   nextChargeDate    DateTime
   endDate           DateTime?
   lastChargedAt     DateTime?
-
+  
+  // Relations
   donorId           String
-  donor             User                @relation("UserRecurringDonations", fields: [donorId], references: [id])
+  donor             User                @relation(fields: [donorId], references: [id])
   campaignId        String
-  campaign          Campaign            @relation(fields: [campaignId], references: [id])
-  donations         Donation[]          // History of donations made from this recurring setup
-
+  campaign          Campaign            @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  donations         Donation[]
+  
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
-
+  
   @@index([donorId])
   @@index([campaignId])
   @@index([status])
@@ -183,19 +186,19 @@ model ImpactStory {
   title             String
   content           String          @db.Text
   aiSummary         String?         @db.Text
-  mediaDataUri      String?         @db.Text // For AI processing, potentially large
-  mediaUrl          String?         // Public URL if stored elsewhere
-  imageUrls         String[]        // Array of image URLs
+  imageUrls         String[]
   videoUrl          String?
-
+  mediaDataUri      String?         @db.Text
+  
+  // Relations
   campaignId        String
-  campaign          Campaign        @relation(fields: [campaignId], references: [id])
+  campaign          Campaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   authorId          String
-  author            User            @relation("StoryAuthor", fields: [authorId], references: [id])
-
+  author            User            @relation(fields: [authorId], references: [id])
+  
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
-
+  
   @@index([campaignId])
 }
 
@@ -203,55 +206,55 @@ model Notification {
   id                String              @id @default(cuid())
   type              NotificationType
   channel           NotificationChannel
-  recipient         String              // phone number, email, or user ID
+  recipient         String              // phone number or user ID
   subject           String?
   message           String              @db.Text
   status            NotificationStatus  @default(PENDING)
   sentAt            DateTime?
-  errorMessage      String?             @db.Text
-
+  errorMessage      String?
+  
+  // Relations
   userId            String?
   user              User?               @relation(fields: [userId], references: [id])
-
+  
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
-
+  
   @@index([userId])
   @@index([status])
-  @@index([type])
 }
 
 model CampaignNotification {
   id                String          @id @default(cuid())
   campaignId        String
-  campaign          Campaign        @relation("CampaignNotifications", fields: [campaignId], references: [id])
+  campaign          Campaign        @relation(fields: [campaignId], references: [id])
   whatsAppGroupId   String
   notificationType  String          // 'donation' | 'impact_story' | 'milestone'
   enabled           Boolean         @default(true)
-
+  
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
-
+  
   @@unique([campaignId, whatsAppGroupId, notificationType])
   @@index([campaignId])
 }
 
 model AuditTrail {
   id                String          @id @default(cuid())
-  userId            String?         // Nullable for system actions
-  user              User?           @relation("UserAuditTrails", fields: [userId], references: [id])
+  userId            String?
+  user              User?            @relation(fields: [userId], references: [id])
   action            String
   entity            String?
   entityId          String?
   changes           Json?
   ipAddress         String?
   userAgent         String?
-  status            String?         // e.g., SUCCESS, FAILURE, INITIATED
-
+  status            String?
+  details           Json?
+  
   createdAt         DateTime        @default(now())
-
+  
   @@index([userId])
-  @@index([action])
   @@index([entity, entityId])
 }
 
@@ -260,13 +263,13 @@ model FXRate {
   fromCurrency      String
   toCurrency        String
   rate              Decimal         @db.Decimal(10, 6)
-  source            String          // 'openexchangerates' | 'manual' | 'payment_gateway_x'
+  source            String          // 'openexchangerates' | 'manual'
   validFrom         DateTime        @default(now())
-  validTo           DateTime?       // For historical rates
-
+  validTo           DateTime?
+  
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
-
+  
   @@unique([fromCurrency, toCurrency, validFrom])
   @@index([fromCurrency, toCurrency])
 }
@@ -276,28 +279,26 @@ enum RoleType {
   ADMIN
   ORGANIZER
   DONOR
-  ANONYMOUS
   CORPORATE
+  ANONYMOUS
 }
 
 enum AccountType {
   INDIVIDUAL
   CORPORATE
   NON_PROFIT
-  CHURCH // Changed from RELIGIOUS_CHRISTIAN
-  MOSQUE // Changed from RELIGIOUS_MUSLIM
-  ORPHANAGE // New
-  COMMUNITY_GROUP // New
-  OTHER // New
+  RELIGIOUS_CHRISTIAN
+  RELIGIOUS_MUSLIM
+  ORPHANAGE
+  CHURCH
+  MOSQUE
 }
 
 enum OnboardingStatus {
   PENDING
   BASIC_INFO_COMPLETED
-  DOCUMENTS_UPLOADED // New
   VERIFICATION_PENDING
-  VERIFIED // Changed from COMPLETED
-  REJECTED // New
+  COMPLETED
 }
 
 enum SubscriptionTier {
@@ -314,19 +315,15 @@ enum CampaignCategory {
   EMERGENCY
   ARTS
   SPORTS
-  ENVIRONMENT // Added
-  TECHNOLOGY // Added
-  ANIMALS // Added
-  HUMAN_RIGHTS // Added
-  RELIGIOUS // Generic religious
   WEDDING
   FUNERAL
   GRADUATION
   GET_TOGETHER
   BIRTHDAY
   FAMILY_REUNION
-  PERSONAL // More generic
+  RELIGIOUS
   NON_PROFIT
+  PERSONAL
   OTHER
 }
 
@@ -334,35 +331,32 @@ enum CampaignStatus {
   DRAFT
   ACTIVE
   PAUSED
-  COMPLETED // Means goal reached or end date passed and successful
-  ENDED // Means end date passed, goal may or may not be reached
+  ENDED
   CANCELLED
-  PENDING_APPROVAL // New
 }
 
 enum DonationStatus {
-  PENDING     // Initial status
-  PROCESSING  // Payment gateway is processing
-  SUCCEEDED   // Changed from COMPLETED for clarity
+  PENDING
+  PROCESSING
+  SUCCEEDED
   FAILED
   REFUNDED
-  DISPUTED    // New status for chargebacks
-  CANCELLED   // If user cancels before completion
-}
-
-enum ReconciliationStatus {
-  UNRECONCILED
-  PENDING_GATEWAY
-  PENDING_INTERNAL
-  RECONCILED
-  DISCREPANCY
-  MANUAL_REVIEW_NEEDED
+  DISPUTED
 }
 
 enum PledgeStatus {
   PENDING
   FULFILLED
   CANCELLED
+}
+
+enum ReconciliationStatus {
+    UNRECONCILED
+    PENDING_GATEWAY
+    PENDING_INTERNAL
+    RECONCILED
+    DISCREPANCY
+    MANUAL_REVIEW_NEEDED
 }
 
 enum PaymentMethod {
@@ -372,58 +366,40 @@ enum PaymentMethod {
   WORLDREMIT
   NALA
   SENDWAVE
-  CARD // Generic Card
   BANK_TRANSFER
-  PAYPAL // Added PayPal
-  OTHER
+  CARD
+  PAYPAL
 }
 
 enum RecurringFrequency {
   WEEKLY
   MONTHLY
-  QUARTERLY // New
-  ANNUALLY // New
 }
 
 enum RecurringStatus {
   ACTIVE
   PAUSED
   CANCELLED
-  COMPLETED // All scheduled payments made or end date reached
-  FAILED // e.g., payment method failed multiple times
+  COMPLETED
 }
 
 enum NotificationType {
   DONATION_RECEIVED
   CAMPAIGN_UPDATE
   IMPACT_STORY
-  CAMPAIGN_MILESTONE_REACHED // More specific
-  CAMPAIGN_GOAL_REACHED
-  CAMPAIGN_ENDING_SOON
-  PLEDGE_MADE
-  PLEDGE_REMINDER
-  PLEDGE_FULFILLED
-  RECURRING_DONATION_SETUP
-  RECURRING_DONATION_REMINDER
-  RECURRING_DONATION_FAILED
-  PASSWORD_RESET_REQUEST
-  EMAIL_VERIFICATION
-  WELCOME_EMAIL
-  ACCOUNT_STATUS_CHANGED
-  RECEIPT // Generic receipt
+  CAMPAIGN_MILESTONE
+  PAYMENT_REMINDER
+  RECEIPT
 }
 
 enum NotificationChannel {
   WHATSAPP
   EMAIL
   SMS
-  IN_APP // New
 }
 
 enum NotificationStatus {
   PENDING
   SENT
   FAILED
-  DELIVERED // If delivery confirmation is available
-  READ      // If read receipts are available
 }

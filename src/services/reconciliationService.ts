@@ -1,8 +1,10 @@
 
-'use server';
 
-import type { Donation, GatewayTransaction, ReconciliationReport, ReconciliationStatus, Campaign } from '@/lib/types';
+// src/services/reconciliationService.ts
+
+import type { Donation, GatewayTransaction, ReconciliationReport, Campaign } from '@/lib/types';
 import { parseISO, isWithinInterval, differenceInSeconds, format } from 'date-fns';
+import { campaignService } from './campaignService';
 
 // Helper to generate a pseudo UUID
 const pseudoUuidV4 = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
@@ -89,13 +91,12 @@ export async function simulateFetchGatewayTransactions(
  * Performs reconciliation between internal donations and simulated gateway transactions.
  */
 export async function reconcileTransactions(
-  campaignId: string, // Used to fetch relevant internal donations
-  allCampaigns: Campaign[], // Pass all campaigns to find the specific one
+  campaignId: string,
   gatewayName: string,
   dateRange: { start: Date; end: Date }
-): Promise<ReconciliationReport> {
+): Promise<{report: ReconciliationReport, updatedDonationStatuses: Array<{donationId: string, newStatus: ReconciliationStatus, gatewayTimestamp?: string}>}> {
   console.info(`[RECON_SERVICE_INFO] Starting reconciliation for campaign ${campaignId}, gateway ${gatewayName}.`);
-  const targetCampaign = allCampaigns.find(c => c.id === campaignId);
+  const targetCampaign = await campaignService.getById(campaignId);
 
   if (!targetCampaign) {
     console.error(`[RECON_SERVICE_ERROR] Campaign ${campaignId} not found for reconciliation.`);
@@ -109,6 +110,8 @@ export async function reconcileTransactions(
   console.info(`[RECON_SERVICE_INFO] Found ${internalDonationsInPeriod.length} internal donations in period for campaign ${targetCampaign.name}.`);
 
   const gatewayTransactions = await simulateFetchGatewayTransactions(gatewayName, dateRange, internalDonationsInPeriod);
+  
+  const updatedDonationStatuses: Array<{donationId: string, newStatus: ReconciliationStatus, gatewayTimestamp?: string}> = [];
 
   const report: ReconciliationReport = {
     reportDate: new Date().toISOString(),
@@ -182,15 +185,19 @@ export async function reconcileTransactions(
       }
 
       if (discrepancyReason) {
+        const discrepancyDonation = { ...internalDonation, reconciliationStatus: 'discrepancy' as ReconciliationStatus, gatewayTimestamp: gatewayTxMatched.timestamp };
         report.discrepancies.push({
-          internalDonation: { ...internalDonation, reconciliationStatus: 'discrepancy', gatewayTimestamp: gatewayTxMatched.timestamp },
+          internalDonation: discrepancyDonation,
           gatewayTransaction: gatewayTxMatched,
           reason: discrepancyReason.trim(),
         });
+        updatedDonationStatuses.push({ donationId: internalDonation.id, newStatus: 'discrepancy', gatewayTimestamp: gatewayTxMatched.timestamp });
         report.summary.totalDiscrepancyAmountInternal += internalDonation.amount;
         report.summary.totalDiscrepancyAmountGateway += gatewayTxMatched.amount;
       } else {
-        report.matchedTransactions.push({ ...internalDonation, reconciliationStatus: 'reconciled', gatewayTimestamp: gatewayTxMatched.timestamp });
+        const matchedDonation = { ...internalDonation, reconciliationStatus: 'reconciled' as ReconciliationStatus, gatewayTimestamp: gatewayTxMatched.timestamp };
+        report.matchedTransactions.push(matchedDonation);
+        updatedDonationStatuses.push({ donationId: internalDonation.id, newStatus: 'reconciled', gatewayTimestamp: gatewayTxMatched.timestamp });
         report.summary.totalMatchedAmount += internalDonation.amount;
       }
       
@@ -206,5 +213,5 @@ export async function reconcileTransactions(
   report.unmatchedInternalDonations.forEach(id => report.summary.totalUnmatchedInternalAmount += id.amount);
   
   console.info(`[RECON_SERVICE_INFO] Reconciliation complete. Matched: ${report.matchedTransactions.length}, Unmatched Gateway: ${report.unmatchedGatewayTransactions.length}, Unmatched Internal: ${report.unmatchedInternalDonations.length}, Discrepancies: ${report.discrepancies.length}.`);
-  return report;
+  return { report, updatedDonationStatuses };
 }

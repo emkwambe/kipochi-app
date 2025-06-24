@@ -1,5 +1,4 @@
 // src/services/paymentRails/airtelAdapter.ts
-'use server';
 
 import type { RailAdapter, PaymentInitiationDetails, RailPaymentResult } from './types';
 
@@ -47,4 +46,3 @@ async function simulateAirtelAPI(details: PaymentInitiationDetails): Promise<Rai
 export const initiatePayment: RailAdapter['initiatePayment'] = async (details) => {
   return simulateAirtelAPI(details);
 };
-```

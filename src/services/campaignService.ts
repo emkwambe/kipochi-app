@@ -1,410 +1,279 @@
-
 // src/services/campaignService.ts
-'use server';
 
-import type { Campaign, Donation, ImpactStory, Role, CampaignStatus, Pledge } from '@/lib/types';
+import prisma from '@/lib/prisma';
+import { cache, cacheUtils } from '@/lib/cache';
+import type { 
+  Campaign, 
+  Donation, 
+  ImpactStory, 
+  Pledge,
+  Role,
+  CampaignStatus,
+  ReconciliationStatus
+} from '@/lib/types';
+import type { 
+  Campaign as PrismaCampaign,
+  Donation as PrismaDonation,
+  ImpactStory as PrismaImpactStory,
+  Pledge as PrismaPledge,
+  User as PrismaUser,
+  Prisma 
+} from '@prisma/client';
 import { parseISO, isFuture, isPast } from 'date-fns';
 import { sendKafkaMessage, KAFKA_TOPIC_CAMPAIGN_EVENTS, publishRabbitMQMessage, RABBITMQ_EXCHANGE_MAIN, RABBITMQ_ROUTING_KEY_CAMPAIGN_CREATED } from '@/lib/messageBroker';
+import { auditService } from './auditService';
 
-// SENSITIVE: In-memory store for campaigns. Replace with a database in production.
-let campaignsStore: Campaign[] = [];
-
-// Initialize with some mock data (simplified from RootLayout for backend service)
-const initializeMockCampaigns = () => {
-  if (campaignsStore.length > 0) return;
-
-  const pseudoUuidV4 = () => 'campaign-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
-  const mockOrganizerId = 'admin-user-001'; 
-
-  const initialCampaignsSeed: Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'pledges' | 'status' | 'startDate' | 'createdAt' | 'updatedAt' | 'fxBufferPercentage'>[] = [
-    {
-      name: 'Kibera School Fees Drive',
-      description: 'Help us send 50 children in Kibera to school this year.',
-      goalAmount: 500000,
-      creatorId: mockOrganizerId,
-      creatorName: 'Kipochi Admin', 
-      endDate: new Date(2024, 11, 31).toISOString(),
-      currency: 'KES',
-      category: 'Education',
-      coverImage: 'https://picsum.photos/seed/kibera-school/600/400',
-      allowsRecurringDonations: true,
-      sendDonationUpdatesToGroup: true,
-    },
-    {
-      name: 'Maji Moto Health Clinic Equipment',
-      description: 'Our community clinic needs vital medical equipment.',
-      goalAmount: 1200000,
-      creatorId: mockOrganizerId,
-      creatorName: 'Kipochi Admin',
-      currency: 'KES',
-      category: 'Health',
-      coverImage: 'https://picsum.photos/seed/maji-moto-clinic/600/400',
-      isGroupOnly: true,
-      whatsAppGroupId: 'XYZ123GROUPID456',
-      allowsRecurringDonations: false,
-      sendDonationUpdatesToGroup: true,
-    },
-  ];
-
-  campaignsStore = initialCampaignsSeed.map(seed => {
-    const startDateISO = new Date().toISOString(); 
-    let status: CampaignStatus = 'active';
-    const campaignStartDate = parseISO(startDateISO);
-    const campaignEndDate = seed.endDate ? parseISO(seed.endDate) : null;
-
-    if (campaignEndDate && isPast(campaignEndDate)) {
-      status = 'ended';
-    } else if (isFuture(campaignStartDate)) {
-      status = 'upcoming';
-    }
-
-    return {
-      ...seed,
-      id: pseudoUuidV4(),
-      currentAmount: 0,
-      donations: [],
-      impactStories: [],
-      pledges: [], // Initialize with empty pledges
-      startDate: startDateISO,
-      status,
-      fxBufferPercentage: undefined, // Default to undefined
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-  });
-  console.log('[CAMPAIGN_SERVICE_INFO] Mock campaigns initialized for backend service.');
+type PrismaCampaignWithRelations = PrismaCampaign & {
+  donations: PrismaDonation[];
+  impactStories: PrismaImpactStory[];
+  pledges: PrismaPledge[];
+  organizer: PrismaUser;
 };
 
-initializeMockCampaigns();
+// --- Mappers to convert Prisma models to application types ---
 
-// --- Service Functions ---
+function mapPrismaDonationToAppDonation(donation: PrismaDonation): Donation {
+  return {
+    ...donation,
+    amount: donation.amount.toNumber(),
+    fees: donation.fees?.toNumber(),
+    netAmount: donation.netAmount?.toNumber(),
+    date: donation.createdAt.toISOString(),
+    receiptImage: donation.receiptImageUrl ?? undefined,
+    transactionId: donation.paymentReference ?? donation.id, // Fallback to internal ID
+    reconciliationStatus: donation.reconciliationStatus as ReconciliationStatus,
+    status: donation.status as Donation['status'],
+    paymentMethod: donation.paymentMethod as Donation['paymentMethod'],
+    recurringDetails: undefined, // This would need to be fetched from recurringDonation relation
+    suspiciousActivityLog: donation.suspiciousActivityLog ?? undefined,
+  };
+}
 
-export async function createCampaignService(
-  data: Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'pledges' | 'status' | 'startDate' | 'createdAt' | 'updatedAt'> & { startDate?: string },
-  creatorId: string,
-  creatorName: string
-): Promise<Campaign> {
-  const pseudoUuidV4Campaign = () => 'campaign-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
-  
-  const campaignStartDateISO = data.startDate ? new Date(data.startDate).toISOString() : new Date().toISOString();
-  let status: CampaignStatus = 'active';
-  const campaignStartDate = parseISO(campaignStartDateISO);
-  const campaignEndDate = data.endDate ? parseISO(data.endDate) : null;
+function mapPrismaPledgeToAppPledge(pledge: PrismaPledge): Pledge {
+    return {
+        ...pledge,
+        amount: pledge.amount.toNumber(),
+        pledgeDate: pledge.pledgeDate.toISOString(),
+        expectedFulfilmentDate: pledge.expectedFulfilmentDate?.toISOString(),
+        reminderSentAt: pledge.reminderSentAt?.toISOString(),
+        status: pledge.status as Pledge['status'],
+    };
+}
 
-  if (campaignEndDate && isPast(campaignEndDate)) {
-    status = 'ended';
-  } else if (isFuture(campaignStartDate)) {
-    status = 'upcoming';
+function mapPrismaImpactStoryToAppImpactStory(story: PrismaImpactStory): ImpactStory {
+    return {
+        ...story,
+        date: story.createdAt.toISOString(),
+        postedBy: story.authorId,
+        mediaUrl: story.imageUrls?.[0] || story.videoUrl || undefined, // Simplified mapping
+    };
+}
+
+function mapPrismaCampaignToAppCampaign(campaign: PrismaCampaignWithRelations): Campaign {
+  return {
+    id: campaign.id,
+    name: campaign.name,
+    description: campaign.description,
+    goalAmount: campaign.goalAmount.toNumber(),
+    currentAmount: campaign.currentAmount.toNumber(),
+    creatorId: campaign.organizerId,
+    creatorName: campaign.organizer.name,
+    startDate: campaign.startDate.toISOString(),
+    endDate: campaign.endDate?.toISOString(),
+    donations: campaign.donations.map(mapPrismaDonationToAppDonation),
+    impactStories: campaign.impactStories.map(mapPrismaImpactStoryToAppImpactStory),
+    pledges: campaign.pledges.map(mapPrismaPledgeToAppPledge),
+    currency: campaign.currency,
+    category: campaign.category,
+    coverImage: campaign.imageUrl ?? undefined,
+    status: campaign.status as CampaignStatus,
+    isGroupOnly: campaign.isWhatsAppOnly,
+    whatsAppGroupId: campaign.whatsAppGroupId ?? undefined,
+    whatsAppGroupInviteLink: campaign.whatsAppGroupInviteLink ?? undefined,
+    allowsRecurringDonations: campaign.allowRecurring,
+    sendDonationUpdatesToGroup: campaign.shareUpdatesInGroup,
+    fxBufferPercentage: campaign.fxBufferPercentage?.toNumber(),
+    createdAt: campaign.createdAt.toISOString(),
+    updatedAt: campaign.updatedAt.toISOString(),
+  };
+}
+
+
+class CampaignService {
+  private readonly fullCampaignInclude: Prisma.CampaignInclude = {
+    organizer: true,
+    donations: { orderBy: { createdAt: 'desc' } },
+    impactStories: { orderBy: { createdAt: 'desc' } },
+    pledges: { orderBy: { createdAt: 'desc' } },
+  };
+
+  async getAll(): Promise<Campaign[]> {
+    const campaigns = await prisma.campaign.findMany({
+      include: this.fullCampaignInclude,
+      orderBy: { createdAt: 'desc' },
+    });
+    return campaigns.map(mapPrismaCampaignToAppCampaign);
   }
 
-  const newCampaign: Campaign = {
-    ...data,
-    id: pseudoUuidV4Campaign(),
-    currentAmount: 0,
-    donations: [],
-    impactStories: [],
-    pledges: [], // Initialize with empty pledges
-    creatorId: creatorId, 
-    creatorName: creatorName, 
-    startDate: campaignStartDateISO,
-    status,
-    fxBufferPercentage: data.fxBufferPercentage, // Persist the buffer
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-  campaignsStore.push(newCampaign);
-  console.log(`[CAMPAIGN_SERVICE_INFO] Campaign created: ${newCampaign.name} by ${creatorName}, FX Buffer: ${newCampaign.fxBufferPercentage}`);
+  async getById(id: string): Promise<Campaign | null> {
+    const getFromDb = async () => {
+      const campaign = await prisma.campaign.findUnique({
+        where: { id },
+        include: this.fullCampaignInclude,
+      });
+      return campaign ? mapPrismaCampaignToAppCampaign(campaign) : null;
+    };
+    return cache.getOrSet(cacheUtils.campaign.key(id), getFromDb, { ttl: cacheUtils.campaign.ttl });
+  }
 
-  const campaignCreatedEvent = {
-    eventType: 'CampaignCreated',
-    timestamp: new Date().toISOString(),
-    payload: {
-      campaignId: newCampaign.id,
-      campaignName: newCampaign.name,
-      creatorId: newCampaign.creatorId,
-      creatorName: newCampaign.creatorName,
-      goalAmount: newCampaign.goalAmount,
-      currency: newCampaign.currency,
-      category: newCampaign.category,
-      startDate: newCampaign.startDate,
-      endDate: newCampaign.endDate,
-      isGroupOnly: newCampaign.isGroupOnly,
-      whatsAppGroupId: newCampaign.whatsAppGroupId,
-      fxBufferPercentage: newCampaign.fxBufferPercentage,
+  async getPrismaCampaignById(id: string): Promise<PrismaCampaign | null> {
+     return prisma.campaign.findUnique({ where: {id} });
+  }
+
+  async create(data: Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'pledges' | 'creatorName'>, creatorId: string): Promise<Campaign> {
+    const campaignData: Prisma.CampaignCreateInput = {
+      name: data.name,
+      description: data.description,
+      goalAmount: data.goalAmount,
+      currency: data.currency || 'KES',
+      category: data.category as Prisma.CampaignCategory || 'OTHER',
+      status: data.status as Prisma.CampaignStatus || 'ACTIVE',
+      startDate: data.startDate ? new Date(data.startDate) : new Date(),
+      endDate: data.endDate ? new Date(data.endDate) : undefined,
+      imageUrl: data.coverImage,
+      isWhatsAppOnly: data.isGroupOnly || false,
+      whatsAppGroupId: data.whatsAppGroupId,
+      whatsAppGroupInviteLink: data.whatsAppGroupInviteLink,
+      allowRecurring: data.allowsRecurringDonations || true,
+      shareUpdatesInGroup: data.sendDonationUpdatesToGroup || false,
+      fxBufferPercentage: data.fxBufferPercentage,
+      organizer: { connect: { id: creatorId } },
+    };
+
+    const newCampaign = await prisma.campaign.create({
+      data: campaignData,
+      include: this.fullCampaignInclude,
+    });
+    
+    await auditService.log({ userId: creatorId, action: 'CREATE_CAMPAIGN', entity: 'Campaign', entityId: newCampaign.id, status: 'SUCCESS' });
+    return mapPrismaCampaignToAppCampaign(newCampaign);
+  }
+  
+  async update(id: string, data: Partial<Campaign>, performingUserId: string): Promise<Campaign | null> {
+    const existingCampaign = await prisma.campaign.findUnique({ where: { id } });
+    if (!existingCampaign) return null;
+    if (existingCampaign.organizerId !== performingUserId) { // Add admin check later
+        throw new Error("Unauthorized");
     }
-  };
-  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(campaignCreatedEvent) }]);
-  await publishRabbitMQMessage(RABBITMQ_EXCHANGE_MAIN, RABBITMQ_ROUTING_KEY_CAMPAIGN_CREATED, campaignCreatedEvent);
-
-  return newCampaign;
-}
-
-export async function getCampaignByIdService(id: string): Promise<Campaign | undefined> {
-  return campaignsStore.find(c => c.id === id);
-}
-
-export async function getAllCampaignsService(): Promise<Campaign[]> {
-  return [...campaignsStore]; 
-}
-
-export async function updateCampaignService(
-  id: string,
-  data: Partial<Omit<Campaign, 'id' | 'creatorId' | 'creatorName' | 'currentAmount' | 'donations' | 'impactStories' | 'pledges' | 'createdAt' | 'updatedAt'>>,
-  currentUserId: string,
-  userRole: Role
-): Promise<Campaign | null> {
-  const campaignIndex = campaignsStore.findIndex(c => c.id === id);
-  if (campaignIndex === -1) {
-    return null;
+    
+    const updatedCampaign = await prisma.campaign.update({
+        where: { id },
+        data: {
+            name: data.name,
+            description: data.description,
+            goalAmount: data.goalAmount,
+            // ... other fields
+        },
+        include: this.fullCampaignInclude,
+    });
+    
+    await cacheUtils.campaign.invalidate(id);
+    await auditService.log({ userId: performingUserId, action: 'UPDATE_CAMPAIGN', entity: 'Campaign', entityId: id, changes: data, status: 'SUCCESS' });
+    return mapPrismaCampaignToAppCampaign(updatedCampaign);
   }
 
-  const campaign = campaignsStore[campaignIndex];
-  if (userRole !== 'admin' && campaign.creatorId !== currentUserId) {
-    console.warn(`[CAMPAIGN_SERVICE_WARN] Unauthorized attempt to update campaign ${id} by user ${currentUserId}`);
-    throw new Error("Unauthorized: You can only update your own campaigns.");
-  }
+  async addDonation(campaignId: string, donationData: Omit<Donation, 'id' | 'date'>): Promise<Donation | null> {
+    const newDonation = await prisma.donation.create({
+      data: {
+        campaign: { connect: { id: campaignId } },
+        donor: donationData.donorId ? { connect: { id: donationData.donorId } } : undefined,
+        donorName: donationData.donorName,
+        amount: donationData.amount,
+        currency: donationData.currency || 'KES',
+        fees: donationData.fees,
+        netAmount: donationData.netAmount,
+        status: (donationData.status?.toUpperCase() as Prisma.DonationStatus) || 'PENDING',
+        paymentMethod: (donationData.paymentMethod?.toUpperCase() as Prisma.PaymentMethod) || 'MPESA',
+        paymentReference: donationData.transactionId,
+        receiptImageUrl: donationData.receiptImage,
+        suspiciousActivityLog: donationData.suspiciousActivityLog,
+      },
+    });
 
-  let newStatus = campaign.status;
-  const newStartDate = data.startDate ? new Date(data.startDate) : new Date(campaign.startDate);
-  const newEndDate = data.endDate ? new Date(data.endDate) : (campaign.endDate ? new Date(campaign.endDate) : null);
-
-  if (newEndDate && isPast(newEndDate)) {
-    newStatus = 'ended';
-  } else if (isFuture(newStartDate)) {
-    newStatus = 'upcoming';
-  } else {
-    newStatus = campaign.status === 'draft' && data.status !== 'draft' ? 'active' : campaign.status; 
-    if (data.status && data.status !== 'draft' && newStatus === 'draft') newStatus = 'active'; 
-    else if (data.status) newStatus = data.status; 
-  }
-
-
-  const updatedCampaign = {
-    ...campaign,
-    ...data,
-    startDate: newStartDate.toISOString(),
-    endDate: newEndDate ? newEndDate.toISOString() : undefined,
-    status: newStatus,
-    fxBufferPercentage: data.fxBufferPercentage !== undefined ? data.fxBufferPercentage : campaign.fxBufferPercentage, // Update buffer
-    updatedAt: new Date().toISOString(),
-  };
-  campaignsStore[campaignIndex] = updatedCampaign;
-  console.log(`[CAMPAIGN_SERVICE_INFO] Campaign updated: ${updatedCampaign.name}, FX Buffer: ${updatedCampaign.fxBufferPercentage}`);
-
-  const campaignUpdatedEvent = {
-    eventType: 'CampaignUpdated',
-    timestamp: new Date().toISOString(),
-    payload: {
-      campaignId: updatedCampaign.id,
-      updatedFields: Object.keys(data), 
-      newData: updatedCampaign, 
+    if (newDonation.status === 'SUCCEEDED') {
+      await prisma.campaign.update({
+        where: { id: campaignId },
+        data: { currentAmount: { increment: newDonation.netAmount || newDonation.amount } },
+      });
     }
-  };
-  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(campaignUpdatedEvent) }]);
 
-  return updatedCampaign;
-}
-
-export async function deleteCampaignService(id: string, currentUserId: string, userRole: Role): Promise<boolean> {
-  const campaignIndex = campaignsStore.findIndex(c => c.id === id);
-  if (campaignIndex === -1) {
-    return false;
+    await cacheUtils.campaign.invalidate(campaignId);
+    await auditService.log({ userId: donationData.donorId, action: 'CREATE_DONATION', entity: 'Donation', entityId: newDonation.id, status: 'SUCCESS' });
+    return mapPrismaDonationToAppDonation(newDonation);
   }
 
-  const campaign = campaignsStore[campaignIndex];
-  if (userRole !== 'admin' && campaign.creatorId !== currentUserId) {
-    console.warn(`[CAMPAIGN_SERVICE_WARN] Unauthorized attempt to delete campaign ${id} by user ${currentUserId}`);
-    throw new Error("Unauthorized: You can only delete your own campaigns.");
+  async addImpactStory(campaignId: string, storyData: Omit<ImpactStory, 'id' | 'date' | 'postedBy' | 'mediaUrl'> & {authorId: string}): Promise<ImpactStory> {
+      const newStory = await prisma.impactStory.create({
+          data: {
+              campaign: { connect: { id: campaignId } },
+              author: { connect: { id: storyData.authorId } },
+              title: storyData.title,
+              content: storyData.summary || '',
+              mediaDataUri: storyData.mediaDataUri,
+          }
+      });
+      await cacheUtils.campaign.invalidate(campaignId);
+      await auditService.log({ userId: storyData.authorId, action: 'ADD_IMPACT_STORY', entity: 'ImpactStory', entityId: newStory.id, status: 'SUCCESS' });
+      return mapPrismaImpactStoryToAppImpactStory(newStory);
   }
 
-  const deletedCampaign = campaignsStore.splice(campaignIndex, 1)[0];
-  console.log(`[CAMPAIGN_SERVICE_INFO] Campaign deleted: ${deletedCampaign.name}`);
-
-  const campaignDeletedEvent = {
-    eventType: 'CampaignDeleted',
-    timestamp: new Date().toISOString(),
-    payload: {
-      campaignId: deletedCampaign.id,
-      campaignName: deletedCampaign.name,
-      deleterId: currentUserId,
-    }
-  };
-  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(campaignDeletedEvent) }]);
-
-  return true;
-}
-
-export async function addDonationToCampaignService(
-  campaignId: string,
-  donationData: Omit<Donation, 'id'>
-): Promise<Donation | null> {
-  const campaignIndex = campaignsStore.findIndex(c => c.id === campaignId);
-  if (campaignIndex === -1) {
-    console.error(`[CAMPAIGN_SERVICE_ERROR] Campaign ${campaignId} not found for adding donation.`);
-    return null;
+  async addPledge(campaignId: string, pledgeData: Omit<Pledge, 'id'>): Promise<Pledge> {
+      const newPledge = await prisma.pledge.create({
+          data: {
+              campaign: { connect: { id: campaignId } },
+              user: { connect: { id: pledgeData.userId } },
+              userName: pledgeData.userName,
+              amount: pledgeData.amount,
+              currency: pledgeData.currency,
+              status: 'PENDING',
+              expectedFulfilmentDate: pledgeData.expectedFulfilmentDate ? new Date(pledgeData.expectedFulfilmentDate) : undefined,
+              notes: pledgeData.notes,
+          }
+      });
+      await cacheUtils.campaign.invalidate(campaignId);
+      await auditService.log({ userId: pledgeData.userId, action: 'ADD_PLEDGE', entity: 'Pledge', entityId: newPledge.id, status: 'SUCCESS' });
+      return mapPrismaPledgeToAppPledge(newPledge);
   }
-  const pseudoUuidV4Donation = () => 'donation-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
-  const newDonation: Donation = {
-    ...donationData,
-    id: pseudoUuidV4Donation(),
-    date: donationData.date || new Date().toISOString(), 
-  };
 
-  campaignsStore[campaignIndex].donations.push(newDonation);
-  if (newDonation.status === 'succeeded') {
-    const netAmountToAdd = newDonation.netAmount ?? (newDonation.amount - (newDonation.fees || 0));
-    campaignsStore[campaignIndex].currentAmount += netAmountToAdd;
-  }
-  campaignsStore[campaignIndex].updatedAt = new Date().toISOString();
-  console.log(`[CAMPAIGN_SERVICE_INFO] Donation of ${newDonation.amount} added to campaign ${campaignsStore[campaignIndex].name}`);
-  return newDonation;
-}
-
-export async function addImpactStoryToCampaignService(
-  campaignId: string,
-  storyData: Omit<ImpactStory, 'id' | 'date'>,
-  postedByUserId?: string
-): Promise<ImpactStory | null> {
-  const campaignIndex = campaignsStore.findIndex(c => c.id === campaignId);
-  if (campaignIndex === -1) {
-    console.error(`[CAMPAIGN_SERVICE_ERROR] Campaign ${campaignId} not found for adding impact story.`);
-    return null;
-  }
-  const pseudoUuidV4Story = () => 'story-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
-  const newStory: ImpactStory = {
-    ...storyData,
-    id: pseudoUuidV4Story(),
-    date: new Date().toISOString(),
-    postedBy: postedByUserId,
-  };
-  campaignsStore[campaignIndex].impactStories.push(newStory);
-  campaignsStore[campaignIndex].updatedAt = new Date().toISOString();
-  console.log(`[CAMPAIGN_SERVICE_INFO] Impact story "${newStory.title}" added to campaign ${campaignsStore[campaignIndex].name}`);
-
-  const impactStoryAddedEvent = {
-    eventType: 'ImpactStoryAdded',
-    timestamp: new Date().toISOString(),
-    payload: {
-      storyId: newStory.id,
-      campaignId: newStory.campaignId,
-      title: newStory.title,
-      summary: newStory.summary,
-      mediaUrl: newStory.mediaUrl, 
-      postedBy: newStory.postedBy,
-    }
-  };
-  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(impactStoryAddedEvent) }]);
-
-  return newStory;
-}
-
-export async function addPledgeToCampaignService(
-  campaignId: string,
-  pledgeData: Omit<Pledge, 'id'>
-): Promise<Pledge | null> {
-  const campaignIndex = campaignsStore.findIndex(c => c.id === campaignId);
-  if (campaignIndex === -1) {
-    console.error(`[CAMPAIGN_SERVICE_ERROR] Campaign ${campaignId} not found for adding pledge.`);
-    return null;
-  }
-  const pseudoUuidV4Pledge = () => 'pledge-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => (Math.random() * 16 | 0).toString(16));
-  const newPledge: Pledge = {
-    id: pseudoUuidV4Pledge(),
-    ...pledgeData,
-    pledgeDate: pledgeData.pledgeDate || new Date().toISOString(),
-    status: pledgeData.status || 'pending',
-  };
-
-  if (!campaignsStore[campaignIndex].pledges) {
-    campaignsStore[campaignIndex].pledges = [];
-  }
-  campaignsStore[campaignIndex].pledges.push(newPledge);
-  campaignsStore[campaignIndex].updatedAt = new Date().toISOString();
-  console.log(`[CAMPAIGN_SERVICE_INFO] Pledge of ${newPledge.amount} ${newPledge.currency} by ${newPledge.userName} added to campaign ${campaignsStore[campaignIndex].name}`);
-  
-  // Optionally, send Kafka/RabbitMQ event for pledge creation
-  const pledgeCreatedEvent = {
-    eventType: 'PledgeCreated',
-    timestamp: new Date().toISOString(),
-    payload: newPledge,
-  };
-  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(pledgeCreatedEvent) }]);
-
-  return newPledge;
-}
-
-export async function updatePledgeStatusService(
-  campaignId: string,
-  pledgeId: string,
-  status: Pledge['status']
-): Promise<Pledge | null> {
-  const campaignIndex = campaignsStore.findIndex(c => c.id === campaignId);
-  if (campaignIndex === -1) {
-    console.error(`[CAMPAIGN_SERVICE_ERROR] Campaign ${campaignId} not found for updating pledge status.`);
-    return null;
-  }
-  const campaign = campaignsStore[campaignIndex];
-  const pledgeIndex = campaign.pledges.findIndex(p => p.id === pledgeId);
-  if (pledgeIndex === -1) {
-    console.error(`[CAMPAIGN_SERVICE_ERROR] Pledge ${pledgeId} not found in campaign ${campaignId}.`);
-    return null;
+  async getPledgeById(id: string): Promise<Pledge | null> {
+      const pledge = await prisma.pledge.findUnique({ where: { id }});
+      return pledge ? mapPrismaPledgeToAppPledge(pledge) : null;
   }
   
-  campaign.pledges[pledgeIndex].status = status;
-  // Don't automatically clear reminderSentAt here, let the reminder sending logic manage it or do it explicitly if needed
-  campaignsStore[campaignIndex].updatedAt = new Date().toISOString();
-  console.log(`[CAMPAIGN_SERVICE_INFO] Pledge ${pledgeId} status updated to ${status} for campaign ${campaign.name}`);
-  
-  // Optionally, send event for pledge status update
-  const pledgeUpdatedEvent = {
-    eventType: 'PledgeStatusUpdated',
-    timestamp: new Date().toISOString(),
-    payload: campaign.pledges[pledgeIndex],
-  };
-  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(pledgeUpdatedEvent) }]);
-  
-  return campaign.pledges[pledgeIndex];
-}
-
-export async function updatePledgeReminderSentTimestamp(
-  campaignId: string,
-  pledgeId: string,
-  reminderSentAt: string 
-): Promise<Pledge | null> {
-  const campaignIndex = campaignsStore.findIndex(c => c.id === campaignId);
-  if (campaignIndex === -1) {
-    console.error(`[CAMPAIGN_SERVICE_ERROR] Campaign ${campaignId} not found for updating pledge reminder timestamp.`);
-    return null;
-  }
-  const campaign = campaignsStore[campaignIndex];
-  const pledgeIndex = campaign.pledges.findIndex(p => p.id === pledgeId);
-  if (pledgeIndex === -1) {
-    console.error(`[CAMPAIGN_SERVICE_ERROR] Pledge ${pledgeId} not found in campaign ${campaignId}.`);
-    return null;
+  async getDonationById(id: string): Promise<Donation | null> {
+      const donation = await prisma.donation.findUnique({ where: { id } });
+      return donation ? mapPrismaDonationToAppDonation(donation) : null;
   }
   
-  campaign.pledges[pledgeIndex].reminderSentAt = reminderSentAt;
-  campaignsStore[campaignIndex].updatedAt = new Date().toISOString();
-  console.log(`[CAMPAIGN_SERVICE_INFO] Pledge ${pledgeId} reminderSentAt updated for campaign ${campaign.name}`);
-  
-  // Optionally, send event for pledge update
-  const pledgeReminderSentEvent = {
-    eventType: 'PledgeReminderSent',
-    timestamp: new Date().toISOString(),
-    payload: campaign.pledges[pledgeIndex],
-  };
-  await sendKafkaMessage(KAFKA_TOPIC_CAMPAIGN_EVENTS, [{ value: JSON.stringify(pledgeReminderSentEvent) }]);
-  
-  return campaign.pledges[pledgeIndex];
+  async updateDonationReconciliationStatus(donationId: string, status: Prisma.ReconciliationStatus, gatewayTimestamp?: string): Promise<void> {
+      await prisma.donation.update({
+          where: { id: donationId },
+          data: { 
+              reconciliationStatus: status,
+              gatewayTimestamp: gatewayTimestamp ? new Date(gatewayTimestamp) : undefined,
+          }
+      });
+  }
+
+  async updatePledgeReminderSentTimestamp(pledgeId: string, reminderSentAt: string): Promise<void> {
+      const pledge = await prisma.pledge.update({
+          where: { id: pledgeId },
+          data: { reminderSentAt: new Date(reminderSentAt) }
+      });
+      if (pledge) {
+          await cacheUtils.campaign.invalidate(pledge.campaignId);
+      }
+  }
 }
 
-
-export async function clearCampaignsByOrganizer(organizerId: string): Promise<void> {
-    const initialLength = campaignsStore.length;
-    campaignsStore = campaignsStore.filter(c => c.creatorId !== organizerId);
-    const numDeleted = initialLength - campaignsStore.length;
-    if (numDeleted > 0) {
-        console.log(`[CAMPAIGN_SERVICE_INFO] Deleted ${numDeleted} campaigns organized by user ${organizerId}.`);
-    }
-}
-
+export const campaignService = new CampaignService();

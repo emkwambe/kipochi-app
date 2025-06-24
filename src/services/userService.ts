@@ -1,15 +1,14 @@
 // src/services/userService.ts - Migrated to use Prisma with PostgreSQL
-'use server';
 
 import prisma from '@/lib/prisma';
 import type { User as PrismaUser, Prisma, AccountType as PrismaAccountType, RoleType as PrismaRoleType, OnboardingStatus as PrismaOnboardingStatus, SubscriptionTier as PrismaSubscriptionTier } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import { cache } from '@/lib/cache';
-import { sendKafkaMessage, KAFKA_TOPIC_USER_EVENTS } from '@/lib/messageBroker'; // Corrected import
+import { cache, cacheUtils } from '@/lib/cache';
+import { sendKafkaMessage, KAFKA_TOPIC_USER_EVENTS } from '@/lib/messageBroker';
 import { auditService } from './auditService';
-import type { Role, UserProfile, PlainTextPassword } from '@/lib/types'; // For mapping
+import type { Role, UserProfile, PlainTextPassword } from '@/lib/types';
 
-// Type definitions for service methods
+// Type definitions
 export interface UserWithStats extends PrismaUser {
   campaignCount?: number;
   totalDonationsAmount?: number; 
@@ -48,8 +47,6 @@ export interface UserUpdateData {
 }
 
 class UserService {
-  private readonly CACHE_TTL_SECONDS = 300; // 5 minutes
-  private readonly CACHE_PREFIX = 'user:';
 
   // Helper to map PrismaUser to UserProfile (omitting password)
   private mapPrismaUserToUserProfile(user: PrismaUser | UserWithStats): UserProfile {
@@ -71,14 +68,7 @@ class UserService {
   }
 
   private async clearUserCache(userId: string, email?: string): Promise<void> {
-    const keysToDel: string[] = [`${this.CACHE_PREFIX}${userId}`, `${this.CACHE_PREFIX}stats:${userId}`];
-    if (email) {
-      keysToDel.push(`${this.CACHE_PREFIX}email:${email}`);
-    }
-    // Assuming cache.del can take multiple keys or needs a loop. If it takes one, loop it.
-    for (const key of keysToDel) {
-      await cache.del(key);
-    }
+    await cacheUtils.user.invalidate(userId, email);
     console.info(`[CACHE_CLEARED_USER_SERVICE] Cleared cache for user ID: ${userId} ${email ? 'and email: ' + email : ''}`);
   }
 
@@ -130,8 +120,8 @@ class UserService {
       });
       
       const userProfile = this.mapPrismaUserToUserProfile(user);
-      await cache.set(`${this.CACHE_PREFIX}${user.id}`, userProfile, this.CACHE_TTL_SECONDS);
-      await cache.set(`${this.CACHE_PREFIX}email:${user.email}`, user.id, this.CACHE_TTL_SECONDS);
+      await cache.set(cacheUtils.user.key(user.id), userProfile, {ttl: cacheUtils.user.ttl});
+      await cache.set(cacheUtils.user.emailKey(user.email), user.id, {ttl: cacheUtils.user.ttl});
 
       return userProfile;
     } catch (error: any) {
@@ -148,19 +138,19 @@ class UserService {
 
   async login(data: UserLoginData): Promise<{ user: UserProfile; token: string } | null> {
     try {
-      const cachedUserId = await cache.get<string>(`${this.CACHE_PREFIX}email:${data.email}`);
+      const cachedUserId = await cache.get<string>(cacheUtils.user.emailKey(data.email));
       let userRecord: PrismaUser | null = null;
 
       if (cachedUserId) {
-        const cachedUser = await cache.get<PrismaUser>(`${this.CACHE_PREFIX}${cachedUserId}`);
+        const cachedUser = await cache.get<PrismaUser>(cacheUtils.user.key(cachedUserId));
         if (cachedUser) userRecord = cachedUser;
       }
       
       if (!userRecord) {
         userRecord = await prisma.user.findUnique({ where: { email: data.email } });
         if (userRecord) {
-          await cache.set(`${this.CACHE_PREFIX}${userRecord.id}`, this.mapPrismaUserToUserProfile(userRecord), this.CACHE_TTL_SECONDS);
-          await cache.set(`${this.CACHE_PREFIX}email:${userRecord.email}`, userRecord.id, this.CACHE_TTL_SECONDS);
+          await cache.set(cacheUtils.user.key(userRecord.id), this.mapPrismaUserToUserProfile(userRecord), {ttl: cacheUtils.user.ttl});
+          await cache.set(cacheUtils.user.emailKey(userRecord.email), userRecord.id, {ttl: cacheUtils.user.ttl});
         }
       }
 
@@ -202,22 +192,18 @@ class UserService {
 
   async getById(id: string): Promise<UserProfile | null> {
     try {
-      const cacheKey = `${this.CACHE_PREFIX}${id}`;
-      const cachedUser = await cache.get<UserProfile>(cacheKey);
-      if (cachedUser) return cachedUser;
+      const cacheKey = cacheUtils.user.key(id);
+      const getFromDb = async () => {
+         const user = await prisma.user.findUnique({
+          where: { id },
+          // include: { _count: { select: { campaigns: true, donations: { where: { status: 'SUCCEEDED' } } } } },
+        });
 
-      const user = await prisma.user.findUnique({
-        where: { id },
-        // include: { _count: { select: { campaigns: true, donations: { where: { status: 'SUCCEEDED' } } } } },
-      });
+        if (!user) return null;
+        return this.mapPrismaUserToUserProfile(user);
+      };
 
-      if (!user) return null;
-      
-      // Stats can be fetched separately or via a more complex query if needed for UserProfile directly
-      // For now, mapPrismaUserToUserProfile will handle base fields.
-      const userProfile = this.mapPrismaUserToUserProfile(user);
-      await cache.set(cacheKey, userProfile, this.CACHE_TTL_SECONDS);
-      return userProfile;
+      return cache.getOrSet(cacheKey, getFromDb, {ttl: cacheUtils.user.ttl});
     } catch (error: any) {
       console.error(`[USER_SERVICE_GETBYID_ERROR] ID: ${id}`, error.message);
       throw error;
@@ -226,7 +212,8 @@ class UserService {
   
   async getByEmail(email: string): Promise<UserProfile | null> {
     try {
-      const cachedUserId = await cache.get<string>(`${this.CACHE_PREFIX}email:${email}`);
+      const cacheKey = cacheUtils.user.emailKey(email);
+      const cachedUserId = await cache.get<string>(cacheKey);
       if (cachedUserId) {
         const userById = await this.getById(cachedUserId);
         if (userById) return userById;
@@ -235,7 +222,7 @@ class UserService {
       const user = await prisma.user.findUnique({ where: { email } });
       if (!user) return null;
 
-      await cache.set(`${this.CACHE_PREFIX}email:${email}`, user.id, this.CACHE_TTL_SECONDS);
+      await cache.set(cacheKey, user.id, {ttl: cacheUtils.user.ttl});
       return this.getById(user.id);
     } catch (error: any) {
       console.error(`[USER_SERVICE_GETBYEMAIL_ERROR] Email: ${email}`, error.message);
@@ -297,7 +284,9 @@ class UserService {
         status: 'SUCCESS',
       });
       
-      return this.mapPrismaUserToUserProfile(updatedUser);
+      const userProfile = this.mapPrismaUserToUserProfile(updatedUser);
+      await cache.set(cacheUtils.user.key(id), userProfile, {ttl: cacheUtils.user.ttl});
+      return userProfile;
 
     } catch (error: any) {
       console.error(`[USER_SERVICE_UPDATE_ERROR] ID: ${id}`, error.message);
@@ -508,6 +497,3 @@ class UserService {
 }
 
 export const userService = new UserService();
-
-// No need for initialize or cleanup methods with process listeners in Next.js serverless context
-// Prisma client handles its connection lifecycle.

@@ -1,5 +1,4 @@
 // src/services/paymentRails/worldremitAdapter.ts
-'use server';
 
 import type { RailAdapter, PaymentInitiationDetails, RailPaymentResult } from './types';
 
@@ -56,4 +55,3 @@ async function simulateWorldRemitAPI(details: PaymentInitiationDetails): Promise
 export const initiatePayment: RailAdapter['initiatePayment'] = async (details) => {
   return simulateWorldRemitAPI(details);
 };
-```

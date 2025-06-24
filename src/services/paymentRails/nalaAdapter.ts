@@ -1,5 +1,4 @@
 // src/services/paymentRails/nalaAdapter.ts
-'use server';
 
 import type { RailAdapter, PaymentInitiationDetails, RailPaymentResult } from './types';
 
@@ -50,4 +49,3 @@ async function simulateNalaAPI(details: PaymentInitiationDetails): Promise<RailP
 export const initiatePayment: RailAdapter['initiatePayment'] = async (details) => {
   return simulateNalaAPI(details);
 };
-```

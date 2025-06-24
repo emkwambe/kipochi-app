@@ -1,5 +1,4 @@
 // src/services/paymentRails/mtnAdapter.ts
-'use server';
 
 import type { RailAdapter, PaymentInitiationDetails, RailPaymentResult } from './types';
 
@@ -47,4 +46,3 @@ async function simulateMtnAPI(details: PaymentInitiationDetails): Promise<RailPa
 export const initiatePayment: RailAdapter['initiatePayment'] = async (details) => {
   return simulateMtnAPI(details);
 };
-```

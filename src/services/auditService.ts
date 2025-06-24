@@ -1,5 +1,4 @@
 // src/services/auditService.ts
-'use server';
 
 import prisma from '@/lib/prisma';
 import type { AuditTrail, Prisma } from '@prisma/client';

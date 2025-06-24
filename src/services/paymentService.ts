@@ -1,6 +1,5 @@
 
 // src/services/paymentService.ts
-'use server';
 
 import type { RailAdapter, PaymentInitiationDetails, RailPaymentResult } from './paymentRails/types';
 import type { Donation, Campaign } from '@/lib/types'; 
@@ -10,7 +9,7 @@ import * as mtnAdapter from './paymentRails/mtnAdapter';
 import * as worldremitAdapter from './paymentRails/worldremitAdapter';
 import *as nalaAdapter from './paymentRails/nalaAdapter';
 import *as sendwaveAdapter from './paymentRails/sendwaveAdapter';
-import { getCampaignByIdService } from './campaignService'; // To fetch campaign for FX buffer
+import { campaignService } from './campaignService';
 import { FX_BUFFER_PERCENTAGE as GLOBAL_FX_BUFFER_PERCENTAGE } from '@/lib/config';
 
 
@@ -57,9 +56,9 @@ export async function processPayment(
   
   // Determine FX Buffer
   let fxBufferToApply = GLOBAL_FX_BUFFER_PERCENTAGE;
-  const campaignDetails = await getCampaignByIdService(campaignId);
-  if (campaignDetails && campaignDetails.fxBufferPercentage !== undefined) {
-      fxBufferToApply = campaignDetails.fxBufferPercentage; // Use campaign-specific buffer if defined (already a decimal)
+  const campaignDetails = await campaignService.getPrismaCampaignById(campaignId);
+  if (campaignDetails && campaignDetails.fxBufferPercentage !== null && campaignDetails.fxBufferPercentage !== undefined) {
+      fxBufferToApply = campaignDetails.fxBufferPercentage.toNumber(); // Use campaign-specific buffer if defined
       console.log(`[PAYMENT_ORCHESTRATOR_INFO] KipochiTX: ${kipochiTransactionId} - Using campaign-specific FX buffer: ${fxBufferToApply * 100}% for campaign ${campaignId}`);
   } else {
       console.log(`[PAYMENT_ORCHESTRATOR_INFO] KipochiTX: ${kipochiTransactionId} - Using global FX buffer: ${fxBufferToApply * 100}% for campaign ${campaignId}`);

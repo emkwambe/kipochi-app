@@ -1,5 +1,4 @@
 // src/services/smsService.ts
-'use server';
 
 interface SmsResult {
   success: boolean;

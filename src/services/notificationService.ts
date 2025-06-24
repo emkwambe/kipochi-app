@@ -1,13 +1,12 @@
 
 // src/services/notificationService.ts
-'use server';
 
 import type { Campaign, Donation, ImpactStory, UserProfile, Pledge } from '@/lib/types';
 import { sendWhatsAppMessage } from '@/ai/flows/send-whatsapp-message';
 import { sendSms } from './smsService'; // Mocked
 import { sendEmail } from './emailService'; // Mocked
-import { findUserById as findUserByIdService, findUserByPhoneNumber } from './userService'; 
-import { getCampaignByIdService } from './campaignService';
+import { userService } from './userService'; 
+import { campaignService } from './campaignService';
 import { KAFKA_TOPIC_PAYMENT_EVENTS, KAFKA_TOPIC_CAMPAIGN_EVENTS, createKafkaConsumer } from '@/lib/messageBroker';
 import type { EachMessageHandler } from 'kafkajs';
 import { format } from 'date-fns';
@@ -54,7 +53,7 @@ export async function sendDonationReceiptNotification(
     recipientDetails.sms = user.phoneNumber;
     recipientDetails.whatsapp = user.phoneNumber;
   } else if (donation.donorId) { // If donation has a donorId (could be WA phone number from bot context)
-      const potentialUserByPhone = await findUserByPhoneNumber(donation.donorId);
+      const potentialUserByPhone = await userService.findUserByPhoneNumber(donation.donorId);
       if(potentialUserByPhone) {
         recipientDetails.email = potentialUserByPhone.email;
         recipientDetails.sms = potentialUserByPhone.phoneNumber;
@@ -235,7 +234,7 @@ const handlePaymentEvent: EachMessageHandler = async ({ topic, partition, messag
          return;
       }
 
-      const campaign = await getCampaignByIdService(campaignId);
+      const campaign = await campaignService.getById(campaignId);
       if (!campaign) {
         logNotificationServiceAudit('KAFKA_PAYMENT_EVENT_HANDLER', 'FAILURE', { eventType: eventData.eventType, donationId, campaignId, reason: 'Campaign not found for notification' });
         return;
@@ -243,7 +242,7 @@ const handlePaymentEvent: EachMessageHandler = async ({ topic, partition, messag
 
       let userProfile: UserProfile | null = null;
       if (donorId) {
-        userProfile = await findUserByIdService(donorId);
+        userProfile = await userService.getById(donorId);
       }
       
       await sendDonationReceiptNotification(donationDetails, campaign, userProfile);
@@ -281,7 +280,7 @@ const handleCampaignEvent: EachMessageHandler = async ({ topic, partition, messa
           logNotificationServiceAudit('KAFKA_CAMPAIGN_EVENT_HANDLER', 'FAILURE', {eventType: eventData.eventType, reason: 'Missing campaignId or title for impact story'});
           return;
       }
-      const campaign = await getCampaignByIdService(campaignId);
+      const campaign = await campaignService.getById(campaignId);
       if (campaign && campaign.isGroupOnly && campaign.whatsAppGroupId) {
         await sendCampaignUpdateNotification(
           campaign,

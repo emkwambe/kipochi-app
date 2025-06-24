@@ -1,5 +1,4 @@
 // src/services/fxService.ts
-'use server';
 
 import type { FxRate } from '@/lib/types';
 

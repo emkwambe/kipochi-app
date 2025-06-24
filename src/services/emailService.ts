@@ -1,5 +1,4 @@
 // src/services/emailService.ts
-'use server';
 
 interface EmailResult {
   success: boolean;

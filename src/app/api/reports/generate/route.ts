@@ -2,7 +2,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { getCurrentUserWithRole } from '@/lib/auth';
-import { getAllCampaignsService, getCampaignByIdService } from '@/services/campaignService';
+import { campaignService } from '@/services/campaignService';
 import type { Campaign, Donation } from '@/lib/types';
 import { format, parseISO, isValid } from 'date-fns';
 
@@ -182,10 +182,10 @@ function campaignsSummaryToCsv(campaigns: Campaign[]): string {
  */
 export async function GET(request: NextRequest) {
   const { user, role } = await getCurrentUserWithRole();
-  logAuditApi(user?.id || null, role, 'GENERATE_REPORT_ATTEMPT', 'INITIATED');
+  logAuditApi(user?.id || null, role as string, 'GENERATE_REPORT_ATTEMPT', 'INITIATED');
 
-  if (!user || (role !== 'admin' && role !== 'organizer')) {
-    logAuditApi(user?.id || null, role, 'GENERATE_REPORT', 'FAILURE', { reason: 'Unauthorized' });
+  if (!user || (role !== 'ADMIN' && role !== 'ORGANIZER' && role !== 'CORPORATE')) {
+    logAuditApi(user?.id || null, role as string, 'GENERATE_REPORT', 'FAILURE', { reason: 'Unauthorized' });
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 403 });
   }
 
@@ -194,7 +194,7 @@ export async function GET(request: NextRequest) {
 
   if (!validationResult.success) {
     const errorDetails = validationResult.error.flatten().fieldErrors;
-    logAudit(user.id, role, 'GENERATE_REPORT', 'FAILURE', { reason: 'Validation failed', errors: errorDetails });
+    logAuditApi(user.id, role as string, 'GENERATE_REPORT', 'FAILURE', { reason: 'Validation failed', errors: errorDetails });
     return NextResponse.json({ success: false, error: 'Invalid query parameters.', details: errorDetails }, { status: 400 });
   }
   const { format: reportFormat, reportType, campaignId, startDate, endDate } = validationResult.data;
@@ -202,20 +202,20 @@ export async function GET(request: NextRequest) {
   try {
     let campaignsToProcess: Campaign[] = [];
     if (campaignId) {
-      const campaign = await getCampaignByIdService(campaignId);
+      const campaign = await campaignService.getById(campaignId);
       if (campaign) {
-        if (role === 'organizer' && campaign.creatorId !== user.id) {
-          logAudit(user.id, role, 'GENERATE_REPORT', 'FAILURE', { reportType, campaignId, reason: 'Organizer access denied to this campaign' });
+        if (role === 'ORGANIZER' && campaign.creatorId !== user.id) {
+          logAuditApi(user.id, role as string, 'GENERATE_REPORT', 'FAILURE', { reportType, campaignId, reason: 'Organizer access denied to this campaign' });
           return NextResponse.json({ success: false, error: 'Access denied to this campaign report.' }, { status: 403 });
         }
         campaignsToProcess = [campaign];
       } else {
-        logAudit(user.id, role, 'GENERATE_REPORT', 'FAILURE', { reportType, campaignId, reason: 'Campaign not found' });
+        logAuditApi(user.id, role as string, 'GENERATE_REPORT', 'FAILURE', { reportType, campaignId, reason: 'Campaign not found' });
         return NextResponse.json({ success: false, error: 'Campaign not found.' }, { status: 404 });
       }
     } else {
-      const allCampaigns = await getAllCampaignsService();
-      if (role === 'organizer') {
+      const allCampaigns = await campaignService.getAll();
+      if (role === 'ORGANIZER' || role === 'CORPORATE') {
         campaignsToProcess = allCampaigns.filter(c => c.creatorId === user.id);
       } else { // admin
         campaignsToProcess = allCampaigns;
@@ -246,11 +246,11 @@ export async function GET(request: NextRequest) {
         csvContent = campaignsSummaryToCsv(campaignsToProcess);
          filename = `kipochi_campaigns_summary_${new Date().toISOString().split('T')[0]}.csv`;
       } else {
-        logAudit(user.id, role, 'GENERATE_REPORT_CSV', 'FAILURE', { reportType, reason: 'Invalid report type for CSV' });
+        logAuditApi(user.id, role as string, 'GENERATE_REPORT_CSV', 'FAILURE', { reportType, reason: 'Invalid report type for CSV' });
         return NextResponse.json({ success: false, error: 'Invalid report type for CSV.' }, { status: 400 });
       }
 
-      logAudit(user.id, role, 'GENERATE_REPORT_CSV', 'SUCCESS', { reportType, campaignId });
+      logAuditApi(user.id, role as string, 'GENERATE_REPORT_CSV', 'SUCCESS', { reportType, campaignId });
       return new NextResponse(csvContent, {
         status: 200,
         headers: {
@@ -260,20 +260,18 @@ export async function GET(request: NextRequest) {
       });
     } else if (reportFormat === 'pdf') {
       // PDF Generation Simulation
-      // In a real app, you'd use a library like Puppeteer or pdf-lib here.
-      // For this simulation, we'll just log the data that would be used.
       let pdfData: any;
       if (reportType === 'donations') {
         pdfData = { reportTitle: "Donations Report", data: filteredDonations.map(d => ({ ...d, campaignName: campaignsToProcess.find(c => c.id === d.campaignId)?.name })) };
       } else if (reportType === 'campaigns_summary') {
         pdfData = { reportTitle: "Campaigns Summary Report", data: campaignsToProcess };
       } else {
-        logAudit(user.id, role, 'GENERATE_REPORT_PDF', 'FAILURE', { reportType, reason: 'Invalid report type for PDF' });
+        logAuditApi(user.id, role as string, 'GENERATE_REPORT_PDF', 'FAILURE', { reportType, reason: 'Invalid report type for PDF' });
         return NextResponse.json({ success: false, error: 'Invalid report type for PDF.' }, { status: 400 });
       }
 
       console.log(`[REPORT_SERVICE_INFO] PDF Generation Simulated for ${reportType}. Data:`, JSON.stringify(pdfData, null, 2).substring(0, 500) + "...");
-      logAudit(user.id, role, 'GENERATE_REPORT_PDF', 'SUCCESS', { reportType, campaignId, note: 'PDF generation simulated' });
+      logAuditApi(user.id, role as string, 'GENERATE_REPORT_PDF', 'SUCCESS', { reportType, campaignId, note: 'PDF generation simulated' });
       return NextResponse.json({
         success: true,
         message: 'PDF generation is simulated. Report data logged to server console.',
@@ -286,8 +284,7 @@ export async function GET(request: NextRequest) {
     }
 
   } catch (error: any) {
-    logAuditApi(user.id, role, 'GENERATE_REPORT', 'FAILURE', { reportType, campaignId, reason: 'Server error', error: error.message, stack: error.stack });
-    // In a production system, this error would trigger an alert via a monitoring system.
+    logAuditApi(user.id, role as string, 'GENERATE_REPORT', 'FAILURE', { reportType, campaignId, reason: 'Server error', error: error.message, stack: error.stack });
     return NextResponse.json({ success: false, error: `Server error: ${error.message}` }, { status: 500 });
   }
 }

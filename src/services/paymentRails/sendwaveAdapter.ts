@@ -1,5 +1,4 @@
 // src/services/paymentRails/sendwaveAdapter.ts
-'use server';
 
 import type { RailAdapter, PaymentInitiationDetails, RailPaymentResult } from './types';
 
@@ -50,4 +49,3 @@ async function simulateSendwaveAPI(details: PaymentInitiationDetails): Promise<R
 export const initiatePayment: RailAdapter['initiatePayment'] = async (details) => {
   return simulateSendwaveAPI(details);
 };
-```

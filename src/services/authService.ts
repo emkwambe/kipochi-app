@@ -1,5 +1,4 @@
 // src/services/authService.ts
-'use server';
 
 // This is a SENSITIVE service. In a real app, use robust crypto libraries (e.g., bcrypt, argon2)
 // and proper JWT libraries (e.g., jsonwebtoken).

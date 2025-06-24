@@ -1,21 +1,21 @@
 
+
 // src/services/whatsappBotService.ts
-'use server';
 
 import { sendWhatsAppMessage } from '@/ai/flows/send-whatsapp-message';
 import type { WhatsAppInteractiveMessage } from '@/ai/types/whatsapp-message-types';
 import { makeDonationAction, makePledgeAction } from '@/lib/actions'; // Added makePledgeAction
 import type { Campaign, Donation, UserProfile, Pledge } from '@/lib/types'; 
 import { sendDonationReceiptNotification } from './notificationService'; 
-import { findUserById as findUserByIdService, findUserByPhoneNumber } from './userService'; 
-import { getAllCampaignsService, getCampaignByIdService as getCampaignDataService } from './campaignService'; // Renamed for clarity
+import { userService } from './userService'; 
+import { campaignService } from './campaignService';
 
 // This is a placeholder. Ideally, this service should fetch campaign data as needed.
 const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | undefined> => {
   console.info(`[WHATSAPP_BOT_DATA_ACCESS_INFO] Attempting to get campaign by identifier: "${identifier}"`);
     
   // Use the campaignsStore from campaignService by calling the service function
-  const mockCampaigns: Campaign[] = await getAllCampaignsService();
+  const mockCampaigns: Campaign[] = await campaignService.getAll();
 
   let foundCampaign = mockCampaigns.find(c => 
     c.id.toLowerCase() === identifier.toLowerCase() || 
@@ -90,7 +90,7 @@ async function handleGiveCommand(senderId: string, commandArgs: string, contactN
   }
   
   const campaignIdentifier = parts.length > 1 ? parts.slice(1).join(' ') : "default";
-  let targetCampaign: Campaign | undefined = await getCampaignByIdentifier(campaignIdentifier);
+  let targetCampaign: Campaign | undefined | null = await getCampaignByIdentifier(campaignIdentifier);
 
   if (!targetCampaign || targetCampaign.status !== 'active') {
       const notFoundReason = !targetCampaign ? 'Campaign not found' : `Campaign "${targetCampaign.name}" is not active (status: ${targetCampaign.status}).`;
@@ -196,7 +196,7 @@ async function handlePledgeCommand(senderId: string, commandArgs: string, contac
 
 async function processDonation(senderId: string, campaignId: string, amount: number, currency: string, paymentMethod: string, contactName?: string) {
   logWhatsAppBotAudit(senderId, 'PROCESS_DONATION', 'PROCESSING', { campaignId, amount, currency, paymentMethod });
-  const targetCampaign = await getCampaignDataService(campaignId); // Use more specific fetch here
+  const targetCampaign = await campaignService.getById(campaignId);
   if (!targetCampaign || targetCampaign.status !== 'active') {
     const reason = !targetCampaign ? 'Campaign not found' : `Campaign "${targetCampaign.name}" is no longer active (status: ${targetCampaign.status}).`;
     logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_CAMPAIGN_LOOKUP', 'FAILURE', { campaignId, reason });
@@ -208,7 +208,7 @@ async function processDonation(senderId: string, campaignId: string, amount: num
 
   let donorUser: UserProfile | null = null;
   try {
-    donorUser = await findUserByPhoneNumber(senderId) || null;
+    donorUser = await userService.findUserByPhoneNumber(senderId) || null;
   } catch (e) {
       console.warn(`[WHATSAPP_BOT_WARN] Could not fetch user by phone number ${senderId}: ${(e as Error).message}`);
   }
@@ -327,4 +327,3 @@ export async function processIncomingWhatsAppMessage(message: any, metadata: any
   }
   logWhatsAppBotAudit(from, 'PROCESS_INCOMING_MESSAGE_END', 'SUCCESS', { messageId });
 }
-

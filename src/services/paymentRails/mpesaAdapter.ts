@@ -1,5 +1,4 @@
 // src/services/paymentRails/mpesaAdapter.ts
-'use server';
 
 import type { RailAdapter, PaymentInitiationDetails, RailPaymentResult } from './types';
 
@@ -56,4 +55,3 @@ export const initiatePayment: RailAdapter['initiatePayment'] = async (details) =
 // export const checkPaymentStatus: RailAdapter['checkPaymentStatus'] = async (transactionId, railSpecificId) => { ... }
 // export const handleWebhook: RailAdapter['handleWebhook'] = async (payload) => { ... }
 // export const initiateReversal: (details: ReversalDetails) => Promise<ReversalResult>;
-```
