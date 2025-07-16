@@ -20,7 +20,7 @@
     "deploy:production": "echo \"Simulating deployment to production environment... This would typically run build and then deploy scripts after approvals.\"",
     "audit:security": "npm audit --audit-level=high",
     "check-updates": "npm outdated",
-    "postinstall": "prisma generate"
+    "postinstall": "npx prisma generate"
   },
   "dependencies": {
     "@genkit-ai/googleai": "^1.8.0",
