@@ -32,7 +32,8 @@ async function getInitialCampaignsData(): Promise<Campaign[]> {
     const campaigns = await campaignService.getAll();
     return campaigns;
   } catch (error) {
-    console.error("Failed to fetch initial campaign data:", error);
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    console.error("Failed to fetch initial campaign data:", errorMessage);
     // In case of DB error on first load, return an empty array
     // A more robust solution might have a static fallback or an error page
     return [];
