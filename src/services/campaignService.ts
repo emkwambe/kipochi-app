@@ -19,7 +19,7 @@ import type {
   User as PrismaUser,
   Prisma 
 } from '@prisma/client';
-import { parseISO, isFuture, isPast } from 'date-fns';
+import { parseISO, isWithinInterval } from 'date-fns';
 import { sendKafkaMessage, KAFKA_TOPIC_CAMPAIGN_EVENTS, publishRabbitMQMessage, RABBITMQ_EXCHANGE_MAIN, RABBITMQ_ROUTING_KEY_CAMPAIGN_CREATED } from '@/lib/messageBroker';
 import { auditService } from './auditService';
 
