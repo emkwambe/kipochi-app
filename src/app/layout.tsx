@@ -26,33 +26,20 @@ export const metadata: Metadata = {
   description: 'WhatsApp-integrated fundraising and payments for East Africa.',
 };
 
-// Fetch initial campaign data from the new Prisma-backed service
-async function getInitialCampaignsData(): Promise<Campaign[]> {
-  try {
-    const campaigns = await campaignService.getAll();
-    return campaigns;
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error("Failed to fetch initial campaign data:", errorMessage);
-    // In case of DB error on first load, return an empty array
-    // A more robust solution might have a static fallback or an error page
-    return [];
-  }
-}
-
+// Removing server-side data fetching from RootLayout to avoid Prisma initialization errors during SSR.
+// Data will now be fetched client-side in the CampaignsProvider.
 
 export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const initialCampaignsData = await getInitialCampaignsData();
   const currentUser = await getCurrentUser(); // Fetch current user
 
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}>
-        <CampaignsProvider initialData={initialCampaignsData}>
+        <CampaignsProvider initialData={[]}>
           <SidebarProvider defaultOpen={true}>
             {/* Pass currentUser to a client component wrapper if AppLayout itself needs to be client */}
             {React.cloneElement(children as React.ReactElement, { currentUser })}

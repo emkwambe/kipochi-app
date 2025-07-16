@@ -1,3 +1,4 @@
+
 // src/lib/actions.ts
 'use server';
 
@@ -13,6 +14,16 @@ import { auditService } from '@/services/auditService';
 import type { Campaign, Donation, ImpactStory, Pledge, ReconciliationReport, ReconciliationStatus, Role, UserProfile, PlainTextPassword, FxSettings } from "./types";
 import { Prisma, AccountType as PrismaAccountType, RoleType as PrismaRoleType, CampaignStatus as PrismaCampaignStatus, PaymentMethod as PrismaPaymentMethod, RecurringFrequency as PrismaRecurringFrequency, CampaignCategory as PrismaCampaignCategory } from '@prisma/client';
 
+// Server action to get all campaigns, which can be called from client components
+export async function getAllCampaignsAction(): Promise<Campaign[]> {
+  try {
+    const campaigns = await campaignService.getAll();
+    return campaigns;
+  } catch (error) {
+    console.error("Action Error: Failed to fetch campaigns.", error);
+    return []; // Return empty array on error to prevent client crash
+  }
+}
 
 // --- Zod Schemas for Action Inputs ---
 // Schemas now use Prisma enums for validation where applicable

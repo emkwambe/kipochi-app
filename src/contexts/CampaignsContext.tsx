@@ -4,6 +4,7 @@
 
 import type { Campaign, Donation, ImpactStory, ReconciliationStatus, Pledge } from '@/lib/types'; // Added Pledge
 import React, { createContext, useContext, useState, ReactNode, useCallback, useEffect } from 'react';
+import { getAllCampaignsAction } from '@/lib/actions'; // Import a server action for fetching
 
 const pseudoUuidV4 = () => {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -40,22 +41,27 @@ interface CampaignsProviderProps {
 
 export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, initialData }) => {
   const [campaigns, setCampaigns] = useState<Campaign[]>(initialData || []);
-  const [isLoading, setIsLoading] = useState<boolean>(!initialData);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
 
   useEffect(() => {
-    if (!initialData && campaigns.length === 0) {
-      setIsLoading(true);
-      if (initialData) {
-        setCampaigns(initialData.map(c => ({ ...c, pledges: c.pledges || [] }))); // Ensure pledges array exists
+    // Fetch campaigns on the client side when the provider mounts
+    async function fetchCampaigns() {
+      try {
+        setIsLoading(true);
+        const fetchedCampaigns = await getAllCampaignsAction();
+        setCampaigns(fetchedCampaigns.map(c => ({ ...c, pledges: c.pledges || [] })));
+      } catch (error) {
+        console.error("Failed to fetch campaigns in context:", error);
+        // Keep campaigns as empty array on error
+        setCampaigns([]);
+      } finally {
         setIsLoading(false);
       }
-    } else if (initialData && campaigns.length === 0 && initialData.length > 0) {
-        setCampaigns(initialData.map(c => ({ ...c, pledges: c.pledges || [] }))); 
-        setIsLoading(false);
-    } else if (!initialData && campaigns.length > 0) {
-      setIsLoading(false);
     }
-  }, [initialData, campaigns.length]);
+    
+    fetchCampaigns();
+
+  }, []);
 
 
   const addCampaign = useCallback((newCampaignFromAction: Campaign) => {
@@ -211,4 +217,3 @@ export const useCampaignsContext = () => {
   }
   return context;
 };
-
