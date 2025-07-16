@@ -1,3 +1,4 @@
+
 // src/lib/messageBroker.ts
 import { Kafka, logLevel as KafkaLogLevel, type Producer, type Consumer, type EachMessageHandler } from 'kafkajs';
 import amqp, { type Connection, type Channel } from 'amqplib';
@@ -15,6 +16,7 @@ const kafkaGroupId = process.env.KAFKA_GROUP_ID || 'kipochi-group';
 export const KAFKA_TOPIC_PAYMENT_EVENTS = 'kipochi_payment_events';
 export const KAFKA_TOPIC_CAMPAIGN_EVENTS = 'kipochi_campaign_events';
 export const KAFKA_TOPIC_NOTIFICATION_REQUESTS = 'kipochi_notification_requests';
+export const KAFKA_TOPIC_USER_EVENTS = 'kipochi_user_events'; // Add the missing topic
 
 const initializeKafka = async () => {
   if (!kafkaBroker) {
