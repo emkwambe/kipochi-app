@@ -1,3 +1,4 @@
+
 // src/app/mchanga/page.tsx
 "use client";
 
@@ -902,7 +903,6 @@ export default function MchangaPage() {
       );
     }
     
-
     return (
       <>
         <header className="mb-6 flex items-center justify-between p-4 md:p-0">
@@ -1437,4 +1437,4 @@ export default function MchangaPage() {
         </main>
       </>
     );
-};
+}
