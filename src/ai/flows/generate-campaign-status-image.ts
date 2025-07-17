@@ -11,6 +11,7 @@
 import {ai} from '@/ai/genkit';
 import {z} from 'genkit';
 import { campaignService } from '@/services/campaignService';
+import { cache, cacheUtils } from '@/lib/cache';
 
 
 const GenerateCampaignStatusImageInputSchema = z.object({
@@ -31,11 +32,20 @@ export type GenerateCampaignStatusImageOutput = z.infer<
   typeof GenerateCampaignStatusImageOutputSchema
 >;
 
+const CACHE_TTL_SECONDS = 300; // 5 minutes
+
 export async function generateCampaignStatusImage(
   input: GenerateCampaignStatusImageInput
 ): Promise<GenerateCampaignStatusImageOutput> {
   console.info(`[GENERATE_STATUS_IMAGE_WRAPPER_INFO] Called generateCampaignStatusImage for campaign: ${input.campaignId}.`);
-  return generateCampaignStatusImageFlow(input);
+  
+  const cacheKey = `campaign_status_image:${input.campaignId}`;
+
+  return cache.getOrSet(
+    cacheKey,
+    () => generateCampaignStatusImageFlow(input),
+    { ttl: CACHE_TTL_SECONDS }
+  );
 }
 
 const generateCampaignStatusImageFlow = ai.defineFlow(
