@@ -3,19 +3,17 @@
 
 import SwaggerUI from "swagger-ui-react";
 import "swagger-ui-react/swagger-ui.css";
-// Removed AppLayout import
 import { PageHeader } from "@/components/layout/PageHeader";
-import type { UserProfile } from "@/lib/types"; // Added UserProfile
+import type { UserProfile } from "@/lib/types";
 
-interface ApiDocPageProps { // Changed from type Props = {}
+interface ApiDocPageProps {
   currentUser?: UserProfile | null;
 }
 
-function ApiDocPage({ currentUser }: ApiDocPageProps) { // Accept currentUser
+function ApiDocPage({ currentUser }: ApiDocPageProps) {
   const specUrl = "/api/openapi.json";
 
   return (
-    // AppLayout removed
     <>
         <PageHeader title="Kipochi API Documentation" />
         <main className="flex-1 p-4 md:p-6 overflow-auto">

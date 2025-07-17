@@ -1,10 +1,9 @@
-
 // src/contexts/CampaignsContext.tsx
 "use client";
 
-import type { Campaign, Donation, ImpactStory, ReconciliationStatus, Pledge } from '@/lib/types'; // Added Pledge
+import type { Campaign, Donation, ImpactStory, ReconciliationStatus, Pledge } from '@/lib/types';
 import React, { createContext, useContext, useState, ReactNode, useCallback, useEffect } from 'react';
-import { getAllCampaignsAction } from '@/lib/actions'; // Import a server action for fetching
+import { getAllCampaignsAction } from '@/lib/actions';
 
 const pseudoUuidV4 = () => {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
@@ -27,8 +26,8 @@ interface CampaignsContextType {
   ) => Donation | undefined;
   addImpactStory: (campaignId: string, storyData: Omit<ImpactStory, 'id' | 'date'>) => ImpactStory | undefined;
   updateDonationReconciliationStatus: (campaignId: string, donationId: string, status: ReconciliationStatus, gatewayTimestamp?: string) => void;
-  addPledge: (campaignId: string, pledgeData: Omit<Pledge, 'id'>) => Pledge | undefined; // New
-  updatePledgeStatus: (campaignId: string, pledgeId: string, status: Pledge['status']) => Pledge | undefined; // New
+  addPledge: (campaignId: string, pledgeData: Omit<Pledge, 'id'>) => Pledge | undefined;
+  updatePledgeStatus: (campaignId: string, pledgeId: string, status: Pledge['status']) => Pledge | undefined;
   isLoading: boolean;
 }
 
@@ -36,15 +35,13 @@ const CampaignsContext = createContext<CampaignsContextType | undefined>(undefin
 
 interface CampaignsProviderProps {
   children: ReactNode;
-  initialData?: Campaign[]; 
 }
 
-export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, initialData }) => {
-  const [campaigns, setCampaigns] = useState<Campaign[]>(initialData || []);
+export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children }) => {
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   useEffect(() => {
-    // Fetch campaigns on the client side when the provider mounts
     async function fetchCampaigns() {
       try {
         setIsLoading(true);
@@ -52,7 +49,6 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
         setCampaigns(fetchedCampaigns.map(c => ({ ...c, pledges: c.pledges || [] })));
       } catch (error) {
         console.error("Failed to fetch campaigns in context:", error);
-        // Keep campaigns as empty array on error
         setCampaigns([]);
       } finally {
         setIsLoading(false);
@@ -74,15 +70,13 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
 
   const addDonation = useCallback((
     campaignId: string, 
-    newDonationFromServer: Donation // This now receives the full Donation object
+    newDonationFromServer: Donation
   ) => {
     let updatedDonationEntry : Donation | undefined = undefined;
     setCampaigns(prevCampaigns => prevCampaigns.map(campaign => {
       if (campaign.id === campaignId) {
-        // newDonationFromServer already has id, receiptImage, status, etc.
         updatedDonationEntry = newDonationFromServer;
 
-        // Ensure netAmount is considered for currentAmount update
         const netAmountForUpdate = updatedDonationEntry.netAmount ?? 
                                   (updatedDonationEntry.amount - (updatedDonationEntry.fees || 0));
 
@@ -90,15 +84,14 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
           ? campaign.currentAmount + netAmountForUpdate
           : campaign.currentAmount;
         
-        // Prepend the new donation to the list
         const updatedDonations = [updatedDonationEntry, ...campaign.donations];
 
         return {
           ...campaign,
           currentAmount: updatedCurrentAmount,
           donations: updatedDonations,
-          pledges: campaign.pledges || [], // Ensure pledges array exists
-          updatedAt: new Date().toISOString(), // Also update campaign's updatedAt
+          pledges: campaign.pledges || [],
+          updatedAt: new Date().toISOString(),
         };
       }
       return campaign;
@@ -119,7 +112,7 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
         return {
           ...campaign,
           impactStories: [newStory, ...campaign.impactStories],
-          pledges: campaign.pledges || [], // Ensure pledges array exists
+          pledges: campaign.pledges || [],
         };
       }
       return campaign;
@@ -144,7 +137,7 @@ export const CampaignsProvider: React.FC<CampaignsProviderProps> = ({ children, 
               }
               return donation;
             }),
-            pledges: campaign.pledges || [], // Ensure pledges array exists
+            pledges: campaign.pledges || [],
           };
         }
         return campaign;

@@ -1,16 +1,14 @@
 // src/app/terms/page.tsx
-// Removed AppLayout import
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import type { UserProfile } from '@/lib/types'; // Added UserProfile
+import type { UserProfile } from '@/lib/types';
 
-interface TermsOfServicePageProps { // Added for currentUser
+interface TermsOfServicePageProps {
   currentUser?: UserProfile | null;
 }
 
 export default function TermsOfServicePage({ currentUser }: TermsOfServicePageProps) {
   return (
-    // AppLayout removed
     <>
       <PageHeader title="Terms of Service" />
       <main className="flex-1 p-4 md:p-6">

@@ -1,8 +1,6 @@
-
 // src/app/campaigns/[id]/page.tsx
 "use client";
 
-// Removed AppLayout import
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useCampaignsContext } from '@/contexts/CampaignsContext';
 import { useParams, useRouter } from 'next/navigation';
@@ -11,17 +9,16 @@ import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { DonationForm } from '@/components/campaign/DonationForm';
-import { AlertTriangle as AlertTriangleIconLucide, CalendarDays, DollarSign, Gift, Info, Link as LinkIcon, Loader2, MessageSquare, ShieldCheck, User, Users, Shapes, RefreshCw, MinusCircle, CheckCircle2, FileText, PlayCircle, Clock, PauseCircle, Edit3, Handshake } from 'lucide-react'; // Added Handshake
+import { AlertTriangle as AlertTriangleIconLucide, CalendarDays, DollarSign, Gift, Info, Link as LinkIcon, Loader2, MessageSquare, ShieldCheck, User, Users, Shapes, RefreshCw, MinusCircle, CheckCircle2, FileText, PlayCircle, Clock, PauseCircle, Edit3, Handshake } from 'lucide-react';
 import { formatDistanceToNow, format } from 'date-fns';
-import React, { useState, useEffect, useCallback, useMemo } from 'react'; // Added useMemo
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { ImpactStoryForm } from '@/components/campaign/ImpactStoryForm';
-import type { Campaign as CampaignType, ImpactStory, Donation, ReconciliationStatus, CampaignStatus, UserProfile, Pledge } from '@/lib/types'; // Added Pledge
+import type { Campaign as CampaignType, ImpactStory, Donation, ReconciliationStatus, CampaignStatus, UserProfile, Pledge } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { FormDescription as UiFormDescription } from '@/components/ui/form';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-
 
 const getReconciliationIcon = (status?: ReconciliationStatus) => {
     switch (status) {
@@ -71,7 +68,7 @@ const getPledgeStatusIcon = (status?: Pledge['status']) => {
     }
 };
 
-interface CampaignDetailPageProps { // Added for currentUser
+interface CampaignDetailPageProps {
   currentUser?: UserProfile | null;
 }
 
@@ -104,7 +101,6 @@ export default function CampaignDetailPage({ currentUser }: CampaignDetailPagePr
   
   if (isLoadingCampaigns) { 
      return (
-      // AppLayout removed
       <>
         <PageHeader title="Loading Campaign..." />
         <main className="flex-1 p-4 md:p-6 flex flex-col items-center justify-center">
@@ -117,7 +113,6 @@ export default function CampaignDetailPage({ currentUser }: CampaignDetailPagePr
 
   if (!campaign && !isLoadingCampaigns) { 
     return (
-      // AppLayout removed
       <>
         <PageHeader title="Campaign Not Found" />
         <main className="flex-1 p-4 md:p-6 flex flex-col items-center justify-center">
@@ -131,7 +126,6 @@ export default function CampaignDetailPage({ currentUser }: CampaignDetailPagePr
   
   if(!campaign) { 
     return (
-       // AppLayout removed
        <>
         <PageHeader title="Error" />
         <main className="flex-1 p-4 md:p-6 flex flex-col items-center justify-center">
@@ -166,7 +160,6 @@ export default function CampaignDetailPage({ currentUser }: CampaignDetailPagePr
 
 
   return (
-    // AppLayout removed
     <>
       <PageHeader title={campaign.name} />
       <main className="flex-1 p-4 md:p-6 space-y-6">
@@ -305,7 +298,7 @@ export default function CampaignDetailPage({ currentUser }: CampaignDetailPagePr
               </CardContent>
             </Card>
 
-            <Card id="impact-story-form"> {/* Added id here */}
+            <Card id="impact-story-form">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><Info className="h-6 w-6 text-primary"/> Impact Stories</CardTitle>
                 <CardDescription>Updates on how your contributions are making a difference.</CardDescription>
@@ -459,4 +452,3 @@ export default function CampaignDetailPage({ currentUser }: CampaignDetailPagePr
     </>
   );
 }
-

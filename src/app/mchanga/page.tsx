@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -59,10 +58,9 @@ import { runReconciliationAction, createCampaignAction, loginUserAction, logoutU
 import { format, subMonths, startOfDay, endOfDay, isPast, isFuture, parseISO, formatDistanceToNow } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-// Removed AppLayout import
 import { PageHeader } from '@/components/layout/PageHeader'; 
 import { useRouter } from 'next/navigation'; 
-import { getExchangeRates } from '@/services/fxService'; // Import getExchangeRates
+import { getExchangeRates } from '@/services/fxService';
 
 const paymentGatewaysForRecon = ["M-Pesa", "Airtel Money", "Card", "PayPal", "WorldRemit", "NALA", "Sendwave"];
 
@@ -867,7 +865,6 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
 
     if (isLoadingCampaigns && authLoading) { 
         return (
-          // AppLayout removed
           <>
             <PageHeader title="Kipochi Fundraiser" />
             <main className="flex-1 p-4 md:p-6 flex flex-col items-center justify-center min-h-[calc(100vh-4rem)]">
@@ -880,7 +877,6 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
 
     if (showAuthForms && !currentUser) { 
         return (
-          // AppLayout removed
           <>
             <PageHeader title="Kipochi Fundraiser - Login/Register" />
             <main className="container mx-auto p-4 md:p-6 flex flex-col items-center justify-center min-h-[calc(100vh-4rem)]">
@@ -928,7 +924,6 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
 
     if (currentUser && currentUser.role !== 'admin') {
       return (
-        // AppLayout removed
         <>
           <PageHeader title="Access Denied" />
           <main className="flex-1 p-6 flex flex-col items-center justify-center">
@@ -942,7 +937,6 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
     
 
     return (
-      // AppLayout removed
       <>
         <header className="mb-6 flex items-center justify-between p-4 md:p-0">
             <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-3 text-primary">
@@ -1084,32 +1078,22 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
                                             onChange={(e) => setNewCampaign({ ...newCampaign, coverImage: e.target.value })}
                                             disabled={isCreatingCampaign}
                                         />
-                                         <FormField
-                                            control={form.control} // Assuming 'form' is from useForm
-                                            name="fxBufferPercentage" // Matches your zod schema
-                                            render={({ field }) => (
-                                            <FormItem>
-                                                <FormLabel>Optional: FX Buffer Percentage</FormLabel>
-                                                <FormControl>
-                                                <div className="flex items-center gap-2">
-                                                    <Percent className="h-5 w-5 text-muted-foreground" />
-                                                    <Input 
-                                                        type="number" 
-                                                        placeholder="e.g., 5 (for 5%)" 
-                                                        {...field}
-                                                        value={newCampaign.fxBufferPercentage === undefined ? '' : newCampaign.fxBufferPercentage}
-                                                        onChange={e => setNewCampaign({...newCampaign, fxBufferPercentage: e.target.value === '' ? undefined : parseFloat(e.target.value)})}
-                                                        disabled={isCreatingCampaign}
-                                                    />
-                                                </div>
-                                                </FormControl>
-                                                <FormDescription>
-                                                    Campaign-specific FX buffer (0-100%). Overrides global default.
-                                                </FormDescription>
-                                                <FormMessage />
-                                            </FormItem>
-                                            )}
-                                        />
+                                         <div className="space-y-2">
+                                            <Label>Optional: FX Buffer Percentage</Label>
+                                            <div className="flex items-center gap-2">
+                                                <Percent className="h-5 w-5 text-muted-foreground" />
+                                                <Input 
+                                                    type="number" 
+                                                    placeholder="e.g., 5 (for 5%)"
+                                                    value={newCampaign.fxBufferPercentage === undefined ? '' : newCampaign.fxBufferPercentage}
+                                                    onChange={e => setNewCampaign({...newCampaign, fxBufferPercentage: e.target.value === '' ? undefined : parseFloat(e.target.value)})}
+                                                    disabled={isCreatingCampaign}
+                                                />
+                                            </div>
+                                            <p className="text-xs text-muted-foreground">
+                                                Campaign-specific FX buffer (0-100%). Overrides global default.
+                                            </p>
+                                        </div>
 
 
                                         <div className="flex items-center space-x-2 pt-2">

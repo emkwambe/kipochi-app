@@ -2,7 +2,6 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from 'react';
-// Removed AppLayout import
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useCampaignsContext } from '@/contexts/CampaignsContext';
 import type { Campaign as CampaignType, UserProfile } from '@/lib/types';
@@ -14,7 +13,6 @@ import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { Eye, Edit3, BarChart2, Loader2, AlertTriangle, FileText as AddStoryIcon } from 'lucide-react';
 import { formatDistanceToNow, parseISO } from 'date-fns';
-import { getCurrentUser } from '@/lib/auth';
 import { useRouter } from 'next/navigation';
 
 const formatCurrency = (amount: number, currency: string = 'KES') => {
@@ -37,45 +35,21 @@ const getCampaignStatusBadgeVariant = (status?: CampaignType['status']) => {
 };
 
 interface OrganizerDashboardPageProps {
-  currentUser?: UserProfile | null; 
+  currentUser?: UserProfile | null;
 }
 
-export default function OrganizerDashboardPage({ currentUser: initialUser }: OrganizerDashboardPageProps) {
+export default function OrganizerDashboardPage({ currentUser }: OrganizerDashboardPageProps) {
   const { campaigns, isLoading: isLoadingCampaigns } = useCampaignsContext();
-  const [currentUser, setCurrentUser] = useState<UserProfile | null | undefined>(initialUser);
-  const [isLoadingUser, setIsLoadingUser] = useState(initialUser === undefined);
   const router = useRouter();
 
-  useEffect(() => {
-    if (initialUser === undefined) { 
-      async function fetchUser() {
-        setIsLoadingUser(true);
-        try {
-          const user = await getCurrentUser();
-          setCurrentUser(user);
-        } catch (error) {
-          console.error("Error fetching current user:", error);
-          setCurrentUser(null);
-        } finally {
-          setIsLoadingUser(false);
-        }
-      }
-      fetchUser();
-    } else {
-      setCurrentUser(initialUser);
-      setIsLoadingUser(false);
-    }
-  }, [initialUser]);
-
   const organizerCampaigns = useMemo(() => {
-    if (isLoadingCampaigns || isLoadingUser || !currentUser) return [];
+    if (isLoadingCampaigns || !currentUser) return [];
     if (currentUser.role === 'admin') return campaigns;
     return campaigns.filter(campaign => campaign.creatorId === currentUser.id);
-  }, [campaigns, isLoadingCampaigns, currentUser, isLoadingUser]);
+  }, [campaigns, isLoadingCampaigns, currentUser]);
 
-  if (isLoadingCampaigns || isLoadingUser || currentUser === undefined) {
+  if (isLoadingCampaigns || currentUser === undefined) {
     return (
-      // AppLayout removed
       <>
         <PageHeader title="My Campaigns Dashboard" />
         <main className="flex-1 p-6 flex items-center justify-center">
@@ -88,7 +62,6 @@ export default function OrganizerDashboardPage({ currentUser: initialUser }: Org
 
   if (!currentUser || (currentUser.role !== 'organizer' && currentUser.role !== 'admin' && currentUser.role !== 'corporate')) {
      return (
-      // AppLayout removed
       <>
         <PageHeader title="Access Denied" />
         <main className="flex-1 p-6 flex flex-col items-center justify-center">
@@ -103,7 +76,6 @@ export default function OrganizerDashboardPage({ currentUser: initialUser }: Org
   }
 
   return (
-    // AppLayout removed
     <>
       <PageHeader title={`${currentUser.role === 'admin' ? 'All Campaigns' : 'My Campaigns'} (${organizerCampaigns.length})`} />
       <main className="flex-1 p-4 md:p-6 space-y-6">

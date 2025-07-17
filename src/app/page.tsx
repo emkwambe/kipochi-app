@@ -1,6 +1,6 @@
 // src/app/page.tsx
 "use client";
-// Removed AppLayout import as pages should not wrap themselves in AppLayout
+
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/button';
 import { CampaignCard } from '@/components/campaign/CampaignCard';
@@ -10,7 +10,7 @@ import { useCampaignsContext } from '@/contexts/CampaignsContext';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import React, { useState, useMemo } from 'react';
-import type { CampaignStatus, UserProfile } from '@/lib/types'; // Ensure UserProfile is imported
+import type { CampaignStatus, UserProfile } from '@/lib/types';
 
 interface HomePageProps {
   currentUser?: UserProfile | null;

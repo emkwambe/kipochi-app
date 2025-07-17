@@ -1,17 +1,15 @@
 // src/app/feedback/page.tsx
-// Removed AppLayout import
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Mail, MessageSquareText } from 'lucide-react';
-import type { UserProfile } from '@/lib/types'; // Added UserProfile
+import type { UserProfile } from '@/lib/types';
 
-interface FeedbackPageProps { // Added for currentUser
+interface FeedbackPageProps {
   currentUser?: UserProfile | null;
 }
 
 export default function FeedbackPage({ currentUser }: FeedbackPageProps) {
   return (
-    // AppLayout removed
     <>
       <PageHeader title="Provide Feedback" />
       <main className="flex-1 p-4 md:p-6">
