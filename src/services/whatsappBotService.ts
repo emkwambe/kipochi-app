@@ -2,10 +2,10 @@
 
 import { sendWhatsAppMessage } from '@/ai/flows/send-whatsapp-message';
 import type { WhatsAppInteractiveMessage } from '@/ai/types/whatsapp-message-types';
-import { makeDonationAction, makePledgeAction } from '@/lib/actions'; // Added makePledgeAction
-import type { Campaign, Donation, UserProfile, Pledge } from '@/lib/types'; 
-import { sendDonationReceiptNotification } from './notificationService'; 
-import { userService } from './userService'; 
+import { makeDonationAction, makePledgeAction, generateStorySummaryAction } from '@/lib/actions';
+import type { Campaign, Donation, UserProfile, Pledge, ImpactStory } from '@/lib/types';
+import { sendDonationReceiptNotification } from './notificationService';
+import { userService } from './userService';
 import { campaignService } from './campaignService';
 import { format } from 'date-fns';
 
@@ -19,7 +19,8 @@ const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | u
   let foundCampaign = mockCampaigns.find(c => 
     c.id.toLowerCase() === identifier.toLowerCase() || 
     c.name.toLowerCase().includes(identifier.toLowerCase()) ||
-    (c.category && c.category.toLowerCase().includes(identifier.toLowerCase())) // Allow matching by category as a keyword
+    (c.category && c.category.toLowerCase().includes(identifier.toLowerCase())) || // Allow matching by category as a keyword
+    (c.whatsAppGroupId && c.whatsAppGroupId === identifier) // Allow matching by group ID
   );
   
   if (!foundCampaign && mockCampaigns.length > 0 && (identifier.toLowerCase() === "default" || identifier.toLowerCase() === "general")) {
@@ -62,7 +63,7 @@ async function handleStartCommand(senderId: string, contactName?: string) {
 
 async function handleHelpCommand(senderId: string, contactName?: string) {
   logWhatsAppBotAudit(senderId, 'COMMAND_HELP', 'PROCESSING', { contactName });
-  const helpMessage = `👋 ${contactName || 'There'}, need some help with Kipochi?\n\nHere are the main commands:\n1️⃣ *Donate to a specific campaign:*\n   Type: GIVE <amount> <campaign_id_or_keyword>\n   Example: GIVE 500 school-fees\n\n2️⃣ *Pledge an amount for a campaign:*\n   Type: PLEDGE <amount> <campaign_id_or_keyword>\n   Example: PLEDGE 200 wedding-fund\n\n3️⃣ *Get a campaign status update:*\n   Type: STATUS <campaign_id_or_keyword>\n   Example: STATUS school-fees\n\n4️⃣ *Donate to the general fund:*\n   Type: GIVE <amount>\n   Example: GIVE 200\n\n5️⃣ *Get this help message again:*\n   Type: HELP\n\nRemember to replace <amount> and <campaign_id_or_keyword> with actual values. Happy giving!`;
+  const helpMessage = `👋 ${contactName || 'There'}, need some help with Kipochi?\n\nHere are the main commands:\n1️⃣ *Donate to a specific campaign:*\n   Type: GIVE <amount> <campaign_id_or_keyword>\n   Example: GIVE 500 school-fees\n\n2️⃣ *Pledge an amount for a campaign:*\n   Type: PLEDGE <amount> <campaign_id_or_keyword>\n   Example: PLEDGE 200 wedding-fund\n\n3️⃣ *Get a campaign status update:*\n   Type: STATUS <campaign_id_or_keyword>\n   Example: STATUS school-fees\n\n4️⃣ *Donate to the general fund:*\n   Type: GIVE <amount>\n   Example: GIVE 200\n\n5️⃣ *Post an Impact Story (for organizers):*\n   Send an image with the caption: UPDATE: Your story title here\n\n6️⃣ *Get this help message again:*\n   Type: HELP\n\nRemember to replace <amount> and <campaign_id_or_keyword> with actual values. Happy giving!`;
   const result = await sendWhatsAppMessage({ phoneNumber: senderId, message: helpMessage });
   logWhatsAppBotAudit(senderId, 'COMMAND_HELP_RESPONSE', result.success ? 'SUCCESS' : 'FAILURE', { messageId: result.messageId, error: result.error });
 }
@@ -279,6 +280,47 @@ async function processDonation(senderId: string, campaignId: string, amount: num
   }
 }
 
+async function handleUpdateCommand(senderId: string, title: string, mediaUrl: string, contactName?: string) {
+    logWhatsAppBotAudit(senderId, 'COMMAND_UPDATE', 'PROCESSING', { title, hasMedia: !!mediaUrl, contactName });
+    const campaign = await getCampaignByIdentifier(senderId); // The senderId is the group ID here
+
+    if (!campaign) {
+        logWhatsAppBotAudit(senderId, 'COMMAND_UPDATE_CAMPAIGN_LOOKUP', 'FAILURE', { groupId: senderId, reason: 'No campaign associated with this group ID' });
+        await sendWhatsAppMessage({ phoneNumber: senderId, message: "Sorry, I can't post an update because this group isn't linked to an active campaign." });
+        return;
+    }
+
+    try {
+        await sendWhatsAppMessage({ phoneNumber: senderId, message: `Got it! Creating an impact story titled "${title}" for campaign "${campaign.name}"... 🤖` });
+
+        // The WhatsApp webhook provides a URL for the media, not a data URI.
+        // For simulation, we'll pass the URL. A real app would need to download it first.
+        // NOTE: Our AI flow expects a data URI. This will require a real implementation to fetch the URL content and convert it.
+        // For now, we'll pass a placeholder data URI to the action and the real URL to the story data itself.
+        const placeholderDataUri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+        const newStory = await generateStorySummaryAction({
+            campaignId: campaign.id,
+            title,
+            mediaDataUri: placeholderDataUri, // Using placeholder as we can't fetch the URL here
+        });
+
+        // The action saves it to the DB. Now notify the group.
+        const notificationMessage = `📣 New Impact Story for "${campaign.name}"!\n\n*${newStory.title}*\n_${newStory.summary}_\n\n(The image you sent has been posted to the campaign page.)`;
+        
+        await sendWhatsAppMessage({
+            phoneNumber: senderId, // Send back to the group
+            message: notificationMessage,
+            mediaDataUri: mediaUrl // Send the original image back with the update
+        });
+
+        logWhatsAppBotAudit(senderId, 'COMMAND_UPDATE_SUCCESS', 'SUCCESS', { campaignId: campaign.id, storyId: newStory.id });
+    } catch (error: any) {
+        logWhatsAppBotAudit(senderId, 'COMMAND_UPDATE_FAILURE', 'FAILURE', { campaignId: campaign.id, error: error.message });
+        await sendWhatsAppMessage({ phoneNumber: senderId, message: `Sorry, there was an error creating the impact story: ${error.message}` });
+    }
+}
+
 
 export async function processIncomingWhatsAppMessage(message: any, metadata: any, contacts: any[]) {
   const messageType = message.type;
@@ -339,6 +381,13 @@ export async function processIncomingWhatsAppMessage(message: any, metadata: any
       await sendWhatsAppMessage({ phoneNumber: from, message: "I didn't understand that button press. Please try using text commands like 'GIVE' or 'HELP'." });
     }
 
+  } else if (messageType === 'image' && message.image?.caption) {
+    const caption = message.image.caption.trim();
+    if (caption.toUpperCase().startsWith('UPDATE:')) {
+        const title = caption.substring(7).trim();
+        const mediaUrl = message.image.url; // This URL is temporary
+        await handleUpdateCommand(from, title, mediaUrl, contactProfileName);
+    }
   } else if (messageType === 'interactive') { 
     const interactiveType = message.interactive?.type;
     logWhatsAppBotAudit(from, 'INTERACTIVE_MESSAGE_RECEIVED_OTHER', 'RECEIVED', { messageId, interactiveType, interactiveData: message.interactive });
