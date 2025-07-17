@@ -3,13 +3,13 @@
 // src/services/whatsappBotService.ts
 
 import { sendWhatsAppMessage } from '@/ai/flows/send-whatsapp-message';
-import { generateCampaignStatusImage } from '@/ai/flows/generate-campaign-status-image';
 import type { WhatsAppInteractiveMessage } from '@/ai/types/whatsapp-message-types';
 import { makeDonationAction, makePledgeAction } from '@/lib/actions'; // Added makePledgeAction
 import type { Campaign, Donation, UserProfile, Pledge } from '@/lib/types'; 
 import { sendDonationReceiptNotification } from './notificationService'; 
 import { userService } from './userService'; 
 import { campaignService } from './campaignService';
+import { format } from 'date-fns';
 
 // This is a placeholder. Ideally, this service should fetch campaign data as needed.
 const getCampaignByIdentifier = async (identifier: string): Promise<Campaign | undefined> => {
@@ -208,23 +208,16 @@ async function handleStatusCommand(senderId: string, commandArgs: string) {
   
   logWhatsAppBotAudit(senderId, 'COMMAND_STATUS_CAMPAIGN_LOOKUP', 'SUCCESS', { campaignId: targetCampaign.id, campaignName: targetCampaign.name });
 
-  await sendWhatsAppMessage({ phoneNumber: senderId, message: `Got it! Generating a status dashboard for "${targetCampaign.name}"... 📊\n\nThis might take a few moments.` });
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:9002';
+  const campaignUrl = `${appUrl}/campaigns/${targetCampaign.id}`;
+  
+  const currency = targetCampaign.currency || 'KES';
+  const progress = targetCampaign.goalAmount > 0 ? (targetCampaign.currentAmount / targetCampaign.goalAmount) * 100 : 0;
 
-  try {
-    const result = await generateCampaignStatusImage({ campaignId: targetCampaign.id });
-    
-    await sendWhatsAppMessage({
-      phoneNumber: senderId,
-      mediaDataUri: result.statusImageUri,
-      message: `Here is the latest status for the "${targetCampaign.name}" campaign.`
-    });
-
-    logWhatsAppBotAudit(senderId, 'COMMAND_STATUS_IMAGE_SENT', 'SUCCESS', { campaignId: targetCampaign.id });
-
-  } catch (error: any) {
-    logWhatsAppBotAudit(senderId, 'COMMAND_STATUS_IMAGE_GENERATION', 'FAILURE', { campaignId: targetCampaign.id, error: error.message });
-    await sendWhatsAppMessage({ phoneNumber: senderId, message: `Sorry, I had trouble creating the visual dashboard for "${targetCampaign.name}". Please try again in a bit.` });
-  }
+  const statusMessage = `📊 *Status for "${targetCampaign.name}"*\n\n*Raised:* ${new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(targetCampaign.currentAmount)}\n*Goal:* ${new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(targetCampaign.goalAmount)}\n*Progress:* ${progress.toFixed(1)}%\n\nView more details and contribute here:\n${campaignUrl}`;
+  
+  const result = await sendWhatsAppMessage({ phoneNumber: senderId, message: statusMessage });
+  logWhatsAppBotAudit(senderId, 'COMMAND_STATUS_LINK_SENT', result.success ? 'SUCCESS' : 'FAILURE', { campaignId: targetCampaign.id, messageId: result.messageId, error: result.error });
 }
 
 
