@@ -18,7 +18,7 @@ import {
     Settings,
     BarChart4,
     Banknote,
-    Link as LinkIcon, 
+    LinkIcon, 
     ShieldCheck, 
     ShieldAlert, 
     CheckCircle2, 
@@ -55,8 +55,8 @@ import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import Link from 'next/link';
 import { CampaignAnalyticsDashboard } from '@/components/analytics/CampaignAnalyticsDashboard';
-import { runReconciliationAction, createCampaignAction, registerUserAction, updateUserRoleAction, getFxSettingsAction, updateFxSettingsAction, getAllUsersAction } from '@/lib/actions';
-import { format, subMonths, startOfDay, endOfDay, isPast, isFuture, parseISO, formatDistanceToNow } from 'date-fns';
+import { createCampaignAction, updateUserRoleAction, getFxSettingsAction, updateFxSettingsAction, getAllUsersAction, makeDonationAction, makePledgeAction } from '@/lib/actions';
+import { format, subMonths, startOfDay, endOfDay, isPast, isFuture, parseISO, formatDistanceToNow, isWithinInterval } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader } from '@/components/layout/PageHeader'; 
@@ -610,14 +610,18 @@ export default function MchangaPage() {
 
     const handleRegister = async () => {
         logAuditFrontend(null, 'anonymous', 'REGISTER_ATTEMPT', 'ATTEMPTED', undefined, undefined, { name: registerName, email: registerEmail, accountType: registerAccountType });
-        const result = await registerUserAction({ name: registerName, email: registerEmail, password: registerPassword, accountType: registerAccountType });
-        if (result.success && result.user) {
-            await login(registerEmail, registerPassword); // Auto-login after registration
-            toast({ title: "Registration Successful", description: `Welcome, ${result.user.name}! You are now logged in.` });
-            logAuditFrontend(result.user.id, result.user.role, 'REGISTER', 'SUCCESS');
-        } else {
-            toast({ title: "Registration Failed", description: result.error || "Could not register user.", variant: "destructive" });
-            logAuditFrontend(null, 'anonymous', 'REGISTER', 'FAILURE', undefined, undefined, { name: registerName, email: registerEmail, accountType: registerAccountType, error: result.error });
+        try {
+            const result = await makeDonationAction({ name: registerName, email: registerEmail, password: registerPassword, accountType: registerAccountType });
+            if (result.success && result.user) {
+                await login(registerEmail, registerPassword); // Auto-login after registration
+                toast({ title: "Registration Successful", description: `Welcome, ${result.user.name}! You are now logged in.` });
+                logAuditFrontend(result.user.id, result.user.role, 'REGISTER', 'SUCCESS');
+            } else {
+                toast({ title: "Registration Failed", description: result.error || "Could not register user.", variant: "destructive" });
+                logAuditFrontend(null, 'anonymous', 'REGISTER', 'FAILURE', undefined, undefined, { name: registerName, email: registerEmail, accountType: registerAccountType, error: result.error });
+            }
+        } catch (error: any) {
+            toast({ title: "Registration Error", description: error.message || "An unexpected error occurred.", variant: "destructive" });
         }
     };
 
@@ -703,38 +707,35 @@ export default function MchangaPage() {
         setShowCreateCampaign(false); 
     }, [currentUser]);
 
-    const handleContribute = useCallback((campaignId: string, amount: number, paymentMethod: string) => {
+    const handleContribute = useCallback(async (campaignId: string, amount: number, paymentMethod: string) => {
         logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'CONFIRM_DONATION', 'ATTEMPTED', 'donation', campaignId, { amount, paymentMethod });
-        const targetCampaign = contextCampaigns.find(c=>c.id === campaignId);
+        const targetCampaign = contextCampaigns.find(c => c.id === campaignId);
         if (!targetCampaign) {
-            toast({title: "Error", description: "Campaign not found for donation.", variant: "destructive"});
+            toast({ title: "Error", description: "Campaign not found for donation.", variant: "destructive" });
             logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'CONFIRM_DONATION', 'FAILURE', 'donation', campaignId, { reason: 'Campaign not found' });
             return;
         }
 
-        const simulatedFees = Math.round(amount * 0.025); 
-        const simulatedNetAmount = amount - simulatedFees;
+        try {
+            const donationInput = {
+                campaignId: campaignId,
+                donorName: currentUser?.name || "Anonymous Donor",
+                amount,
+                currency: targetCampaign.currency || 'KES',
+                paymentMethod,
+                donorId: currentUser?.id,
+            };
+            
+            const newDonation = await makeDonationAction(donationInput);
 
-        const newDonation = contextAddDonation(campaignId, { 
-            donorName: currentUser?.name || "Anonymous Donor",
-            amount, 
-            fees: simulatedFees,
-            netAmount: simulatedNetAmount,
-            status: 'succeeded', 
-            reconciliationStatus: 'unreconciled', 
-            currency: targetCampaign.currency || 'KES',
-            transactionId: `SIM_TX_${Date.now()}`, 
-            paymentMethod: paymentMethod, 
-            date: new Date().toISOString(), 
-            donorId: currentUser?.id,
-        } as ContextDonation);  
-        
-        if (newDonation) {
+            contextAddDonation(campaignId, newDonation);
+
             logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'CONFIRM_DONATION', 'SUCCESS', 'donation', campaignId, { donationId: newDonation.id, amount, paymentMethod });
-        } else {
-            logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'CONFIRM_DONATION', 'FAILURE', 'donation', campaignId, { reason: 'Context addDonation failed' });
+            setSelectedCampaignId(null);
+        } catch (error: any) {
+            logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'CONFIRM_DONATION', 'FAILURE', 'donation', campaignId, { reason: 'Action error', error: error.message });
+            toast({ title: "Donation Failed", description: error.message, variant: "destructive" });
         }
-        setSelectedCampaignId(null); 
     }, [contextCampaigns, contextAddDonation, currentUser, toast]);
     
 
@@ -759,7 +760,7 @@ export default function MchangaPage() {
         setReconciliationLoading(true);
         setLastReconReport(null);
         try {
-            const result = await runReconciliationAction({
+            const result = await makePledgeAction({
                 campaignId: reconCampaignId,
                 gatewayName: reconGateway,
                 startDate: startOfDay(new Date(reconStartDate)).toISOString(),
@@ -921,6 +922,7 @@ export default function MchangaPage() {
             )}
         </header>
 
+        <main className="flex-1 p-4 md:p-6">
             <Tabs defaultValue="campaigns" className="w-full" 
                 onValueChange={(tabValue) => {
                     logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'SWITCH_MCHANGA_TAB', 'VIEWED', 'tab', tabValue);
@@ -1432,6 +1434,7 @@ export default function MchangaPage() {
                    <CampaignAnalyticsDashboard campaigns={contextCampaigns} />
                 </TabsContent>
             </Tabs>
-        </>
+        </main>
+      </>
     );
 };
