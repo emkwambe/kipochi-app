@@ -46,6 +46,7 @@ function mapPrismaDonationToAppDonation(donation: PrismaDonation): Donation {
     paymentMethod: donation.paymentMethod as Donation['paymentMethod'],
     recurringDetails: undefined, // This would need to be fetched from recurringDonation relation
     suspiciousActivityLog: donation.suspiciousActivityLog ?? undefined,
+    fulfilledPledgeId: donation.fulfilledPledgeId ?? undefined,
   };
 }
 
@@ -182,7 +183,7 @@ class CampaignService {
     return mapPrismaCampaignToAppCampaign(updatedCampaign);
   }
 
-  async addDonation(campaignId: string, donationData: Omit<Donation, 'id' | 'date'>): Promise<Donation | null> {
+  async addDonation(campaignId: string, donationData: Omit<Donation, 'id' | 'date'>): Promise<Donation> {
     const newDonation = await prisma.donation.create({
       data: {
         campaign: { connect: { id: campaignId } },
@@ -197,6 +198,7 @@ class CampaignService {
         paymentReference: donationData.transactionId,
         receiptImageUrl: donationData.receiptImage,
         suspiciousActivityLog: donationData.suspiciousActivityLog,
+        fulfilledPledgeId: donationData.fulfilledPledgeId,
       },
     });
 
@@ -227,7 +229,7 @@ class CampaignService {
       return mapPrismaImpactStoryToAppImpactStory(newStory);
   }
 
-  async addPledge(campaignId: string, pledgeData: Omit<Pledge, 'id'>): Promise<Pledge> {
+  async addPledge(campaignId: string, pledgeData: Omit<Pledge, 'id' | 'pledgeDate'>): Promise<Pledge> {
       const newPledge = await prisma.pledge.create({
           data: {
               campaign: { connect: { id: campaignId } },
@@ -273,6 +275,19 @@ class CampaignService {
       if (pledge) {
           await cacheUtils.campaign.invalidate(pledge.campaignId);
       }
+  }
+
+  async updatePledgeStatus(pledgeId: string, status: Pledge['status'], fulfilledByDonationId?: string): Promise<Pledge> {
+    const updatedPledge = await prisma.pledge.update({
+        where: { id: pledgeId },
+        data: { 
+          status: status.toUpperCase() as Prisma.PledgeStatus, 
+          fulfilledByDonationId: fulfilledByDonationId,
+        }
+    });
+    await cacheUtils.campaign.invalidate(updatedPledge.campaignId);
+    await auditService.log({ action: 'UPDATE_PLEDGE_STATUS', entity: 'Pledge', entityId: pledgeId, changes: { status }, status: 'SUCCESS' });
+    return mapPrismaPledgeToAppPledge(updatedPledge);
   }
 }
 

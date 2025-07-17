@@ -1,4 +1,3 @@
-
 // src/lib/types.ts
 
 export type Role = 'admin' | 'organizer' | 'donor' | 'anonymous' | 'corporate';
@@ -44,6 +43,7 @@ export interface Donation {
   reconciliationStatus?: ReconciliationStatus; // Status of reconciliation with payment gateway
   gatewayTimestamp?: string; // Timestamp from the gateway, if different
   suspiciousActivityLog?: string; // Log entry if flagged by AML/fraud checks
+  fulfilledPledgeId?: string; // Optional ID of the pledge this donation fulfilled
 }
 
 export type CampaignStatus = 'active' | 'upcoming' | 'ended' | 'draft' | 'paused';
@@ -164,4 +164,3 @@ export interface FxSettings {
 
 // Type for plain text password, for clarity in function signatures
 export type PlainTextPassword = string;
-

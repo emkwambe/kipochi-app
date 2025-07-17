@@ -77,6 +77,7 @@ const MakeDonationActionInputSchema = z.object({
     frequency: z.nativeEnum(PrismaRecurringFrequency),
   }).optional(),
   donorId: z.string().optional(),
+  fulfilledPledgeId: z.string().optional(),
 });
 type MakeDonationActionInput = z.infer<typeof MakeDonationActionInputSchema>;
 
@@ -213,7 +214,7 @@ export async function createCampaignAction(
       creatorId: user.id,
       creatorName: user.name, // Will be sourced from relation in service, but good to have
       fxBufferPercentage: data.fxBufferPercentage ? data.fxBufferPercentage / 100 : undefined,
-  } as Campaign; // Cast to app type, service will handle Prisma mapping
+  } as Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'pledges'>;
 
   const newCampaign = await campaignService.create(campaignDataForService, user.id);
   await sendNewCampaignNotification(newCampaign);
@@ -243,7 +244,16 @@ export async function makeDonationAction(
     if (!response.ok || !result.success || !result.donation) {
         throw new Error(result.error || `Failed to initiate payment via API. Status: ${response.status}`);
     }
-    return result.donation as Donation;
+
+    const savedDonation: Donation = result.donation;
+
+    // Post-donation logic: If this donation fulfilled a pledge, update the pledge.
+    if (savedDonation.status === 'succeeded' && input.fulfilledPledgeId) {
+        await campaignService.updatePledgeStatus(input.fulfilledPledgeId, 'fulfilled', savedDonation.id);
+        console.log(`[ACTION_INFO] Pledge ${input.fulfilledPledgeId} marked as fulfilled by donation ${savedDonation.id}.`);
+    }
+
+    return savedDonation;
 }
 
 // --- Impact Story Actions ---
@@ -283,7 +293,12 @@ export async function makePledgeAction(
         return { success: false, error: `Invalid pledge data. Errors: ${JSON.stringify(validationResult.error.flatten().fieldErrors)}` };
     }
     try {
-        const pledge = await campaignService.addPledge(validationResult.data.campaignId, validationResult.data);
+        const pledgeData = {
+            ...validationResult.data,
+            pledgeDate: new Date().toISOString(),
+            status: 'pending' as Pledge['status'],
+        };
+        const pledge = await campaignService.addPledge(validationResult.data.campaignId, pledgeData);
         return { success: true, pledge };
     } catch (error: any) {
         return { success: false, error: error.message };
@@ -339,15 +354,7 @@ export async function notifyGroupCampaignCreatedAction(
 }
 
 // --- Other Actions (reconciliation, reminders) ---
-// These actions are complex and might be triggered by cron jobs or admin panels.
-// For now, they serve as placeholders for the logic.
-
-export async function runReconciliationAction(
-  // Placeholder, implementation would be complex
-): Promise<{ report: ReconciliationReport }> {
-    throw new Error("Reconciliation action not fully implemented.");
-}
-
+// This action simulates a cron job.
 export async function triggerReminderAction(
     reminderType: 'recurring_donation_due' | 'campaign_ending_soon' | 'pledge_due',
     targetUserId: string,

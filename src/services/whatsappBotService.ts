@@ -1,5 +1,3 @@
-
-
 // src/services/whatsappBotService.ts
 
 import { sendWhatsAppMessage } from '@/ai/flows/send-whatsapp-message';
@@ -240,6 +238,14 @@ async function processDonation(senderId: string, campaignId: string, amount: num
       console.warn(`[WHATSAPP_BOT_WARN] Could not fetch user by phone number ${senderId}: ${(e as Error).message}`);
   }
 
+  // Check for a matching pending pledge before making the donation
+  const matchingPledge = targetCampaign.pledges.find(p => 
+      p.userId === (donorUser?.id || senderId) && 
+      p.status === 'pending' && 
+      p.amount === amount && 
+      p.currency === currency
+  );
+
   try {
     const donationInput = {
       campaignId: targetCampaign.id,
@@ -249,32 +255,23 @@ async function processDonation(senderId: string, campaignId: string, amount: num
       paymentMethod: paymentMethod,
       donorId: donorUser?.id || senderId, 
       recurringDetails: undefined, 
+      fulfilledPledgeId: matchingPledge?.id,
     };
     const savedDonation = await makeDonationAction(donationInput);
 
-    // Receipt notification is now handled within makeDonationAction via the API route
-    // No need to call sendDonationReceiptNotification explicitly here if the API handles it.
+    // makeDonationAction now handles updating the pledge status.
     
     let replyMessage = ` Asante Sana, ${savedDonation.donorName}! 🙏\nYour generous donation of ${savedDonation.amount} ${savedDonation.currency} to "${targetCampaign.name}" has been successfully processed!`;
     replyMessage += `\nTransaction ID: ${savedDonation.transactionId}`;
     
-    // Check if pledge was fulfilled
-    const fulfilledPledge = targetCampaign.pledges.find(
-        p => p.userId === (donorUser?.id || senderId) &&
-             p.campaignId === targetCampaign.id &&
-             p.amount === savedDonation.amount &&
-             p.currency === savedDonation.currency &&
-             p.status === 'fulfilled' // Status should be updated by makeDonationAction
-    );
-
-    if (fulfilledPledge) {
-        replyMessage += `\n\nThis donation also fulfills your pending pledge. Thank you for following through!`;
+    if (matchingPledge) {
+      replyMessage += `\n\nThis donation also fulfills your pending pledge. Thank you for following through!`;
     }
     
     replyMessage += `\n\nYour support is making a real difference. Thank you! ✨`;
     await sendWhatsAppMessage({ phoneNumber: senderId, message: replyMessage });
     
-    logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_ACTION', 'SUCCESS', { transactionId: savedDonation.transactionId, campaignId: targetCampaign.id, amount, pledgeFulfilled: !!fulfilledPledge });
+    logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_ACTION', 'SUCCESS', { transactionId: savedDonation.transactionId, campaignId: targetCampaign.id, amount, pledgeFulfilled: !!matchingPledge });
 
   } catch (error: any) {
     logWhatsAppBotAudit(senderId, 'PROCESS_DONATION_ACTION', 'FAILURE', { campaignId: targetCampaign.id, amount, error: error.message });
