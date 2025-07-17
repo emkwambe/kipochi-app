@@ -1,4 +1,3 @@
-
 // src/lib/actions.ts
 'use server';
 
@@ -8,7 +7,7 @@ import { sendWhatsAppMessage } from "@/ai/flows/send-whatsapp-message";
 import type { SendWhatsAppMessageOutput } from "@/ai/types/whatsapp-message-types";
 import { campaignService } from '@/services/campaignService';
 import { userService } from '@/services/userService';
-import { getCurrentUserWithRole, getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, setMockSession, clearMockSession } from "@/lib/auth";
 import { sendDonationReceiptNotification, sendNewCampaignNotification, sendCampaignUpdateNotification, sendReminderNotification, type RecipientContactDetails } from "@/services/notificationService";
 import { auditService } from '@/services/auditService';
 import type { Campaign, Donation, ImpactStory, Pledge, ReconciliationReport, ReconciliationStatus, Role, UserProfile, PlainTextPassword, FxSettings } from "./types";
@@ -136,12 +135,12 @@ export async function registerUserAction(
 
 export async function loginUserAction(
   rawInput: LoginUserInput
-): Promise<{ success: boolean; user?: UserProfile; token?: string; error?: string }> {
+): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
     try {
         const loginResult = await userService.login(rawInput);
         if (loginResult) {
             await setMockSession(loginResult.user, loginResult.token);
-            return { success: true, user: loginResult.user, token: loginResult.token };
+            return { success: true, user: loginResult.user };
         } else {
             return { success: false, error: "Invalid email or password." };
         }
@@ -149,6 +148,8 @@ export async function loginUserAction(
         return { success: false, error: error.message || "Failed to login." };
     }
 }
+
+export { getCurrentUser };
 
 export async function logoutUserAction(): Promise<void> {
     const { user } = await getCurrentUserWithRole();
@@ -196,7 +197,7 @@ export async function resetPasswordAction(
 export async function createCampaignAction(
   rawInput: CreateCampaignActionInput
 ): Promise<Campaign> {
-  const { user } = await getCurrentUserWithRole();
+  const user = await getCurrentUser();
   if (!user) {
     throw new Error("Unauthorized: You must be logged in to create campaigns.");
   }
@@ -249,7 +250,7 @@ export async function makeDonationAction(
 export async function generateStorySummaryAction(
   input: GenerateStorySummaryActionInput
 ): Promise<ImpactStory> {
-  const { user } = await getCurrentUserWithRole();
+  const user = await getCurrentUser();
   if (!user) {
     throw new Error("User must be logged in to post impact stories.");
   }
@@ -294,8 +295,8 @@ export async function updateUserRoleAction(
   userIdToUpdate: string,
   newRole: PrismaRoleType
 ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
-    const { user: adminUser, role: adminRole } = await getCurrentUserWithRole();
-    if (!adminUser || adminRole !== 'ADMIN') {
+    const adminUser = await getCurrentUser();
+    if (!adminUser || adminUser.role !== 'admin') {
         return { success: false, error: "Unauthorized: Only admins can change user roles." };
     }
     try {
@@ -306,18 +307,13 @@ export async function updateUserRoleAction(
     }
 }
 
-export async function getAllUsersAction(options?: {
-    page?: number;
-    limit?: number;
-    accountType?: Prisma.AccountType;
-    role?: Prisma.RoleType;
-    search?: string;
-  }): Promise<{ users: UserProfile[]; total: number, totalPages: number }> {
-    const { user, role } = await getCurrentUserWithRole();
-    if (!user || role !== 'ADMIN') {
+export async function getAllUsersAction(): Promise<UserProfile[]> {
+    const user = await getCurrentUser();
+    if (!user || user.role !== 'admin') {
         throw new Error("Unauthorized: Only admins can view all users.");
     }
-    return userService.getAll(options);
+    const result = await userService.getAll();
+    return result.users;
 }
 
 // --- WhatsApp Notification Actions ---

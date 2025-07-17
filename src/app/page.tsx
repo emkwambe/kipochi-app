@@ -10,14 +10,12 @@ import { useCampaignsContext } from '@/contexts/CampaignsContext';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import React, { useState, useMemo } from 'react';
-import type { CampaignStatus, UserProfile } from '@/lib/types';
+import type { CampaignStatus } from '@/lib/types';
+import { useAuth } from '@/contexts/AuthContext';
 
-interface HomePageProps {
-  currentUser?: UserProfile | null;
-}
-
-export default function HomePage({ currentUser }: HomePageProps) {
+export default function HomePage() {
   const { campaigns, isLoading: isLoadingCampaigns } = useCampaignsContext(); 
+  const { currentUser } = useAuth();
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<CampaignStatus | 'all'>('all');

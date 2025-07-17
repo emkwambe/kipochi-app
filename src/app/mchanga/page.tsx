@@ -1,3 +1,4 @@
+// src/app/mchanga/page.tsx
 "use client";
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -54,13 +55,14 @@ import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import Link from 'next/link';
 import { CampaignAnalyticsDashboard } from '@/components/analytics/CampaignAnalyticsDashboard';
-import { runReconciliationAction, createCampaignAction, loginUserAction, logoutUserAction, registerUserAction, updateUserRoleAction, getFxSettingsAction, updateFxSettingsAction, getAllUsersAction } from '@/lib/actions';
+import { runReconciliationAction, createCampaignAction, registerUserAction, updateUserRoleAction, getFxSettingsAction, updateFxSettingsAction, getAllUsersAction } from '@/lib/actions';
 import { format, subMonths, startOfDay, endOfDay, isPast, isFuture, parseISO, formatDistanceToNow } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader } from '@/components/layout/PageHeader'; 
 import { useRouter } from 'next/navigation'; 
 import { getExchangeRates } from '@/services/fxService';
+import { useAuth } from '@/contexts/AuthContext';
 
 const paymentGatewaysForRecon = ["M-Pesa", "Airtel Money", "Card", "PayPal", "WorldRemit", "NALA", "Sendwave"];
 
@@ -453,11 +455,7 @@ const MchangaCampaignDetails = React.memo(MchangaCampaignDetailsComponent);
 
 const accountTypes: UserProfile['accountType'][] = ['individual', 'corporate', 'nonprofit', 'church', 'mosque', 'orphanage'];
 
-interface MchangaPageProps {
-  currentUser?: UserProfile | null; 
-}
-
-export default function FundraisingAppPage({ currentUser: initialUser }: MchangaPageProps) {
+export default function MchangaPage() {
     const { 
         campaigns: contextCampaigns, 
         addCampaign: contextAddCampaign, 
@@ -471,15 +469,14 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
 
     const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
     
-    const [currentUser, setCurrentUser] = useState<UserProfile | null | undefined>(initialUser); 
-    const [authLoading, setAuthLoading] = useState<boolean>(initialUser === undefined); 
+    const { currentUser, isLoading: authLoading, login, logout } = useAuth();
     const [loginEmail, setLoginEmail] = useState<string>('');
     const [loginPassword, setLoginPassword] = useState<string>('');
     const [registerName, setRegisterName] = useState<string>('');
     const [registerEmail, setRegisterEmail] = useState<string>('');
     const [registerAccountType, setRegisterAccountType] = useState<UserProfile['accountType']>('individual');
     const [registerPassword, setRegisterPassword] = useState<string>('');
-    const [showAuthForms, setShowAuthForms] = useState<boolean>(!initialUser);
+    const [showAuthForms, setShowAuthForms] = useState<boolean>(!currentUser);
 
     const [isCreatingCampaign, setIsCreatingCampaign] = useState<boolean>(false);
     const [showCreateCampaign, setShowCreateCampaign] = useState(false);
@@ -547,33 +544,13 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
     const currencies = ["KES", "USD", "UGX", "TZS", "RWF", "EUR", "GBP"];
 
     useEffect(() => {
-        if (initialUser === undefined) { 
-          async function fetchUserOnClient() {
-            setAuthLoading(true);
-            try {
-              // Attempt to get user details, if no active session, getCurrentUser will return null
-              const userResult = await loginUserAction({ email: '', password: ''}); // This action should ideally just get current session
-              setCurrentUser(userResult.user || null); 
-            } catch (error) {
-              console.error("Error fetching current user for Mchanga page:", error);
-              setCurrentUser(null);
-            } finally {
-              setAuthLoading(false);
-            }
-          }
-          fetchUserOnClient();
-        } else {
-          setCurrentUser(initialUser);
-          setAuthLoading(false);
-          setShowAuthForms(!initialUser);
-        }
-    }, [initialUser]);
+        setShowAuthForms(!currentUser && !authLoading);
+    }, [currentUser, authLoading]);
 
 
     useEffect(() => {
         logAuditFrontend(currentUser?.id || null, currentUser?.role || 'anonymous', 'VIEW_MCHANGA_PAGE', 'VIEWED');
         if (currentUser) {
-            setShowAuthForms(false); 
              if (currentUser.role === 'admin') {
                 getAllUsersAction().then(setAllUsers).catch(err => {
                     toast({ title: "Error fetching users", description: err.message, variant: "destructive" });
@@ -620,43 +597,34 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
 
 
     const handleLogin = async () => {
-        setAuthLoading(true);
         logAuditFrontend(null, 'anonymous', 'LOGIN_ATTEMPT', 'ATTEMPTED', undefined, undefined, { email: loginEmail });
-        const result = await loginUserAction({ email: loginEmail, password: loginPassword });
-        if (result.success && result.user) {
-            setCurrentUser(result.user);
-            setShowAuthForms(false);
-            toast({ title: "Login Successful", description: `Welcome back, ${result.user.name}!` });
-            logAuditFrontend(result.user.id, result.user.role, 'LOGIN', 'SUCCESS');
+        const result = await login(loginEmail, loginPassword);
+        if (result.success) {
+            toast({ title: "Login Successful", description: `Welcome back!` });
+            logAuditFrontend(currentUser?.id || 'unknown', currentUser?.role || 'unknown', 'LOGIN', 'SUCCESS');
         } else {
             toast({ title: "Login Failed", description: result.error || "Invalid credentials.", variant: "destructive" });
             logAuditFrontend(null, 'anonymous', 'LOGIN', 'FAILURE', undefined, undefined, { email: loginEmail, error: result.error });
         }
-        setAuthLoading(false);
     };
 
     const handleRegister = async () => {
-        setAuthLoading(true);
         logAuditFrontend(null, 'anonymous', 'REGISTER_ATTEMPT', 'ATTEMPTED', undefined, undefined, { name: registerName, email: registerEmail, accountType: registerAccountType });
         const result = await registerUserAction({ name: registerName, email: registerEmail, password: registerPassword, accountType: registerAccountType });
         if (result.success && result.user) {
-            setCurrentUser(result.user);
-            setShowAuthForms(false);
+            await login(registerEmail, registerPassword); // Auto-login after registration
             toast({ title: "Registration Successful", description: `Welcome, ${result.user.name}! You are now logged in.` });
             logAuditFrontend(result.user.id, result.user.role, 'REGISTER', 'SUCCESS');
         } else {
             toast({ title: "Registration Failed", description: result.error || "Could not register user.", variant: "destructive" });
             logAuditFrontend(null, 'anonymous', 'REGISTER', 'FAILURE', undefined, undefined, { name: registerName, email: registerEmail, accountType: registerAccountType, error: result.error });
         }
-        setAuthLoading(false);
     };
 
     const handleLogout = async () => {
         if (!currentUser) return;
         logAuditFrontend(currentUser.id, currentUser.role, 'LOGOUT_ATTEMPT', 'ATTEMPTED');
-        await logoutUserAction();
-        setCurrentUser(null);
-        setShowAuthForms(true); // Show auth forms after logout
+        await logout();
         setSelectedCampaignId(null); // Reset selected campaign
         setShowCreateCampaign(false); // Hide create campaign form
         setLastReconReport(null); // Clear recon report
@@ -820,7 +788,6 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
             toast({title: "Unauthorized or No User Selected", description: "Action requires admin privileges and a selected user.", variant: "destructive"});
             return;
         }
-        setAuthLoading(true);
         logAuditFrontend(currentUser.id, currentUser.role, 'UPDATE_USER_ROLE_ATTEMPT', 'ATTEMPTED', 'user_role', userToEditRole.id, { newRole: newRoleForUser });
         const result = await updateUserRoleAction(userToEditRole.id, newRoleForUser);
         if (result.success && result.user) {
@@ -832,7 +799,6 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
             toast({ title: "Role Update Failed", description: result.error || "Could not update user role.", variant: "destructive" });
             logAuditFrontend(currentUser.id, currentUser.role, 'UPDATE_USER_ROLE', 'FAILURE', 'user_role', userToEditRole.id, { error: result.error });
         }
-        setAuthLoading(false);
     };
 
     const handleUpdateFxSettings = async () => {
@@ -863,7 +829,7 @@ export default function FundraisingAppPage({ currentUser: initialUser }: Mchanga
     };
 
 
-    if (isLoadingCampaigns && authLoading) { 
+    if (isLoadingCampaigns || authLoading) { 
         return (
           <>
             <PageHeader title="Kipochi Fundraiser" />

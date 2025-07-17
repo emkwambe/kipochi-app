@@ -13,7 +13,7 @@ import { AlertTriangle as AlertTriangleIconLucide, CalendarDays, DollarSign, Gif
 import { formatDistanceToNow, format } from 'date-fns';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { ImpactStoryForm } from '@/components/campaign/ImpactStoryForm';
-import type { Campaign as CampaignType, ImpactStory, Donation, ReconciliationStatus, CampaignStatus, UserProfile, Pledge } from '@/lib/types';
+import type { Campaign as CampaignType, ImpactStory, Donation, ReconciliationStatus, CampaignStatus, Pledge } from '@/lib/types';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -68,11 +68,7 @@ const getPledgeStatusIcon = (status?: Pledge['status']) => {
     }
 };
 
-interface CampaignDetailPageProps {
-  currentUser?: UserProfile | null;
-}
-
-export default function CampaignDetailPage({ currentUser }: CampaignDetailPageProps) {
+export default function CampaignDetailPage() {
   const params = useParams();
   const router = useRouter();
   const { getCampaignById, campaigns: allCampaigns, isLoading: isLoadingCampaigns } = useCampaignsContext();

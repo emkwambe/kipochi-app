@@ -1,21 +1,18 @@
+// src/app/campaigns/create/page.tsx
 "use client";
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { CampaignForm } from '@/components/campaign/CampaignForm';
-import { getCurrentUser } from '@/lib/auth';
-import type { UserProfile } from '@/lib/types';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Loader2, AlertTriangle } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 
-interface CreateCampaignPageProps {
-  currentUser?: UserProfile | null;
-}
-
-export default function CreateCampaignPage({ currentUser }: CreateCampaignPageProps) {
+export default function CreateCampaignPage() {
+  const { currentUser, isLoading } = useAuth();
   const router = useRouter();
 
-  if (currentUser === undefined) {
+  if (isLoading) {
     return (
       <>
         <PageHeader title="Create New Campaign" />

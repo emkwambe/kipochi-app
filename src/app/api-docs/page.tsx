@@ -4,13 +4,8 @@
 import SwaggerUI from "swagger-ui-react";
 import "swagger-ui-react/swagger-ui.css";
 import { PageHeader } from "@/components/layout/PageHeader";
-import type { UserProfile } from "@/lib/types";
 
-interface ApiDocPageProps {
-  currentUser?: UserProfile | null;
-}
-
-function ApiDocPage({ currentUser }: ApiDocPageProps) {
+function ApiDocPage() {
   const specUrl = "/api/openapi.json";
 
   return (

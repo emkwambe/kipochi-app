@@ -1,13 +1,8 @@
 // src/app/privacy/page.tsx
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import type { UserProfile } from '@/lib/types';
 
-interface PrivacyPolicyPageProps {
-  currentUser?: UserProfile | null;
-}
-
-export default function PrivacyPolicyPage({ currentUser }: PrivacyPolicyPageProps) {
+export default function PrivacyPolicyPage() {
   return (
     <>
       <PageHeader title="Privacy Policy" />

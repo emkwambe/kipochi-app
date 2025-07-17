@@ -1,13 +1,8 @@
 // src/app/terms/page.tsx
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import type { UserProfile } from '@/lib/types';
 
-interface TermsOfServicePageProps {
-  currentUser?: UserProfile | null;
-}
-
-export default function TermsOfServicePage({ currentUser }: TermsOfServicePageProps) {
+export default function TermsOfServicePage() {
   return (
     <>
       <PageHeader title="Terms of Service" />

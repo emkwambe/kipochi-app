@@ -2,13 +2,8 @@
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Mail, MessageSquareText } from 'lucide-react';
-import type { UserProfile } from '@/lib/types';
 
-interface FeedbackPageProps {
-  currentUser?: UserProfile | null;
-}
-
-export default function FeedbackPage({ currentUser }: FeedbackPageProps) {
+export default function FeedbackPage() {
   return (
     <>
       <PageHeader title="Provide Feedback" />

@@ -1,10 +1,10 @@
 // src/app/dashboard/organizer/page.tsx
 "use client";
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useCampaignsContext } from '@/contexts/CampaignsContext';
-import type { Campaign as CampaignType, UserProfile } from '@/lib/types';
+import type { Campaign as CampaignType } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -14,6 +14,7 @@ import Link from 'next/link';
 import { Eye, Edit3, BarChart2, Loader2, AlertTriangle, FileText as AddStoryIcon } from 'lucide-react';
 import { formatDistanceToNow, parseISO } from 'date-fns';
 import { useRouter } from 'next/navigation';
+import { useAuth } from '@/contexts/AuthContext';
 
 const formatCurrency = (amount: number, currency: string = 'KES') => {
     return new Intl.NumberFormat('en-KE', {
@@ -34,12 +35,9 @@ const getCampaignStatusBadgeVariant = (status?: CampaignType['status']) => {
   }
 };
 
-interface OrganizerDashboardPageProps {
-  currentUser?: UserProfile | null;
-}
-
-export default function OrganizerDashboardPage({ currentUser }: OrganizerDashboardPageProps) {
+export default function OrganizerDashboardPage() {
   const { campaigns, isLoading: isLoadingCampaigns } = useCampaignsContext();
+  const { currentUser, isLoading: isLoadingAuth } = useAuth();
   const router = useRouter();
 
   const organizerCampaigns = useMemo(() => {
@@ -48,7 +46,7 @@ export default function OrganizerDashboardPage({ currentUser }: OrganizerDashboa
     return campaigns.filter(campaign => campaign.creatorId === currentUser.id);
   }, [campaigns, isLoadingCampaigns, currentUser]);
 
-  if (isLoadingCampaigns || currentUser === undefined) {
+  if (isLoadingCampaigns || isLoadingAuth) {
     return (
       <>
         <PageHeader title="My Campaigns Dashboard" />

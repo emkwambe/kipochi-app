@@ -15,15 +15,15 @@ import { SidebarHeaderContent } from './SidebarHeaderContent';
 import { SidebarNav } from './SidebarNav';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
-import type { UserProfile } from '@/lib/types';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface AppLayoutProps {
   children: ReactNode;
-  currentUser: UserProfile | null;
 }
 
-export function AppLayout({ children, currentUser }: AppLayoutProps) {
-  // Since AppLayout is a client component, it needs to wrap its children in the provider
+export function AppLayout({ children }: AppLayoutProps) {
+  const { currentUser } = useAuth();
+  
   return (
     <SidebarProvider defaultOpen={true}>
       <div className="flex min-h-screen w-full">
@@ -55,13 +55,7 @@ export function AppLayout({ children, currentUser }: AppLayoutProps) {
         </Sidebar>
         <SidebarRail />
         <SidebarInset className="flex flex-col">
-           {React.Children.map(children, child => {
-              if (React.isValidElement(child)) {
-                // @ts-ignore - Dynamically adding prop, which is acceptable here
-                return React.cloneElement(child, { currentUser });
-              }
-              return child;
-            })}
+           {children}
         </SidebarInset>
       </div>
     </SidebarProvider>
