@@ -3,7 +3,8 @@
 
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
 import type { UserProfile } from '@/lib/types';
-import { getCurrentUser, loginUserAction, logoutUserAction } from '@/lib/actions';
+import { getCurrentUser } from '@/lib/auth';
+import { loginUserAction, logoutUserAction } from '@/lib/actions';
 
 interface AuthContextType {
   currentUser: UserProfile | null;
