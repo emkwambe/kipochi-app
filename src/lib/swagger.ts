@@ -56,7 +56,7 @@ const options: swaggerJsdoc.Options = {
             donorName: { type: 'string', description: 'Donor name must be at least 2 characters.' },
             amount: { type: 'number', format: 'float', description: 'Amount must be positive.' },
             currency: { type: 'string', description: 'Currency code must be 3 characters (e.g., KES).' },
-            paymentMethod: { type: 'string', description: 'Payment method is required (e.g., M-Pesa, Card).' },
+            paymentMethod: { type: 'string', enum: ['M_PESA', 'AIRTEL_MONEY', 'CARD', 'PAYPAL', 'WORLDREMIT', 'NALA', 'SENDWAVE'], description: 'Payment method is required.' },
             recurringDetails: {
               $ref: '#/components/schemas/RecurringDonationDetails',
               nullable: true,
@@ -72,7 +72,7 @@ const options: swaggerJsdoc.Options = {
                 donorName: { type: 'string' },
                 amount: { type: 'number' },
                 currency: { type: 'string' },
-                status: { type: 'string', enum: ['succeeded', 'pending', 'failed'] },
+                status: { type: 'string', enum: ['succeeded', 'pending', 'failed', 'refunded', 'disputed'] },
                 transactionId: { type: 'string' },
                 date: { type: 'string', format: 'date-time' },
                 receiptImage: { type: 'string', format: 'uri', nullable: true },

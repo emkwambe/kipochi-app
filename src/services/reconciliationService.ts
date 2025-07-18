@@ -1,5 +1,3 @@
-
-
 // src/services/reconciliationService.ts
 
 import type { Donation, GatewayTransaction, ReconciliationReport, Campaign } from '@/lib/types';
@@ -94,7 +92,7 @@ export async function reconcileTransactions(
   campaignId: string,
   gatewayName: string,
   dateRange: { start: Date; end: Date }
-): Promise<{report: ReconciliationReport, updatedDonationStatuses: Array<{donationId: string, newStatus: ReconciliationStatus, gatewayTimestamp?: string}>}> {
+): Promise<{report: ReconciliationReport, updatedDonationStatuses: Array<{donationId: string, newStatus: any, gatewayTimestamp?: string}>}> {
   console.info(`[RECON_SERVICE_INFO] Starting reconciliation for campaign ${campaignId}, gateway ${gatewayName}.`);
   const targetCampaign = await campaignService.getById(campaignId);
 
@@ -111,7 +109,7 @@ export async function reconcileTransactions(
 
   const gatewayTransactions = await simulateFetchGatewayTransactions(gatewayName, dateRange, internalDonationsInPeriod);
   
-  const updatedDonationStatuses: Array<{donationId: string, newStatus: ReconciliationStatus, gatewayTimestamp?: string}> = [];
+  const updatedDonationStatuses: Array<{donationId: string, newStatus: any, gatewayTimestamp?: string}> = [];
 
   const report: ReconciliationReport = {
     reportDate: new Date().toISOString(),
@@ -185,7 +183,7 @@ export async function reconcileTransactions(
       }
 
       if (discrepancyReason) {
-        const discrepancyDonation = { ...internalDonation, reconciliationStatus: 'discrepancy' as ReconciliationStatus, gatewayTimestamp: gatewayTxMatched.timestamp };
+        const discrepancyDonation = { ...internalDonation, reconciliationStatus: 'discrepancy' as any, gatewayTimestamp: gatewayTxMatched.timestamp };
         report.discrepancies.push({
           internalDonation: discrepancyDonation,
           gatewayTransaction: gatewayTxMatched,
@@ -195,7 +193,7 @@ export async function reconcileTransactions(
         report.summary.totalDiscrepancyAmountInternal += internalDonation.amount;
         report.summary.totalDiscrepancyAmountGateway += gatewayTxMatched.amount;
       } else {
-        const matchedDonation = { ...internalDonation, reconciliationStatus: 'reconciled' as ReconciliationStatus, gatewayTimestamp: gatewayTxMatched.timestamp };
+        const matchedDonation = { ...internalDonation, reconciliationStatus: 'reconciled' as any, gatewayTimestamp: gatewayTxMatched.timestamp };
         report.matchedTransactions.push(matchedDonation);
         updatedDonationStatuses.push({ donationId: internalDonation.id, newStatus: 'reconciled', gatewayTimestamp: gatewayTxMatched.timestamp });
         report.summary.totalMatchedAmount += internalDonation.amount;

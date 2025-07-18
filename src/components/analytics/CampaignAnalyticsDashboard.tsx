@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { ChartContainer, ChartTooltip, ChartTooltipContent, ChartLegend, ChartLegendContent, type ChartConfig } from "@/components/ui/chart";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, Pie, PieChart as RechartsPieChart, Cell as RechartsCell, ResponsiveContainer, Tooltip as RechartsTooltip, XAxis, YAxis, Legend as RechartsLegend } from 'recharts';
 import type { Campaign as ContextCampaign, Donation as ContextDonation } from '@/lib/types';
-import { format, parseISO, isValid, startOfDay, endOfDay, formatDistanceToNow } from 'date-fns';
+import { format, parseISO, isValid, startOfDay, endOfDay, formatDistanceToNow, isWithinInterval } from 'date-fns';
 import { DollarSign, Users, ListChecks, Percent, TrendingUp, Download, Filter, AlertTriangle, MinusCircle, CheckCircle2, RefreshCw, FileText, BookOpen, BarChartHorizontalBig } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -713,4 +713,3 @@ export function CampaignAnalyticsDashboard({ campaigns: initialCampaigns }: Camp
     </div>
   );
 }
-

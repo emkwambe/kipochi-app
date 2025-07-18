@@ -1,4 +1,3 @@
-
 // src/app/mchanga/page.tsx
 "use client";
 
@@ -56,7 +55,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import Link from 'next/link';
 import { CampaignAnalyticsDashboard } from '@/components/analytics/CampaignAnalyticsDashboard';
-import { createCampaignAction, updateUserRoleAction, getFxSettingsAction, updateFxSettingsAction, getAllUsersAction, makeDonationAction, makePledgeAction } from '@/lib/actions';
+import { createCampaignAction, updateUserRoleAction, getFxSettingsAction, updateFxSettingsAction, getAllUsersAction, makePledgeAction, makeDonationAction, registerUserAction } from '@/lib/actions';
 import { format, subMonths, startOfDay, endOfDay, isPast, isFuture, parseISO, formatDistanceToNow, isWithinInterval } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -612,7 +611,7 @@ export default function MchangaPage() {
     const handleRegister = async () => {
         logAuditFrontend(null, 'anonymous', 'REGISTER_ATTEMPT', 'ATTEMPTED', undefined, undefined, { name: registerName, email: registerEmail, accountType: registerAccountType });
         try {
-            const result = await makeDonationAction({ name: registerName, email: registerEmail, password: registerPassword, accountType: registerAccountType });
+            const result = await registerUserAction({ name: registerName, email: registerEmail, password: registerPassword, accountType: registerAccountType });
             if (result.success && result.user) {
                 await login(registerEmail, registerPassword); // Auto-login after registration
                 toast({ title: "Registration Successful", description: `Welcome, ${result.user.name}! You are now logged in.` });

@@ -7,8 +7,9 @@ import { sendWhatsAppMessage } from "@/ai/flows/send-whatsapp-message";
 import type { SendWhatsAppMessageOutput } from "@/ai/types/whatsapp-message-types";
 import { campaignService } from '@/services/campaignService';
 import { userService } from '@/services/userService';
-import { getCurrentUser, setMockSession, clearMockSession } from "@/lib/auth";
+import { getCurrentUser, getCurrentUserWithRole, setMockSession, clearMockSession } from "@/lib/auth";
 import { sendDonationReceiptNotification, sendNewCampaignNotification, sendCampaignUpdateNotification, sendReminderNotification, type RecipientContactDetails } from "@/services/notificationService";
+import { reconcileTransactions } from '@/services/reconciliationService';
 import { auditService } from '@/services/auditService';
 import type { Campaign, Donation, ImpactStory, Pledge, ReconciliationReport, ReconciliationStatus, Role, UserProfile, PlainTextPassword, FxSettings } from "./types";
 import { Prisma, AccountType as PrismaAccountType, RoleType as PrismaRoleType, CampaignStatus as PrismaCampaignStatus, PaymentMethod as PrismaPaymentMethod, RecurringFrequency as PrismaRecurringFrequency, CampaignCategory as PrismaCampaignCategory } from '@prisma/client';
@@ -67,19 +68,21 @@ const CreateCampaignActionInputSchema = z.object({
 });
 type CreateCampaignActionInput = z.infer<typeof CreateCampaignActionInputSchema>;
 
-const MakeDonationActionInputSchema = z.object({
-  campaignId: z.string().min(1, "Campaign ID is required."),
-  donorName: z.string().min(2, "Donor name must be at least 2 characters."),
-  amount: z.number().positive("Amount must be positive."),
-  currency: z.string().length(3, "Currency code must be 3 characters."),
-  paymentMethod: z.nativeEnum(PrismaPaymentMethod),
-  recurringDetails: z.object({
-    frequency: z.nativeEnum(PrismaRecurringFrequency),
-  }).optional(),
-  donorId: z.string().optional(),
-  fulfilledPledgeId: z.string().optional(),
-});
-type MakeDonationActionInput = z.infer<typeof MakeDonationActionInputSchema>;
+export type MakeDonationActionInput = {
+    campaignId: string;
+    donorName: string;
+    amount: number;
+    currency: string;
+    paymentMethod: Prisma.PaymentMethod;
+    recurringDetails?: {
+        frequency: Prisma.RecurringFrequency;
+        nextDonationDate?: string;
+        status?: "active" | "paused" | "cancelled" | "completed";
+    };
+    donorId?: string;
+    fulfilledPledgeId?: string;
+};
+
 
 const GenerateStorySummaryActionInputSchema = z.object({
     campaignId: z.string().min(1, "Campaign ID is required."),
@@ -121,6 +124,15 @@ const MakePledgeActionInputSchema = z.object({
 });
 export type MakePledgeActionInput = z.infer<typeof MakePledgeActionInputSchema>;
 
+const ReconciliationActionInputSchema = z.object({
+    campaignId: z.string().min(1, "Campaign ID is required."),
+    gatewayName: z.string().min(1, "Gateway name is required."),
+    startDate: z.string().refine(val => !isNaN(Date.parse(val)), "Start date must be a valid date string."),
+    endDate: z.string().refine(val => !isNaN(Date.parse(val)), "End date must be a valid date string."),
+    allCampaignsForSim: z.any().optional(), // For simulation purposes only
+});
+type ReconciliationActionInput = z.infer<typeof ReconciliationActionInputSchema>;
+
 
 // --- Auth Actions ---
 export async function registerUserAction(
@@ -149,8 +161,6 @@ export async function loginUserAction(
         return { success: false, error: error.message || "Failed to login." };
     }
 }
-
-export { getCurrentUser };
 
 export async function logoutUserAction(): Promise<void> {
     const { user } = await getCurrentUserWithRole();
@@ -225,19 +235,13 @@ export async function createCampaignAction(
 export async function makeDonationAction(
   rawInput: MakeDonationActionInput
 ): Promise<Donation> {
-    const validationResult = MakeDonationActionInputSchema.safeParse(rawInput);
-    if (!validationResult.success) {
-        throw new Error(`Invalid donation data. Errors: ${JSON.stringify(validationResult.error.flatten().fieldErrors)}`);
-    }
-    const input = validationResult.data;
-    
     // This action now directly calls the payment API route, which in turn uses the service.
     // This maintains separation of concerns (actions orchestrate, APIs handle HTTP).
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:9002';
     const response = await fetch(`${appUrl}/api/payments/initiate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
+        body: JSON.stringify(rawInput),
     });
 
     const result = await response.json();
@@ -248,9 +252,9 @@ export async function makeDonationAction(
     const savedDonation: Donation = result.donation;
 
     // Post-donation logic: If this donation fulfilled a pledge, update the pledge.
-    if (savedDonation.status === 'succeeded' && input.fulfilledPledgeId) {
-        await campaignService.updatePledgeStatus(input.fulfilledPledgeId, 'fulfilled', savedDonation.id);
-        console.log(`[ACTION_INFO] Pledge ${input.fulfilledPledgeId} marked as fulfilled by donation ${savedDonation.id}.`);
+    if (savedDonation.status === 'succeeded' && rawInput.fulfilledPledgeId) {
+        await campaignService.updatePledgeStatus(rawInput.fulfilledPledgeId, 'fulfilled', savedDonation.id);
+        console.log(`[ACTION_INFO] Pledge ${rawInput.fulfilledPledgeId} marked as fulfilled by donation ${savedDonation.id}.`);
     }
 
     return savedDonation;
@@ -353,8 +357,30 @@ export async function notifyGroupCampaignCreatedAction(
   return sendWhatsAppMessage({ phoneNumber: groupId, message });
 }
 
-// --- Other Actions (reconciliation, reminders) ---
-// This action simulates a cron job.
+// --- Other Actions (reconciliation, reminders, FX) ---
+export async function runReconciliationAction(
+  rawInput: ReconciliationActionInput
+): Promise<{ success: boolean; report?: ReconciliationReport, updatedDonationStatuses?: Array<{donationId: string, newStatus: ReconciliationStatus, gatewayTimestamp?: string}>; error?: string }> {
+  const user = await getCurrentUser();
+  if (!user || user.role !== 'admin') {
+    return { success: false, error: "Unauthorized: Only admins can run reconciliation." };
+  }
+  const validationResult = ReconciliationActionInputSchema.safeParse(rawInput);
+  if (!validationResult.success) {
+    return { success: false, error: `Invalid reconciliation input. Errors: ${JSON.stringify(validationResult.error.flatten().fieldErrors)}` };
+  }
+  try {
+    const { report, updatedDonationStatuses } = await reconcileTransactions(
+      validationResult.data.campaignId,
+      validationResult.data.gatewayName,
+      { start: new Date(validationResult.data.startDate), end: new Date(validationResult.data.endDate) }
+    );
+    return { success: true, report, updatedDonationStatuses };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}
+
 export async function triggerReminderAction(
     reminderType: 'recurring_donation_due' | 'campaign_ending_soon' | 'pledge_due',
     targetUserId: string,
@@ -378,4 +404,31 @@ export async function triggerReminderAction(
     }
 
     return { success: true };
+}
+
+export async function getFxSettingsAction(): Promise<FxSettings> {
+    const user = await getCurrentUser();
+    if (!user || user.role !== 'admin') {
+        throw new Error("Unauthorized: Only admins can view FX settings.");
+    }
+    // This is a placeholder for a more complex service that would fetch from a database or config
+    return {
+        globalBufferPercentage: 5.0, // Default 5%
+        rates: [], // Rates will be fetched separately for display
+    };
+}
+
+export async function updateFxSettingsAction(
+  input: { globalBufferPercentage: number }
+): Promise<FxSettings> {
+    const user = await getCurrentUser();
+    if (!user || user.role !== 'admin') {
+        throw new Error("Unauthorized: Only admins can update FX settings.");
+    }
+    console.log(`[FX_ACTION] Updating global buffer to ${input.globalBufferPercentage}%`);
+    // Placeholder logic
+    return {
+        globalBufferPercentage: input.globalBufferPercentage,
+        rates: [],
+    };
 }
