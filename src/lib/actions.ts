@@ -7,23 +7,15 @@ import { sendWhatsAppMessage } from "@/ai/flows/send-whatsapp-message";
 import type { SendWhatsAppMessageOutput } from "@/ai/types/whatsapp-message-types";
 import { campaignService } from '@/services/campaignService';
 import { userService } from '@/services/userService';
-import { getCurrentUser, getCurrentUserWithRole, setMockSession, clearMockSession } from "@/lib/auth";
+import { getCurrentUserWithRole, setMockSession, clearMockSession } from "@/lib/auth";
 import { sendDonationReceiptNotification, sendNewCampaignNotification, sendCampaignUpdateNotification, sendReminderNotification, type RecipientContactDetails } from "@/services/notificationService";
 import { reconcileTransactions } from '@/services/reconciliationService';
 import { auditService } from '@/services/auditService';
 import type { Campaign, Donation, ImpactStory, Pledge, ReconciliationReport, ReconciliationStatus, Role, UserProfile, PlainTextPassword, FxSettings } from "./types";
 import { Prisma, AccountType as PrismaAccountType, RoleType as PrismaRoleType, CampaignStatus as PrismaCampaignStatus, PaymentMethod as PrismaPaymentMethod, RecurringFrequency as PrismaRecurringFrequency, CampaignCategory as PrismaCampaignCategory } from '@prisma/client';
+import { makeDonation as makeDonationService, type MakeDonationInput } from "@/services/paymentService";
+import type { PaymentRail } from "@/services/paymentOrchestrator";
 
-// Server action to get all campaigns, which can be called from client components
-export async function getAllCampaignsAction(): Promise<Campaign[]> {
-  try {
-    const campaigns = await campaignService.getAll();
-    return campaigns;
-  } catch (error) {
-    console.error("Action Error: Failed to fetch campaigns.", error);
-    return []; // Return empty array on error to prevent client crash
-  }
-}
 
 // --- Zod Schemas for Action Inputs ---
 // Schemas now use Prisma enums for validation where applicable
@@ -68,21 +60,6 @@ const CreateCampaignActionInputSchema = z.object({
 });
 type CreateCampaignActionInput = z.infer<typeof CreateCampaignActionInputSchema>;
 
-export type MakeDonationActionInput = {
-    campaignId: string;
-    donorName: string;
-    amount: number;
-    currency: string;
-    paymentMethod: Prisma.PaymentMethod;
-    recurringDetails?: {
-        frequency: Prisma.RecurringFrequency;
-        nextDonationDate?: string;
-        status?: "active" | "paused" | "cancelled" | "completed";
-    };
-    donorId?: string;
-    fulfilledPledgeId?: string;
-};
-
 
 const GenerateStorySummaryActionInputSchema = z.object({
     campaignId: z.string().min(1, "Campaign ID is required."),
@@ -122,7 +99,7 @@ const MakePledgeActionInputSchema = z.object({
   }),
   notes: z.string().optional(),
 });
-export type MakePledgeActionInput = z.infer<typeof MakePledgeActionInputSchema>;
+type MakePledgeActionInput = z.infer<typeof MakePledgeActionInputSchema>;
 
 const ReconciliationActionInputSchema = z.object({
     campaignId: z.string().min(1, "Campaign ID is required."),
@@ -208,7 +185,7 @@ export async function resetPasswordAction(
 export async function createCampaignAction(
   rawInput: CreateCampaignActionInput
 ): Promise<Campaign> {
-  const user = await getCurrentUser();
+  const { user } = await getCurrentUserWithRole();
   if (!user) {
     throw new Error("Unauthorized: You must be logged in to create campaigns.");
   }
@@ -223,7 +200,7 @@ export async function createCampaignAction(
       ...data,
       creatorId: user.id,
       creatorName: user.name, // Will be sourced from relation in service, but good to have
-      fxBufferPercentage: data.fxBufferPercentage ? data.fxBufferPercentage / 100 : undefined,
+      fxBufferPercentage: data.fxBufferPercentage, // Pass raw percentage, service will handle conversion
   } as Omit<Campaign, 'id' | 'currentAmount' | 'donations' | 'impactStories' | 'pledges'>;
 
   const newCampaign = await campaignService.create(campaignDataForService, user.id);
@@ -231,40 +208,60 @@ export async function createCampaignAction(
   return newCampaign;
 }
 
+export async function getAllCampaignsAction(): Promise<Campaign[]> {
+  return await campaignService.getAll();
+}
+
+
 // --- Donation Actions ---
+/**
+ * Server action to initiate a donation. It wraps the payment service call.
+ */
 export async function makeDonationAction(
-  rawInput: MakeDonationActionInput
+  rawInput: MakeDonationInput
 ): Promise<Donation> {
-    // This action now directly calls the payment API route, which in turn uses the service.
-    // This maintains separation of concerns (actions orchestrate, APIs handle HTTP).
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:9002';
-    const response = await fetch(`${appUrl}/api/payments/initiate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(rawInput),
-    });
+  // Map string payment method from forms/bot to the PaymentRail enum
+   const paymentMethodMap: Record<string, PaymentRail> = {
+    "M-Pesa": "MPESA",
+    "Airtel Money": "AIRTEL_MONEY",
+    "Card": "CARD",
+    "PayPal": "PAYPAL",
+    "WorldRemit": "WORLDREMIT",
+    "NALA": "NALA",
+    "Sendwave": "SENDWAVE",
+    "M-Pesa (Simulated)": "MPESA", // Handle bot default
+  };
+  const rail = paymentMethodMap[rawInput.paymentMethod] || rawInput.paymentMethod;
 
-    const result = await response.json();
-    if (!response.ok || !result.success || !result.donation) {
-        throw new Error(result.error || `Failed to initiate payment via API. Status: ${response.status}`);
-    }
+  if (!rail) {
+    throw new Error(`Invalid payment method: ${rawInput.paymentMethod}`);
+  }
+  
+  const serviceInput: MakeDonationInput = {
+    ...rawInput,
+    paymentMethod: rail,
+  };
 
-    const savedDonation: Donation = result.donation;
+  const { donation, paymentResult } = await makeDonationService(serviceInput);
 
-    // Post-donation logic: If this donation fulfilled a pledge, update the pledge.
-    if (savedDonation.status === 'succeeded' && rawInput.fulfilledPledgeId) {
-        await campaignService.updatePledgeStatus(rawInput.fulfilledPledgeId, 'fulfilled', savedDonation.id);
-        console.log(`[ACTION_INFO] Pledge ${rawInput.fulfilledPledgeId} marked as fulfilled by donation ${savedDonation.id}.`);
-    }
-
-    return savedDonation;
+  if (!paymentResult.success) {
+    throw new Error(paymentResult.error || 'Payment failed.');
+  }
+  
+  // Post-donation logic: If this donation fulfilled a pledge, update the pledge.
+  if (donation.status === 'succeeded' && rawInput.fulfilledPledgeId) {
+      await campaignService.updatePledgeStatus(rawInput.fulfilledPledgeId, 'fulfilled', donation.id);
+      console.log(`[ACTION_INFO] Pledge ${rawInput.fulfilledPledgeId} marked as fulfilled by donation ${donation.id}.`);
+  }
+  
+  return donation;
 }
 
 // --- Impact Story Actions ---
 export async function generateStorySummaryAction(
   input: GenerateStorySummaryActionInput
 ): Promise<ImpactStory> {
-  const user = await getCurrentUser();
+  const { user } = await getCurrentUserWithRole();
   if (!user) {
     throw new Error("User must be logged in to post impact stories.");
   }
@@ -314,7 +311,7 @@ export async function updateUserRoleAction(
   userIdToUpdate: string,
   newRole: PrismaRoleType
 ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
-    const adminUser = await getCurrentUser();
+    const { user: adminUser } = await getCurrentUserWithRole();
     if (!adminUser || adminUser.role !== 'admin') {
         return { success: false, error: "Unauthorized: Only admins can change user roles." };
     }
@@ -327,7 +324,7 @@ export async function updateUserRoleAction(
 }
 
 export async function getAllUsersAction(): Promise<UserProfile[]> {
-    const user = await getCurrentUser();
+    const { user } = await getCurrentUserWithRole();
     if (!user || user.role !== 'admin') {
         throw new Error("Unauthorized: Only admins can view all users.");
     }
@@ -361,7 +358,7 @@ export async function notifyGroupCampaignCreatedAction(
 export async function runReconciliationAction(
   rawInput: ReconciliationActionInput
 ): Promise<{ success: boolean; report?: ReconciliationReport, updatedDonationStatuses?: Array<{donationId: string, newStatus: ReconciliationStatus, gatewayTimestamp?: string}>; error?: string }> {
-  const user = await getCurrentUser();
+  const { user } = await getCurrentUserWithRole();
   if (!user || user.role !== 'admin') {
     return { success: false, error: "Unauthorized: Only admins can run reconciliation." };
   }
@@ -407,7 +404,7 @@ export async function triggerReminderAction(
 }
 
 export async function getFxSettingsAction(): Promise<FxSettings> {
-    const user = await getCurrentUser();
+    const { user } = await getCurrentUserWithRole();
     if (!user || user.role !== 'admin') {
         throw new Error("Unauthorized: Only admins can view FX settings.");
     }
@@ -421,7 +418,7 @@ export async function getFxSettingsAction(): Promise<FxSettings> {
 export async function updateFxSettingsAction(
   input: { globalBufferPercentage: number }
 ): Promise<FxSettings> {
-    const user = await getCurrentUser();
+    const { user } = await getCurrentUserWithRole();
     if (!user || user.role !== 'admin') {
         throw new Error("Unauthorized: Only admins can update FX settings.");
     }

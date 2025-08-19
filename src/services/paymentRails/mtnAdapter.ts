@@ -13,8 +13,11 @@ async function simulateMtnAPI(details: PaymentInitiationDetails): Promise<RailPa
   if (!details.phoneNumber) {
     return {
       success: false,
+      transactionId: null,
+      paymentGatewayReference: null,
       error: "MTN Mobile Money payment requires a phone number.",
       message: "Phone number is missing for MTN Mobile Money transaction.",
+      fees: null,
     };
   }
 
@@ -25,6 +28,7 @@ async function simulateMtnAPI(details: PaymentInitiationDetails): Promise<RailPa
   if (Math.random() < successRate) {
     const transactionId = `MTN_TX_${Date.now()}${Math.floor(Math.random() * 100000)}`;
     const fees = Math.round(details.amount * MOCK_FEE_PERCENTAGE_MTN * 100) / 100;
+
     console.log(`[MTN_ADAPTER_SUCCESS] MTN Mobile Money payment successful. KipochiTX: ${details.kipochiTransactionId}, MTN TXID: ${transactionId}, Fees: ${fees}`);
     return {
       success: true,
@@ -32,13 +36,17 @@ async function simulateMtnAPI(details: PaymentInitiationDetails): Promise<RailPa
       paymentGatewayReference: `MTN_MOMO_REF_${Date.now()}`,
       message: `MTN Mobile Money payment of ${details.currency} ${details.amount} is being processed.`,
       fees: fees,
+      error: null,
     };
   } else {
     console.warn(`[MTN_ADAPTER_FAILURE] Simulated MTN Mobile Money payment failure for KipochiTX: ${details.kipochiTransactionId}`);
     return {
       success: false,
+      transactionId: null,
+      paymentGatewayReference: null,
       error: "MTN Mobile Money transaction failed. Please check details or try later.",
       message: `MTN Mobile Money payment for ${details.currency} ${details.amount} could not be completed.`,
+      fees: null,
     };
   }
 }

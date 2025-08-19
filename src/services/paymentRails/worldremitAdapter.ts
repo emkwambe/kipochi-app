@@ -11,15 +11,9 @@ async function simulateWorldRemitAPI(details: PaymentInitiationDetails): Promise
 
   console.log(`[WORLDREMIT_ADAPTER_INFO] Initiating WorldRemit payment for KipochiTX: ${details.kipochiTransactionId}, Amount: ${details.amount} ${details.currency}. Recipient details: ${JSON.stringify(details.recipientDetails)}`);
 
-  // Recipient validation would occur here by calling WorldRemit's API or using their SDK.
-  // This simulation assumes basic details are present.
-  if (!details.recipientDetails || !details.recipientDetails.countryCode || !details.recipientDetails.accountNumber) {
-     return {
-      success: false,
-      error: "WorldRemit payment requires recipient country and account details.",
-      message: "Recipient details are missing for WorldRemit transaction.",
-    };
-  }
+  // This adapter can stand in for card payments or other international rails for now
+  console.log(`[ADAPTER_INFO] Using WorldRemit adapter as a stand-in for ${details.metadata?.originalMethod || 'International/Card'} payment.`);
+
 
   // Currency conversion (using an FX API like Open Exchange Rates) and FX buffer application
   // would happen in the orchestrator *before* calling this adapter, or this adapter would
@@ -41,13 +35,17 @@ async function simulateWorldRemitAPI(details: PaymentInitiationDetails): Promise
       paymentGatewayReference: `WR_TRANSFER_${Date.now()}`,
       message: `WorldRemit transfer of ${details.currency} ${details.amount} initiated. Status will be updated.`,
       fees: fees,
+      error: null,
     };
   } else {
     console.warn(`[WORLDREMIT_ADAPTER_FAILURE] Simulated WorldRemit payment failure for KipochiTX: ${details.kipochiTransactionId}`);
     return {
       success: false,
+      transactionId: null,
+      paymentGatewayReference: null,
       error: "WorldRemit transfer failed. Possible compliance check failure or recipient details issue.",
       message: `WorldRemit transfer for ${details.currency} ${details.amount} failed. Please verify recipient details and try again.`,
+      fees: null,
     };
   }
 }

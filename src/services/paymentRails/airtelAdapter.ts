@@ -13,8 +13,11 @@ async function simulateAirtelAPI(details: PaymentInitiationDetails): Promise<Rai
   if (!details.phoneNumber) {
     return {
       success: false,
+      transactionId: null,
+      paymentGatewayReference: null,
       error: "Airtel Money payment requires a phone number.",
       message: "Phone number is missing for Airtel Money transaction.",
+      fees: null,
     };
   }
 
@@ -32,13 +35,17 @@ async function simulateAirtelAPI(details: PaymentInitiationDetails): Promise<Rai
       paymentGatewayReference: `AIRTEL_REF_${Date.now()}`,
       message: `Airtel Money payment of ${details.currency} ${details.amount} initiated. Customer to confirm.`,
       fees: fees,
+      error: null,
     };
   } else {
     console.warn(`[AIRTEL_ADAPTER_FAILURE] Simulated Airtel Money payment failure for KipochiTX: ${details.kipochiTransactionId}`);
     return {
       success: false,
+      transactionId: null,
+      paymentGatewayReference: null,
       error: "Airtel Money transaction failed. Possible timeout or user cancellation.",
       message: `Airtel Money payment for ${details.currency} ${details.amount} failed. Please try again.`,
+      fees: null,
     };
   }
 }

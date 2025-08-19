@@ -11,11 +11,14 @@ async function simulateNalaAPI(details: PaymentInitiationDetails): Promise<RailP
   console.log(`[NALA_ADAPTER_INFO] Initiating NALA payment for KipochiTX: ${details.kipochiTransactionId}, Amount: ${details.amount} ${details.currency}. Recipient: ${JSON.stringify(details.recipientDetails)}`);
 
   // Recipient validation by NALA API would occur here.
-  if (!details.recipientDetails || !details.recipientDetails.mobileWalletProvider || !details.recipientDetails.accountNumber) {
+  if (!details.recipientDetails || !details.recipientDetails.accountNumber) {
      return {
       success: false,
-      error: "NALA payment requires recipient mobile wallet provider and account number.",
-      message: "Recipient mobile wallet details are missing for NALA transaction.",
+      transactionId: null,
+      paymentGatewayReference: null,
+      error: "NALA payment requires recipient account number.",
+      message: "Recipient account details are missing for NALA transaction.",
+      fees: null,
     };
   }
 
@@ -33,15 +36,19 @@ async function simulateNalaAPI(details: PaymentInitiationDetails): Promise<RailP
       success: true,
       transactionId: transactionId,
       paymentGatewayReference: `NALA_PMT_${Date.now()}`,
-      message: `NALA payment of ${details.currency} ${details.amount} to ${details.recipientDetails.mobileWalletProvider} account ${details.recipientDetails.accountNumber} is processing.`,
+      message: `NALA payment of ${details.currency} ${details.amount} to account ${details.recipientDetails.accountNumber} is processing.`,
       fees: fees,
+      error: null,
     };
   } else {
     console.warn(`[NALA_ADAPTER_FAILURE] Simulated NALA payment failure for KipochiTX: ${details.kipochiTransactionId}`);
     return {
       success: false,
+      transactionId: null,
+      paymentGatewayReference: null,
       error: "NALA payment failed. Please check recipient details or network.",
       message: `NALA payment for ${details.currency} ${details.amount} could not be completed.`,
+      fees: null,
     };
   }
 }

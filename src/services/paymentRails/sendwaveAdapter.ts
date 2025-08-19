@@ -14,8 +14,11 @@ async function simulateSendwaveAPI(details: PaymentInitiationDetails): Promise<R
   if (!details.recipientDetails || !details.recipientDetails.phoneNumber) { // Sendwave often uses phone numbers for mobile money recipients
      return {
       success: false,
+      transactionId: null,
+      paymentGatewayReference: null,
       error: "Sendwave payment requires recipient phone number for mobile money.",
       message: "Recipient phone number is missing for Sendwave transaction.",
+      fees: null,
     };
   }
 
@@ -35,13 +38,17 @@ async function simulateSendwaveAPI(details: PaymentInitiationDetails): Promise<R
       paymentGatewayReference: `SW_PAY_${Date.now()}`,
       message: `Sendwave payment of ${details.currency} ${details.amount} to ${details.recipientDetails.phoneNumber} is being processed.`,
       fees: fees,
+      error: null,
     };
   } else {
     console.warn(`[SENDWAVE_ADAPTER_FAILURE] Simulated Sendwave payment failure for KipochiTX: ${details.kipochiTransactionId}`);
     return {
       success: false,
+      transactionId: null,
+      paymentGatewayReference: null,
       error: "Sendwave payment failed. Please verify recipient details.",
       message: `Sendwave payment for ${details.currency} ${details.amount} failed.`,
+      fees: null,
     };
   }
 }

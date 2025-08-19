@@ -214,6 +214,39 @@ class CampaignService {
     return mapPrismaDonationToAppDonation(newDonation);
   }
 
+  async updateDonation(donationId: string, data: Partial<Omit<Donation, 'id'>>): Promise<Donation | null> {
+    const existingDonation = await prisma.donation.findUnique({ where: { id: donationId }});
+    if (!existingDonation) {
+        return null;
+    }
+
+    const updatedDonation = await prisma.donation.update({
+        where: { id: donationId },
+        data: {
+            status: data.status ? data.status.toUpperCase() as Prisma.DonationStatus : undefined,
+            paymentReference: data.transactionId,
+            paymentGatewayReference: data.paymentGatewayReference,
+            fees: data.fees,
+            netAmount: data.netAmount,
+            receiptImageUrl: data.receiptImage,
+        }
+    });
+
+    // If the status changed to SUCCEEDED, we might need to adjust the campaign total
+    if (data.status === 'succeeded' && existingDonation.status !== 'SUCCEEDED') {
+        const amountToAdd = updatedDonation.netAmount || updatedDonation.amount;
+        await prisma.campaign.update({
+            where: { id: updatedDonation.campaignId },
+            data: { currentAmount: { increment: amountToAdd } }
+        });
+    }
+    
+    await cacheUtils.campaign.invalidate(updatedDonation.campaignId);
+    await auditService.log({ action: 'UPDATE_DONATION', entity: 'Donation', entityId: donationId, changes: data, status: 'SUCCESS' });
+    return mapPrismaDonationToAppDonation(updatedDonation);
+  }
+
+
   async addImpactStory(campaignId: string, storyData: Omit<ImpactStory, 'id' | 'date' | 'postedBy' | 'mediaUrl'> & {authorId: string}): Promise<ImpactStory> {
       const newStory = await prisma.impactStory.create({
           data: {

@@ -1,70 +1,149 @@
 // src/services/paymentService.ts
-import type { Donation, PaymentResult } from '@/lib/types';
-import { campaignService } from './campaignService';
-import { prisma } from '@/lib/prisma'; // Direct DB Access - TODO: Phase out
-import { DonationStatus, PaymentMethod } from '@prisma/client';
+'use server';
 
-interface MakeDonationInput {
-    campaignId: string;
-    donorName: string;
-    amount: number;
-    currency: string;
-    paymentMethod: PaymentMethod;
-    donorId?: string;
-    recurringDetails?: {
-        frequency: string;
-    };
+import type { Donation, Campaign } from '@/lib/types';
+import type { Prisma } from '@prisma/client';
+import { campaignService } from './campaignService';
+import { sendDonationReceiptNotification } from './notificationService';
+import { userService } from './userService';
+import { paymentOrchestrator, type PaymentRail } from './paymentOrchestrator';
+import { auditService } from './auditService';
+import { generateAutomatedReceipt } from '@/ai/flows/generate-receipt';
+import { sendKafkaMessage, KAFKA_TOPIC_PAYMENT_EVENTS } from '@/lib/messageBroker';
+
+export type PaymentResult = {
+  success: boolean;
+  transactionId: string | null;
+  paymentGatewayReference: string | null;
+  message: string;
+  fees: number | null;
+  error: string | null;
+};
+
+export interface MakeDonationInput {
+  campaignId: string;
+  donorName: string;
+  amount: number;
+  currency: string;
+  paymentMethod: PaymentRail;
+  donorId?: string; // Can be a Kipochi User ID or a WhatsApp ID
+  recurringDetails?: {
+    frequency: Prisma.RecurringFrequency;
+    nextDonationDate?: string;
+    status?: 'active' | 'paused' | 'cancelled' | 'completed';
+  };
+  fulfilledPledgeId?: string;
 }
 
 /**
- * Simulates initiating a payment and returns a simulated payment result.
- * In a real application, this would integrate with a payment gateway.
+ * Orchestrates making a donation. Creates a pending donation record,
+ * calls the payment orchestrator to process the payment,
+ * and then updates the donation record with the result.
  */
-export async function makeDonation(input: MakeDonationInput): Promise<{ donation: Donation; paymentResult: PaymentResult }> {
-    // Simulate a successful transaction
-    const isSuccess = Math.random() > 0.1; // Simulate 90% success rate
+export async function makeDonation(
+  input: MakeDonationInput
+): Promise<{ donation: Donation; paymentResult: PaymentResult }> {
+  await auditService.log({
+    userId: input.donorId,
+    action: 'DONATION_PROCESS_STARTED',
+    entity: 'Donation',
+    details: { ...input, paymentMethod: input.paymentMethod },
+    status: 'INITIATED',
+  });
 
-    //Simulate fees
-    const fees =  Math.floor(Math.random() * 100);
-    const netAmount = input.amount - fees;
+  const campaign = await campaignService.getPrismaCampaignById(input.campaignId);
+  if (!campaign) {
+    throw new Error('Campaign not found.');
+  }
 
-    const simulatedTransactionId = `TXN_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-    const simulatedPaymentGatewayReference = `GW_REF_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+  // 1. Create a pending donation record in the database first.
+  // This gives us an internal ID (donation.id) to track the transaction.
+  const pendingDonation = await campaignService.addDonation(input.campaignId, {
+    ...input,
+    status: 'pending',
+    transactionId: `KIPOCHI_PENDING_${Date.now()}`, // Placeholder ID
+  });
 
-    const donationStatus = isSuccess ? DonationStatus.SUCCEEDED : DonationStatus.FAILED; // Assuming DonationStatus is an enum
-    const donationData = {
-        campaignId: input.campaignId,
-        donorName: input.donorName,
-        amount: input.amount,
-        currency: input.currency,
-        paymentMethod: input.paymentMethod,
-        status: donationStatus,
-        transactionId: simulatedTransactionId,
-        fees: fees,
-        netAmount: netAmount,
-        date: new Date().toISOString(), // Use ISO string for consistency
-        donorId: input.donorId,
-    };
+  if (!pendingDonation) {
+    throw new Error('Failed to create initial donation record.');
+  }
+  
+  const donorProfile = input.donorId ? await userService.getById(input.donorId) : null;
 
-    // Save to DB and Update Campaign - TODO: This belongs in campaignService
-    const savedDonation = await prisma.donation.create({
-        data: donationData,
-    }) as Donation;
-
-    if (isSuccess) {
-       await campaignService.increaseCurrentAmount(input.campaignId, netAmount);
+  // 2. Call the payment orchestrator to process the payment via the selected rail.
+  const paymentResult = await paymentOrchestrator.initiatePayment(
+    input.paymentMethod,
+    {
+      kipochiTransactionId: pendingDonation.id,
+      amount: input.amount,
+      currency: input.currency,
+      donorName: input.donorName,
+      campaignName: campaign.name,
+      phoneNumber: donorProfile?.phoneNumber, // Pass phone number if available
     }
+  );
+  
+  // 3. Update the donation record with the result from the payment gateway.
+  const finalStatus = paymentResult.success ? 'succeeded' : 'failed';
 
+  const updatedDonation = await campaignService.updateDonation(pendingDonation.id, {
+      status: finalStatus,
+      transactionId: paymentResult.transactionId,
+      paymentGatewayReference: paymentResult.paymentGatewayReference,
+      fees: paymentResult.fees ?? undefined,
+      netAmount: paymentResult.success && paymentResult.fees !== null
+          ? input.amount - paymentResult.fees
+          : undefined,
+  });
 
-    const paymentResult: PaymentResult = {
-        success: isSuccess,
-        transactionId: simulatedTransactionId,
-        paymentGatewayReference: simulatedPaymentGatewayReference,
-        message: isSuccess ? 'Payment processed successfully.' : 'Payment processing failed.',
-        fees: fees,
-        error: isSuccess ? null : 'Simulated payment failure.',
-    };
+  if (!updatedDonation) {
+    // This is a critical error state. The payment might have succeeded but we failed to update our DB.
+    // This requires manual reconciliation.
+     await auditService.log({
+      userId: input.donorId,
+      action: 'DONATION_DB_UPDATE_FAILED',
+      entity: 'Donation',
+      entityId: pendingDonation.id,
+      details: { paymentResult },
+      status: 'FAILURE',
+    });
+    throw new Error(`Payment processing finished with status '${paymentResult.success}', but failed to update internal donation record ${pendingDonation.id}.`);
+  }
 
-    console.log(`[PAYMENT_SERVICE_INFO] Simulated payment for campaign ${input.campaignId}: ${isSuccess ? 'Success' : 'Failure'}`);
-    return { donation: savedDonation, paymentResult };
+  let finalDonation = { ...updatedDonation };
+
+  if (paymentResult.success) {
+    // Generate AI receipt and send notifications only on success
+    const receiptResult = await generateAutomatedReceipt({
+      donorName: updatedDonation.donorName,
+      amount: updatedDonation.amount,
+      campaignName: campaign.name,
+      transactionId: updatedDonation.transactionId || updatedDonation.id,
+      date: new Date().toLocaleDateString(),
+    });
+
+    finalDonation = await campaignService.updateDonation(updatedDonation.id, {
+        receiptImage: receiptResult.receiptImage
+    }) || updatedDonation;
+    
+    // Asynchronously send notifications
+    sendDonationReceiptNotification(finalDonation, campaign, donorProfile).catch(console.error);
+
+     await sendKafkaMessage(KAFKA_TOPIC_PAYMENT_EVENTS, [{
+        key: finalDonation.id,
+        value: JSON.stringify({ type: 'PaymentSucceeded', payload: finalDonation }),
+      }]);
+  }
+
+  await auditService.log({
+    userId: input.donorId,
+    action: 'DONATION_PROCESS_COMPLETED',
+    entity: 'Donation',
+    entityId: finalDonation.id,
+    changes: { status: finalDonation.status, transactionId: finalDonation.transactionId },
+    details: { paymentResult },
+    status: paymentResult.success ? 'SUCCESS' : 'FAILURE',
+  });
+
+  return { donation: finalDonation, paymentResult };
 }

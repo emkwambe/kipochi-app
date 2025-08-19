@@ -14,8 +14,11 @@ async function simulateMpesaAPI(details: PaymentInitiationDetails): Promise<Rail
   if (!details.phoneNumber) {
     return {
       success: false,
+      transactionId: null,
+      paymentGatewayReference: null,
       error: "M-Pesa payment requires a phone number.",
       message: "Phone number is missing for M-Pesa transaction.",
+      fees: null,
     };
   }
 
@@ -35,14 +38,18 @@ async function simulateMpesaAPI(details: PaymentInitiationDetails): Promise<Rail
       paymentGatewayReference: `CONV_ID_${Date.now()}`, // Simulated ConversationID or other reference
       message: `M-Pesa payment of ${details.currency} ${details.amount} initiated successfully. Waiting for customer PIN.`,
       fees: fees,
+      error: null,
     };
   } else {
     // Simulate a failure (e.g., insufficient funds, user cancels STK)
     console.warn(`[MPESA_ADAPTER_FAILURE] Simulated M-Pesa payment failure for KipochiTX: ${details.kipochiTransactionId}`);
     return {
       success: false,
+      transactionId: null,
+      paymentGatewayReference: null,
       error: "M-Pesa transaction failed. Customer may have insufficient funds or cancelled the request.",
       message: `M-Pesa payment for ${details.currency} ${details.amount} failed. Please check your M-Pesa balance or try again.`,
+      fees: null,
     };
   }
 }

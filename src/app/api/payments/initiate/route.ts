@@ -34,17 +34,18 @@
  *               $ref: '#/components/schemas/ErrorResponse'
  */
 import { NextResponse } from 'next/server';
-import { makeDonation } from '@/services/paymentService';
+import { makeDonation, type MakeDonationInput } from '@/services/paymentService';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
+import type { PaymentRail } from '@/services/paymentOrchestrator';
 
 // Define the Zod schema locally within the API route file.
-const MakeDonationActionInput = z.object({
+const MakeDonationActionInputSchema = z.object({
   campaignId: z.string().min(1, "Campaign ID is required."),
   donorName: z.string().min(2, "Donor name must be at least 2 characters."),
   amount: z.number().positive("Amount must be positive."),
   currency: z.string().length(3, "Currency code must be 3 characters."),
-  paymentMethod: z.nativeEnum(Prisma.PaymentMethod),
+  paymentMethod: z.string(), // We'll validate this as a PaymentRail manually
   recurringDetails: z.object({
     frequency: z.nativeEnum(Prisma.RecurringFrequency),
     nextDonationDate: z.string().optional(),
@@ -60,12 +61,17 @@ export async function POST(request: Request) {
         const rawInput = await request.json();
 
         // Validate the incoming data
-        const validationResult = MakeDonationActionInput.safeParse(rawInput);
+        const validationResult = MakeDonationActionInputSchema.safeParse(rawInput);
         if (!validationResult.success) {
             console.warn("[PAYMENT_API] Invalid payment data:", validationResult.error.flatten());
             return NextResponse.json({ success: false, error: "Invalid input parameters", details: validationResult.error.flatten() }, { status: 400 });
         }
-        const input = validationResult.data; //This is now type-safe
+        
+        // This is now a validated MakeDonationInput object
+        const input: MakeDonationInput = {
+            ...validationResult.data,
+            paymentMethod: validationResult.data.paymentMethod as PaymentRail
+        };
 
         // Call the payment service
         const paymentResult = await makeDonation(input);

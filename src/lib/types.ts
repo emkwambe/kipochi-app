@@ -1,5 +1,7 @@
 // src/lib/types.ts
 
+import type { Prisma, PaymentMethod } from "@prisma/client";
+
 export type Role = 'admin' | 'organizer' | 'donor' | 'anonymous' | 'corporate';
 
 export interface User {
@@ -32,7 +34,7 @@ export interface Donation {
   amount: number; // Gross amount donated by the user
   fees?: number; // Transaction fees charged by the payment gateway
   netAmount?: number; // Amount received by the campaign after fees (amount - fees)
-  transactionId: string; // This will now be the ID from the payment gateway simulation
+  transactionId?: string; // This will now be the ID from the payment gateway simulation
   paymentMethod: string; // The method used for payment (e.g., "M-Pesa", "Card")
   date: string; // ISO date string
   receiptImage?: string; // Data URI for the receipt
@@ -164,3 +166,13 @@ export interface FxSettings {
 
 // Type for plain text password, for clarity in function signatures
 export type PlainTextPassword = string;
+
+// Payment Service Types
+export type PaymentResult = {
+  success: boolean;
+  transactionId: string | null;
+  paymentGatewayReference: string | null;
+  message: string;
+  fees: number | null;
+  error: string | null;
+};
