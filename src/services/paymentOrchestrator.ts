@@ -56,11 +56,12 @@ async function getAdapter(rail: PaymentRail): Promise<RailAdapter> {
 
 /**
  * Initiates a payment by routing it to the appropriate payment rail adapter.
+ * This function is exported directly to comply with 'use server' requirements.
  * @param rail - The payment method to use (e.g., 'MPESA', 'CARD').
  * @param details - The details required for the payment initiation.
  * @returns A promise that resolves to a RailPaymentResult.
  */
-async function initiatePayment(
+export async function initiatePayment(
   rail: PaymentRail,
   details: PaymentInitiationDetails
 ): Promise<RailPaymentResult> {
@@ -103,7 +104,3 @@ async function initiatePayment(
     };
   }
 }
-
-export const paymentOrchestrator = {
-  initiatePayment,
-};

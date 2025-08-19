@@ -6,7 +6,7 @@ import type { Prisma } from '@prisma/client';
 import { campaignService } from './campaignService';
 import { sendDonationReceiptNotification } from './notificationService';
 import { userService } from './userService';
-import { paymentOrchestrator, type PaymentRail } from './paymentOrchestrator';
+import { initiatePayment, type PaymentRail } from './paymentOrchestrator';
 import { auditService } from './auditService';
 import { generateAutomatedReceipt } from '@/ai/flows/generate-receipt';
 import { sendKafkaMessage, KAFKA_TOPIC_PAYMENT_EVENTS } from '@/lib/messageBroker';
@@ -71,7 +71,7 @@ export async function makeDonation(
   const donorProfile = input.donorId ? await userService.getById(input.donorId) : null;
 
   // 2. Call the payment orchestrator to process the payment via the selected rail.
-  const paymentResult = await paymentOrchestrator.initiatePayment(
+  const paymentResult = await initiatePayment(
     input.paymentMethod,
     {
       kipochiTransactionId: pendingDonation.id,
