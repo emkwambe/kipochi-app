@@ -3,20 +3,25 @@ import { PrismaClient } from '@prisma/client';
 
 let prisma: PrismaClient;
 
+// The 'process.env.NODE_ENV' check ensures that in development,
+// where file changes can cause the server to restart, we don't end up
+// with multiple instances of PrismaClient, which can exhaust database connections.
+// The 'if (prisma)' condition within the data proxy block specifically handles
+// cases for serverless environments where initialization might differ.
 if (process.env.NODE_ENV === 'production') {
-  prisma = new PrismaClient({
-    log: ['error', 'warn'],
-  });
+  prisma = new PrismaClient();
 } else {
-  // Ensure the prisma instance is re-used during hot-reloading
-  // Prevents too many connections during development.
-  // Cast to any to satisfy TypeScript for globalThis.prisma
-  if (!(globalThis as any).prisma) {
-    (globalThis as any).prisma = new PrismaClient({
-      log: ['query', 'info', 'warn', 'error'],
+  // Use a global object to store the PrismaClient instance in development
+  // to avoid creating new connections on every hot-reload.
+  const globalForPrisma = global as unknown as { prisma: PrismaClient };
+  if (!globalForPrisma.prisma) {
+    // When using the Data Proxy, you instantiate PrismaClient with no options.
+    // The connection string from the `proxy` field in schema.prisma is used automatically.
+    globalForPrisma.prisma = new PrismaClient({
+       log: ['query', 'info', 'warn', 'error'],
     });
   }
-  prisma = (globalThis as any).prisma;
+  prisma = globalForPrisma.prisma;
 }
 
 export default prisma;

@@ -1,166 +1,24 @@
 // prisma/schema.prisma
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_NON_POOLING")
 }
 
 generator client {
-  provider      = "prisma-client-js"
-  binaryTargets = ["rhel-openssl-1.0.x"] // More compatible binary target
+  provider        = "prisma-client-js"
+  previewFeatures = ["dataProxy"]
 }
 
-model User {
-  id                 String               @id @default(cuid())
-  name               String
-  email              String               @unique
-  password           String
-  phoneNumber        String?              @unique
-  role               RoleType             @default(DONOR)
-  accountType        AccountType          @default(INDIVIDUAL)
-  organizationName   String?
-  taxId              String?
-  avatarUrl          String?
-  onboardingStatus   OnboardingStatus?    @default(NOT_STARTED)
-  emailVerified      Boolean              @default(false)
-  phoneVerified      Boolean              @default(false)
-  kycVerified        Boolean              @default(false)
-  amlStatus          String?
-  subscription       SubscriptionTier?    @default(FREE)
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
-  verificationCode   String?
-  campaigns          Campaign[]
-  donations          Donation[]
-  pledges            Pledge[]
-  impactStories      ImpactStory[]
-  auditTrails        AuditTrail[]
-  recurringDonations RecurringDonation[]
-}
-
-model Campaign {
-  id                      String            @id @default(cuid())
-  name                    String
-  description             String
-  goalAmount              Decimal
-  currentAmount           Decimal           @default(0)
-  currency                String            @default("KES")
-  category                CampaignCategory  @default(OTHER)
-  status                  CampaignStatus    @default(DRAFT)
-  startDate               DateTime          @default(now())
-  endDate                 DateTime?
-  imageUrl                String?
-  isWhatsAppOnly          Boolean           @default(false)
-  whatsAppGroupId         String?
-  whatsAppGroupInviteLink String?
-  allowRecurring          Boolean           @default(true)
-  shareUpdatesInGroup     Boolean           @default(false)
-  fxBufferPercentage      Decimal?
-  createdAt               DateTime          @default(now())
-  updatedAt               DateTime          @updatedAt
-  organizerId             String
-  organizer               User              @relation(fields: [organizerId], references: [id])
-  donations               Donation[]
-  impactStories           ImpactStory[]
-  pledges                 Pledge[]
-  recurringDonations      RecurringDonation[]
-}
-
-model Donation {
-  id                      String               @id @default(cuid())
-  campaignId              String
-  campaign                Campaign             @relation(fields: [campaignId], references: [id])
-  donorId                 String?
-  donor                   User?                @relation(fields: [donorId], references: [id])
-  donorName               String
-  amount                  Decimal
-  currency                String               @default("KES")
-  fees                    Decimal?
-  netAmount               Decimal?
-  status                  DonationStatus       @default(PENDING)
-  paymentMethod           PaymentMethod        @default(MPESA)
-  paymentReference        String?              @unique
-  paymentGatewayReference String?
-  reconciliationStatus    ReconciliationStatus @default(UNRECONCILED)
-  gatewayTimestamp        DateTime?
-  receiptImageUrl         String?
-  suspiciousActivityLog   String?
-  createdAt               DateTime             @default(now())
-  pledge                  Pledge?
-  fulfilledPledgeId       String?              @unique
-}
-
-model ImpactStory {
-  id          String   @id @default(cuid())
-  campaignId  String
-  campaign    Campaign @relation(fields: [campaignId], references: [id])
-  authorId    String
-  author      User     @relation(fields: [authorId], references: [id])
-  title       String
-  content     String
-  mediaDataUri String?
-  imageUrls   String[]
-  videoUrl    String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-}
-
-model Pledge {
-  id                      String    @id @default(cuid())
-  campaignId              String
-  campaign                Campaign  @relation(fields: [campaignId], references: [id])
-  userId                  String
-  user                    User      @relation(fields: [userId], references: [id])
-  userName                String
-  amount                  Decimal
-  currency                String
-  pledgeDate              DateTime  @default(now())
-  status                  PledgeStatus @default(PENDING)
-  expectedFulfilmentDate  DateTime?
-  reminderSentAt          DateTime?
-  notes                   String?
-  fulfilledByDonation     Donation? @relation(fields: [id], references: [fulfilledPledgeId])
-}
-
-model RecurringDonation {
-  id                String             @id @default(cuid())
-  campaignId        String
-  campaign          Campaign           @relation(fields: [campaignId], references: [id])
-  donorId           String
-  donor             User               @relation(fields: [donorId], references: [id])
-  amount            Decimal
-  currency          String
-  frequency         RecurringFrequency
-  status            RecurringStatus    @default(ACTIVE)
-  nextDonationDate  DateTime
-  endDate           DateTime?
-  lastPaymentDate   DateTime?
-  paymentMethod     PaymentMethod
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
-}
-
-model AuditTrail {
-  id          String     @id @default(cuid())
-  userId      String?
-  user        User?      @relation(fields: [userId], references: [id])
-  action      String
-  entity      String?
-  entityId    String?
-  changes     Json?
-  status      String?
-  details     Json?
-  ipAddress   String?
-  userAgent   String?
-  createdAt   DateTime   @default(now())
-}
-
+// --- Enums ---
 
 enum RoleType {
   ADMIN
   ORGANIZER
   DONOR
   CORPORATE
+  ANONYMOUS
 }
 
 enum AccountType {
@@ -170,6 +28,28 @@ enum AccountType {
   CHURCH
   MOSQUE
   ORPHANAGE
+}
+
+enum OnboardingStatus {
+  NOT_STARTED
+  BASIC_INFO_COMPLETED
+  DOCUMENT_UPLOADED
+  VERIFIED
+  REJECTED
+}
+
+enum SubscriptionTier {
+  FREE
+  BASIC
+  PREMIUM
+}
+
+enum CampaignStatus {
+  DRAFT
+  UPCOMING
+  ACTIVE
+  PAUSED
+  ENDED
 }
 
 enum CampaignCategory {
@@ -187,15 +67,6 @@ enum CampaignCategory {
   BIRTHDAY
   FAMILY_REUNION
   OTHER
-}
-
-enum CampaignStatus {
-  DRAFT
-  UPCOMING
-  ACTIVE
-  PAUSED
-  ENDED
-  COMPLETED
 }
 
 enum DonationStatus {
@@ -221,18 +92,6 @@ enum PledgeStatus {
   CANCELLED
 }
 
-enum RecurringFrequency {
-  WEEKLY
-  MONTHLY
-}
-
-enum RecurringStatus {
-  ACTIVE
-  PAUSED
-  CANCELLED
-  COMPLETED
-}
-
 enum PaymentMethod {
   MPESA
   AIRTEL_MONEY
@@ -243,17 +102,168 @@ enum PaymentMethod {
   SENDWAVE
 }
 
-enum OnboardingStatus {
-  NOT_STARTED
-  BASIC_INFO_COMPLETED
-  DOCUMENT_UPLOADED
-  VERIFIED
-  REJECTED
+enum RecurringFrequency {
+  WEEKLY
+  MONTHLY
 }
 
-enum SubscriptionTier {
-  FREE
-  BASIC
-  PREMIUM
-  ENTERPRISE
+enum SubscriptionStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
+  COMPLETED
+}
+
+// --- Models ---
+
+model User {
+  id                      String                  @id @default(cuid())
+  email                   String                  @unique
+  password                String
+  name                    String
+  phoneNumber             String?                 @unique
+  role                    RoleType                @default(DONOR)
+  accountType             AccountType             @default(INDIVIDUAL)
+  organizationName        String?
+  taxId                   String?
+  onboardingStatus        OnboardingStatus        @default(NOT_STARTED)
+  emailVerified           Boolean                 @default(false)
+  phoneVerified           Boolean                 @default(false)
+  kycVerified             Boolean                 @default(false)
+  amlStatus               String? // e.g., 'clear', 'monitoring', 'blocked'
+  verificationCode        String?
+  avatarUrl               String?
+  subscription            SubscriptionTier?       @default(FREE)
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+
+  campaigns               Campaign[]
+  donations               Donation[]
+  pledges                 Pledge[]
+  impactStories           ImpactStory[]
+  auditTrails             AuditTrail[]
+  recurringDonations      RecurringDonation[]
+}
+
+model Campaign {
+  id                      String                  @id @default(cuid())
+  name                    String
+  description             String                  @db.Text
+  goalAmount              Decimal
+  currentAmount           Decimal                 @default(0)
+  currency                String                  @default("KES")
+  category                CampaignCategory        @default(OTHER)
+  status                  CampaignStatus          @default(ACTIVE)
+  startDate               DateTime                @default(now())
+  endDate                 DateTime?
+  imageUrl                String?
+  isWhatsAppOnly          Boolean                 @default(false)
+  whatsAppGroupId         String?
+  whatsAppGroupInviteLink String?
+  allowRecurring          Boolean                 @default(true)
+  shareUpdatesInGroup     Boolean                 @default(false)
+  fxBufferPercentage      Decimal?
+  organizerId             String
+  organizer               User                    @relation(fields: [organizerId], references: [id])
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+
+  donations               Donation[]
+  impactStories           ImpactStory[]
+  pledges                 Pledge[]
+  recurringDonations      RecurringDonation[]
+}
+
+model Donation {
+  id                      String                  @id @default(cuid())
+  campaignId              String
+  campaign                Campaign                @relation(fields: [campaignId], references: [id])
+  donorId                 String?
+  donor                   User?                   @relation(fields: [donorId], references: [id])
+  donorName               String
+  amount                  Decimal
+  currency                String
+  fees                    Decimal?
+  netAmount               Decimal?
+  status                  DonationStatus          @default(PENDING)
+  reconciliationStatus    ReconciliationStatus    @default(UNRECONCILED)
+  paymentMethod           PaymentMethod
+  paymentReference        String?                 @unique
+  paymentGatewayReference String?
+  receiptImageUrl         String?
+  gatewayTimestamp        DateTime?
+  suspiciousActivityLog   String?
+  fulfilledPledgeId       String?                 @unique
+  pledge                  Pledge?                 @relation(fields: [fulfilledPledgeId], references: [id])
+  recurringDonationId     String?
+  recurringDonation       RecurringDonation?      @relation(fields: [recurringDonationId], references: [id])
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+}
+
+model RecurringDonation {
+  id                String              @id @default(cuid())
+  campaignId        String
+  campaign          Campaign            @relation(fields: [campaignId], references: [id])
+  userId            String
+  donor             User                @relation(fields: [userId], references: [id])
+  amount            Decimal
+  currency          String
+  frequency         RecurringFrequency
+  status            SubscriptionStatus  @default(ACTIVE)
+  lastPaymentDate   DateTime?
+  nextPaymentDate   DateTime?
+  endDate           DateTime?
+  paymentMethodToken String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  donations         Donation[]
+}
+
+model Pledge {
+  id                      String                  @id @default(cuid())
+  campaignId              String
+  campaign                Campaign                @relation(fields: [campaignId], references: [id])
+  userId                  String
+  user                    User                    @relation(fields: [userId], references: [id])
+  userName                String
+  amount                  Decimal
+  currency                String
+  pledgeDate              DateTime                @default(now())
+  status                  PledgeStatus            @default(PENDING)
+  reminderSentAt          DateTime?
+  expectedFulfilmentDate  DateTime?
+  notes                   String?
+  fulfilledByDonation     Donation?
+}
+
+model ImpactStory {
+  id                      String                  @id @default(cuid())
+  campaignId              String
+  campaign                Campaign                @relation(fields: [campaignId], references: [id])
+  authorId                String
+  author                  User                    @relation(fields: [authorId], references: [id])
+  title                   String
+  content                 String                  @db.Text
+  mediaDataUri            String?                 @db.Text
+  imageUrls               String[]
+  videoUrl                String?
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
+}
+
+model AuditTrail {
+  id                      String                  @id @default(cuid())
+  userId                  String?
+  user                    User?                   @relation(fields: [userId], references: [id])
+  action                  String
+  entity                  String?
+  entityId                String?
+  changes                 Json?
+  ipAddress               String?
+  userAgent               String?
+  status                  String?                 @default("INFO")
+  details                 Json?
+  timestamp               DateTime                @default(now())
 }
