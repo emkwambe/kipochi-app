@@ -237,10 +237,11 @@ export default function CampaignDetailPage() {
                     </span>
                   </div>
                   <Progress value={progress} className="h-4 [&>div]:bg-secondary" />
-                  <div className="flex justify-between items-center mt-1">
-                    <p className="text-left text-sm text-secondary-foreground">{Math.round(progress)}% funded</p>
+                  <div className="flex justify-between items-center mt-1 text-sm">
+                    <p className="text-left text-secondary-foreground">{Math.round(progress)}% funded</p>
+                    <p className="text-right text-muted-foreground">{100 - Math.round(progress)}% left</p>
                     {totalPledgedAmount > 0 && (
-                      <p className="text-right text-sm text-blue-600 font-medium">
+                      <p className="text-right text-blue-600 font-medium">
                         (+ {new Intl.NumberFormat('en-US', { style: 'currency', currency: campaign.currency || 'KES' }).format(totalPledgedAmount)} pledged)
                       </p>
                     )}
