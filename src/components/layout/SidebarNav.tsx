@@ -33,13 +33,14 @@ export function SidebarNav({ currentUser }: SidebarNavProps) {
     <SidebarMenu>
       {visibleNavItems.map((item) => (
         <SidebarMenuItem key={item.href}>
-          <Link href={item.href} passHref legacyBehavior>
+          <Link href={item.href} passHref>
             <SidebarMenuButton
               className={cn(
                 pathname === item.href ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
               )}
               isActive={pathname === item.href}
               tooltip={item.label}
+              as="a"
             >
               <item.icon className="h-5 w-5" />
               <span>{item.label}</span>
