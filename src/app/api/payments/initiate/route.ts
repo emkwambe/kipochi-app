@@ -32,20 +32,29 @@
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ErrorResponse'
+ *       404:
+ *         description: Campaign not found.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ErrorResponse'
  */
 import { NextResponse } from 'next/server';
-import { makeDonation, type MakeDonationInput } from '@/services/paymentService';
+import { makeDonationAction, type MakeDonationInput } from '@/lib/actions';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import type { PaymentRail } from '@/services/paymentOrchestrator';
 
 // Define the Zod schema locally within the API route file.
+// Enforce strict validation on paymentMethod using the Prisma enum.
 const MakeDonationActionInputSchema = z.object({
   campaignId: z.string().min(1, "Campaign ID is required."),
   donorName: z.string().min(2, "Donor name must be at least 2 characters."),
   amount: z.number().positive("Amount must be positive."),
   currency: z.string().length(3, "Currency code must be 3 characters."),
-  paymentMethod: z.string(), // We'll validate this as a PaymentRail manually
+  paymentMethod: z.nativeEnum(Prisma.PaymentMethod, {
+    errorMap: () => ({ message: "Invalid payment method provided." }),
+  }),
   recurringDetails: z.object({
     frequency: z.nativeEnum(Prisma.RecurringFrequency),
     nextDonationDate: z.string().optional(),
@@ -60,26 +69,27 @@ export async function POST(request: Request) {
     try {
         const rawInput = await request.json();
 
-        // Validate the incoming data
+        // Validate the incoming data against the hardened schema
         const validationResult = MakeDonationActionInputSchema.safeParse(rawInput);
         if (!validationResult.success) {
             console.warn("[PAYMENT_API] Invalid payment data:", validationResult.error.flatten());
             return NextResponse.json({ success: false, error: "Invalid input parameters", details: validationResult.error.flatten() }, { status: 400 });
         }
         
-        // This is now a validated MakeDonationInput object
-        const input: MakeDonationInput = {
-            ...validationResult.data,
-            paymentMethod: validationResult.data.paymentMethod as PaymentRail
-        };
+        // This is now a fully validated MakeDonationInput object
+        const input: MakeDonationInput = validationResult.data;
 
-        // Call the payment service
-        const paymentResult = await makeDonation(input);
+        // Call the payment action/service
+        const paymentResult = await makeDonationAction(input);
 
-        return NextResponse.json({ success: true, donation: paymentResult.donation, paymentResult: paymentResult.paymentResult });
+        return NextResponse.json({ success: true, donation: paymentResult });
 
     } catch (error: any) {
         console.error("[PAYMENT_API] Payment initiation failed:", error);
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+        // Handle specific errors, e.g., campaign not found
+        if (error.message.includes('Campaign not found')) {
+            return NextResponse.json({ success: false, error: 'Campaign not found.' }, { status: 404 });
+        }
+        return NextResponse.json({ success: false, error: `Server Error: ${error.message}` }, { status: 500 });
     }
 }

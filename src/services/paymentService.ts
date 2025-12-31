@@ -126,8 +126,12 @@ export async function makeDonation(
         receiptImage: receiptResult.receiptImage
     }) || updatedDonation;
     
+    const appCampaign = await campaignService.getById(input.campaignId);
+
     // Asynchronously send notifications
-    sendDonationReceiptNotification(finalDonation, campaign, donorProfile).catch(console.error);
+    if (appCampaign) {
+      sendDonationReceiptNotification(finalDonation, appCampaign, donorProfile).catch(console.error);
+    }
 
      await sendKafkaMessage(KAFKA_TOPIC_PAYMENT_EVENTS, [{
         key: finalDonation.id,

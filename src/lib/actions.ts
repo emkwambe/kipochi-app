@@ -220,31 +220,13 @@ export async function getAllCampaignsAction(): Promise<Campaign[]> {
 export async function makeDonationAction(
   rawInput: MakeDonationInput
 ): Promise<Donation> {
-  // Map string payment method from forms/bot to the PaymentRail enum
-   const paymentMethodMap: Record<string, PaymentRail> = {
-    "M-Pesa": "MPESA",
-    "Airtel Money": "AIRTEL_MONEY",
-    "Card": "CARD",
-    "PayPal": "PAYPAL",
-    "WorldRemit": "WORLDREMIT",
-    "NALA": "NALA",
-    "Sendwave": "SENDWAVE",
-    "M-Pesa (Simulated)": "MPESA", // Handle bot default
-  };
-  const rail = paymentMethodMap[rawInput.paymentMethod] || rawInput.paymentMethod;
-
-  if (!rail) {
-    throw new Error(`Invalid payment method: ${rawInput.paymentMethod}`);
-  }
-  
-  const serviceInput: MakeDonationInput = {
-    ...rawInput,
-    paymentMethod: rail,
-  };
+  // The input `paymentMethod` is now validated by the API route to be a valid PaymentMethod enum member.
+  const serviceInput: MakeDonationInput = rawInput;
 
   const { donation, paymentResult } = await makeDonationService(serviceInput);
 
   if (!paymentResult.success) {
+    // Re-throw the error from the payment service to be caught by the API route handler.
     throw new Error(paymentResult.error || 'Payment failed.');
   }
   

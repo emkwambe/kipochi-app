@@ -27,14 +27,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import NextLink from "next/link";
+import { Prisma } from '@prisma/client';
 
 
 const donationFormSchema = z.object({
   donorName: z.string().min(2, "Name must be at least 2 characters long."), 
   amount: z.coerce.number().positive("Amount must be a positive number."),
-  paymentMethod: z.string().min(3, "Payment method is required.").default("M-Pesa"),
+  paymentMethod: z.nativeEnum(Prisma.PaymentMethod),
   isRecurring: z.boolean().default(false),
-  recurringFrequency: z.enum(["weekly", "monthly"]).optional(),
+  recurringFrequency: z.nativeEnum(Prisma.RecurringFrequency).optional(),
   agreedToTerms: z.boolean().refine(val => val === true, { 
     message: "You must agree to the terms and privacy policy to make a donation."
   }), 
@@ -56,13 +57,13 @@ interface DonationFormProps {
 }
 
 const paymentMethods = [
-    { value: 'M-Pesa', label: 'M-Pesa' },
-    { value: 'Airtel Money', label: 'Airtel Money' },
-    { value: 'Card', label: 'Credit/Debit Card' },
-    { value: 'PayPal', label: 'PayPal' },
-    { value: 'WorldRemit', label: 'WorldRemit' },
+    { value: 'MPESA', label: 'M-Pesa' },
+    { value: 'AIRTEL_MONEY', label: 'Airtel Money' },
+    { value: 'CARD', label: 'Credit/Debit Card' },
+    { value: 'PAYPAL', label: 'PayPal' },
+    { value: 'WORLDREMIT', label: 'WorldRemit' },
     { value: 'NALA', label: 'NALA' },
-    { value: 'Sendwave', label: 'Sendwave' },
+    { value: 'SENDWAVE', label: 'Sendwave' },
 ];
 
 
@@ -76,7 +77,7 @@ const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProp
     defaultValues: {
       donorName: "",
       amount: 100, 
-      paymentMethod: "M-Pesa",
+      paymentMethod: "MPESA",
       isRecurring: false,
       recurringFrequency: undefined,
       agreedToTerms: false, 
@@ -114,10 +115,8 @@ const DonationFormComponent = ({ campaign, onDonationSuccess }: DonationFormProp
         recurringDetails: recurringDetails,
       };
       
-      // makeDonationAction now calls the API and returns the full Donation object
       const newDonationFromServer: Donation = await makeDonationAction(donationInputForApi);
 
-      // Add the full donation object (which includes ID, receiptImage, status) to context
       addDonationToContext(campaign.id, newDonationFromServer);
 
 
