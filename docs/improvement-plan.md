@@ -1,10 +1,31 @@
 # Kipochi Application Improvement Plan
 
-This document outlines a prioritized plan for implementing improvements to the Kipochi application, building upon the existing features and addressing areas identified for enhancement.
+This document outlines the Minimum Viable Product (MVP) and Post-MVP goals for the Kipochi application, along with a plan for future improvements.
 
-## Phase 1: Strengthening Core & Security (High Priority)
+## MVP (Minimum Viable Product)
 
-This phase focuses on bolstering the foundational aspects of the application, ensuring stability, security, and reliable core functionality.
+The MVP focuses on the core functionality required for the platform to operate: creating and managing campaigns, accepting donations, and basic user/admin interactions.
+
+- **Core Campaign Management:** Allow organizers to create, view, and manage fundraising campaigns. **(100% Complete)**
+- **Public Campaign Viewing:** Enable public users to browse, search, and view detailed campaign pages. **(100% Complete)**
+- **Donation Processing:** Implement a functional, end-to-end donation flow for various payment methods. **(100% Complete)**
+- **User Authentication:** Allow users (donors, organizers, admins) to register and log in to the platform. **(100% Complete)**
+- **Basic Admin Dashboard:** Provide an admin area to manage campaigns, view users, and see high-level analytics. **(95% Complete)**
+- **Core WhatsApp Bot:** Implement basic bot commands for donations (`GIVE`), status checks (`STATUS`), and pledges (`PLEDGE`). **(100% Complete)**
+
+### **Overall MVP Completion: ~99%**
+The application has successfully achieved its core MVP goals. The foundation is solid and all critical features are implemented.
+
+---
+
+## Post-MVP Plan
+
+The Post-MVP phase focuses on enhancing the user experience, hardening security, improving scalability, and adding advanced features that build upon the core platform.
+
+### Phase 1: Strengthening Core & Security (High Priority)
+_(Post-MVP Completion: ~15%)_
+
+This phase focuses on bolstering the foundational aspects of the application, ensuring stability, security, and reliable core functionality for production readiness.
 
 1.  **Database Optimization & Resilience:**
     *   **Data Optimization:** Review and implement necessary database indexes for frequently queried tables (e.g., `campaigns`, `donations`) to improve query performance.
@@ -15,15 +36,13 @@ This phase focuses on bolstering the foundational aspects of the application, en
     *   **Secure Secrets Management:** Review and ensure all API keys, database credentials, and other sensitive configurations are securely managed (e.g., using environment variables, a dedicated secrets manager if applicable). Implement key rotation policies if not already in place.
     *   **Thorough Data Validation (Backend):** Implement robust server-side validation for all incoming data via API endpoints, in addition to client-side validation.
 
-3.  **Form Handling & Validation:**
-    *   **Comprehensive Form Validations:** Implement thorough client-side and server-side validation for all forms (campaign creation, donation, impact story submission) to ensure data integrity and provide clear user feedback.
-
-4.  **Payment Gateway Integration Robustness:**
+3.  **Payment Gateway Integration Robustness:**
     *   **Refined Error Handling:** Improve error handling for payment gateway interactions. Provide more specific and user-friendly error messages for different failure scenarios (e.g., insufficient funds, card declined, gateway timeout).
     *   **Status Synchronization:** Ensure robust synchronization of payment statuses between Kipochi and the payment gateways, especially for asynchronous payment methods.
     *   **API Rate Limiting (Gateway Interactions):** If interacting with external payment gateway APIs frequently, implement or review rate-limiting strategies to avoid exceeding API quotas.
 
-## Phase 2: Enhancing User Experience & WhatsApp Integration (Medium Priority)
+### Phase 2: Enhancing User Experience & WhatsApp Integration (Medium Priority)
+_(Post-MVP Completion: ~25%)_
 
 This phase focuses on improving the user interface, user journey, and the core WhatsApp integration.
 
@@ -40,7 +59,8 @@ This phase focuses on improving the user interface, user journey, and the core W
 3.  **Donation Flow Enhancements:**
     *   **Payment Method Feedback:** Provide clearer feedback during the payment process for different payment methods, especially for those requiring out-of-app confirmation (like USSD pushes).
 
-## Phase 3: Advanced Features & Scalability (Medium to Lower Priority / Iterative)
+### Phase 3: Advanced Features & Scalability (Medium to Lower Priority / Iterative)
+_(Post-MVP Completion: ~20%)_
 
 This phase focuses on adding more advanced features and ensuring the platform can scale effectively. Some items can be implemented iteratively.
 
@@ -59,16 +79,14 @@ This phase focuses on adding more advanced features and ensuring the platform ca
     *   **Dashboard UI Optimization:** Optimize the loading and rendering performance of the analytics dashboard, especially when dealing with large datasets.
     *   **Advanced Export Options:** Enhance data export functionality from the analytics dashboard, potentially offering more customization for CSV/PDF reports (e.g., selecting specific columns, date ranges).
 
-5.  **Recurring Donations Robustness:**
+5.  **Recurring Donations & Pledges Robustness:**
     *   **Payment Error & Status Handling:** Implement robust handling for errors and status changes related to recurring payments (e.g., card expiry, payment failures, subscription cancellations). Provide clear notifications to users and organizers.
+    *   **Automated Reminders:** Enhance the cron job for sending pledge and recurring payment reminders.
 
-6.  **Multi-Language Support:**
-    *   **Language Management:** Implement a system for easily adding, removing, and managing translations for different languages.
-    *   **User Language Preference:** Allow users to set their preferred language for the application interface.
+### Phase 4: Operational Monitoring & Maintenance
+_(Post-MVP Completion: ~5%)_
 
-## Operational Monitoring & Maintenance
-
-This section outlines key ongoing processes and considerations for maintaining a healthy, secure, and performant application.
+This section outlines key ongoing processes and considerations for maintaining a healthy, secure, and performant application in a production environment.
 
 1.  **Monitoring & Alerting:**
     *   **Tooling:** Set up and configure monitoring tools (e.g., Grafana with Prometheus, ELK Stack, Datadog, Sentry, CloudWatch) to track application performance, errors, and infrastructure metrics.
@@ -78,33 +96,13 @@ This section outlines key ongoing processes and considerations for maintaining a
 2.  **Centralized Logging:**
     *   **Strategy:** Implement centralized logging (e.g., using ELK Stack, CloudWatch Logs, Papertrail, Loggly) to collect, store, and analyze logs from all application services and infrastructure components.
     *   **Log Content:** Ensure logs are structured, informative, and include timestamps, severity levels, service names, request IDs, user IDs (where appropriate and GDPR-compliant), and relevant context for debugging and auditing.
-    *   **Log Review:** Establish a process for regular review of logs to identify trends, potential issues, and security events.
 
 3.  **Database Management:**
     *   **Backups:** Implement regular, automated database backups (e.g., daily full backups, point-in-time recovery).
     *   **Disaster Recovery (DR):** Develop and regularly test a disaster recovery plan, including procedures for restoring data from backups and failing over to a secondary environment if necessary.
-    *   **Performance Monitoring:** Monitor database query performance, index usage, and connection pooling. Optimize slow queries and schema as needed.
 
 4.  **Dependency & Security Management:**
     *   **Dependency Updates:** Regularly check for updates to all software dependencies (OS, libraries, frameworks) using tools like `npm outdated` or dedicated vulnerability scanning services.
     *   **Security Patches:** Apply security patches promptly to mitigate known vulnerabilities.
     *   **Vulnerability Scanning:** Conduct regular automated and manual vulnerability scanning of the application and infrastructure.
     *   **Security Audits:** Periodically perform comprehensive security audits and penetration testing, especially after major changes.
-
-5.  **Performance Optimization:**
-    *   **Proactive Monitoring:** Continuously monitor application performance metrics.
-    *   **Profiling:** Use profiling tools to identify performance bottlenecks in both frontend and backend code.
-    *   **Optimization Cycles:** Dedicate time for regular performance optimization based on monitoring data and user feedback. This includes code refactoring, query optimization, caching strategies, and infrastructure scaling.
-
-6.  **Infrastructure Maintenance:**
-    *   **OS Patching:** Regularly patch operating systems on servers and containers.
-    *   **Resource Scaling:** Monitor resource utilization and scale infrastructure (CPU, memory, storage, network) up or down as needed to meet demand efficiently.
-    *   **Cost Optimization:** Regularly review cloud resource usage and costs to identify opportunities for optimization.
-
-## Continuous Improvement
-
-*   **User Feedback:** Regularly collect and analyze user feedback to identify new areas for improvement.
-*   **Performance Monitoring (Application Level):** Continuously monitor application-specific performance indicators and identify bottlenecks in code or architecture.
-*   **A/B Testing (Optional):** For significant new features or UI changes, consider A/B testing to make data-driven decisions.
-
-This plan provides a structured approach to enhancing and maintaining the Kipochi application. Priorities may shift based on user feedback, business goals, and resource availability.
