@@ -1,4 +1,5 @@
-# Placeholder for Kipochi Application CI/CD Pipeline using GitHub Actions
+# Kipochi Application CI/CD Pipeline using GitHub Actions
+# This workflow builds, tests, and deploys the application.
 
 name: Kipochi CI/CD
 
