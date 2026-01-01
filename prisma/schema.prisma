@@ -1,18 +1,11 @@
-// prisma/schema.prisma
-
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
-  // The 'directUrl' is essential for Prisma Migrate to work correctly with the Data Proxy.
-  // It provides a direct connection to the database for migration commands.
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
 }
 
 generator client {
   provider = "prisma-client-js"
-  // The 'dataProxy' feature enables Prisma Client to connect via the Prisma Data Proxy.
-  // This is essential for serverless environments where direct DB connections are challenging.
-  previewFeatures = ["dataProxy"]
 }
 
 // --- ENUMS ---

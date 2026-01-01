@@ -1001,7 +1001,7 @@ export default function MchangaPage() {
                                                 type="number"
                                                 placeholder="Goal Amount"
                                                 value={newCampaign.goalAmount || ''} 
-                                                onChange={(e) => setNewCampaign({ ...newCampaign, goalAmount: Number(e.target.value)))}
+                                                onChange={(e) => setNewCampaign({ ...newCampaign, goalAmount: Number(e.target.value) })}
                                                 disabled={isCreatingCampaign}
                                             />
                                             <Select value={newCampaign.currency} onValueChange={(value) => setNewCampaign({ ...newCampaign, currency: value })} disabled={isCreatingCampaign}>

@@ -1,4 +1,3 @@
-
 // src/components/campaign/CampaignForm.tsx
 "use client";
 
@@ -23,7 +22,7 @@ import { useCampaignsContext } from "@/contexts/CampaignsContext";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/hooks/use-toast";
 import type { Campaign } from "@/lib/types";
-import React, { useState } from "react"; // Added React import
+import React, { useState } from "react";
 import { Loader2, Link as LinkIcon, RefreshCwIcon, ShieldAlert, MessageSquareText, Percent } from "lucide-react"; 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -32,6 +31,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import NextLink from 'next/link';
 import { format } from 'date-fns';
 
+// Helper function to get today's date in YYYY-MM-DD format
+function getTodayDateString(): string {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 const campaignFormSchema = z.object({
   name: z.string().min(5, "Campaign name must be at least 5 characters long."),
@@ -39,7 +46,7 @@ const campaignFormSchema = z.object({
   goalAmount: z.coerce.number().positive("Goal amount must be a positive number."),
   creatorName: z.string().min(2, "Your name must be at least 2 characters long."), 
   currency: z.string().min(3, "Currency code must be 3 characters").max(3, "Currency code must be 3 characters").default("KES"),
-  category: z.string().min(3, "Category is required.").default("General"),
+  category: z.string().min(3, "Category is required.").default("OTHER"),
   startDate: z.string().optional().refine(val => !val || !isNaN(Date.parse(val)), { 
     message: "Start date must be a valid date string."
   }),
@@ -64,37 +71,34 @@ const campaignFormSchema = z.object({
     message: "You must agree to the terms and privacy policy."
   }), 
 }).refine(data => {
-  if (data.isGroupOnly && (!data.whatsAppGroupId || data.whatsAppGroupId.length < 5) && !data.whatsAppGroupInviteLink) {
-    // Validation for group-only campaigns: recommend providing group ID or invite link.
-  }
   if (data.startDate && data.endDate && new Date(data.endDate) <= new Date(data.startDate)) {
-    form.setError("endDate", { message: "End date must be after the start date." }); 
     return false;
   }
   return true; 
 }, {
-  message: "For group-only campaigns, providing a WhatsApp Group ID and/or Invite Link is highly recommended for integration. Also, end date must be after start date.",
-  path: ["isGroupOnly"], 
+  message: "End date must be after the start date.",
+  path: ["endDate"], 
 });
 
 type CampaignFormValues = z.infer<typeof campaignFormSchema>;
 
 const categories = [
-  "Education", 
-  "Health", 
-  "Community", 
-  "Environment", 
-  "Emergency", 
-  "Arts", 
-  "Sports", 
-  "Wedding",
-  "Funeral",
-  "Graduation",
-  "Get Together",
-  "Birthday",
-  "Family Reunion",
-  "Other"
+  { value: "EDUCATION", label: "Education" },
+  { value: "HEALTH", label: "Health" },
+  { value: "COMMUNITY", label: "Community" },
+  { value: "ENVIRONMENT", label: "Environment" },
+  { value: "EMERGENCY", label: "Emergency" },
+  { value: "ARTS", label: "Arts" },
+  { value: "SPORTS", label: "Sports" },
+  { value: "WEDDING", label: "Wedding" },
+  { value: "FUNERAL", label: "Funeral" },
+  { value: "GRADUATION", label: "Graduation" },
+  { value: "GET_TOGETHER", label: "Get Together" },
+  { value: "BIRTHDAY", label: "Birthday" },
+  { value: "FAMILY_REUNION", label: "Family Reunion" },
+  { value: "OTHER", label: "Other" }
 ];
+
 const currencies = ["KES", "UGX", "TZS", "RWF", "USD", "EUR", "GBP"];
 
 
@@ -112,8 +116,8 @@ export function CampaignForm() {
       goalAmount: 10000,
       creatorName: "",
       currency: "KES",
-      category: "General",
-      startDate: format(new Date(), 'yyyy-MM-dd'), 
+      category: "OTHER",
+      startDate: getTodayDateString(), 
       endDate: "",
       coverImage: "",
       isGroupOnly: false,
@@ -150,7 +154,7 @@ export function CampaignForm() {
         whatsAppGroupInviteLink: values.isGroupOnly ? values.whatsAppGroupInviteLink : undefined,
         allowsRecurringDonations: values.allowsRecurringDonations,
         sendDonationUpdatesToGroup: values.isGroupOnly ? values.sendDonationUpdatesToGroup : false,
-        fxBufferPercentage: values.fxBufferPercentage, // Pass as percentage
+        fxBufferPercentage: values.fxBufferPercentage,
       };
       
       const newCampaign = await createCampaignAction(campaignDataForAction);
@@ -292,7 +296,7 @@ export function CampaignForm() {
                     </FormControl>
                     <SelectContent>
                       {categories.map(cat => (
-                         <SelectItem key={cat} value={cat}>{cat}</SelectItem>
+                         <SelectItem key={cat.value} value={cat.value}>{cat.label}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -325,7 +329,7 @@ export function CampaignForm() {
                       <Input 
                         type="date" {...field} 
                         value={field.value ? format(new Date(field.value), 'yyyy-MM-dd') : ""}
-                        min={format(new Date(), 'yyyy-MM-dd')} 
+                        min={new Date().toLocaleDateString('en-CA')}
                       />
                     </FormControl>
                     <FormDescription>When the campaign will officially start. Defaults to today.</FormDescription>
@@ -342,8 +346,8 @@ export function CampaignForm() {
                     <FormControl>
                       <Input 
                         type="date" {...field} 
-                        value={field.value ? format(new Date(field.value), 'yyyy-MM-dd') : ""}
-                        min={watchStartDate ? format(new Date(new Date(watchStartDate).getTime() + 86400000), 'yyyy-MM-dd') : format(new Date(Date.now() + 86400000), 'yyyy-MM-dd')} 
+                        value={field.value || ""}
+                        min={watchStartDate ? new Date(new Date(watchStartDate).getTime() + 86400000).toLocaleDateString('en-CA') : new Date(Date.now() + 86400000).toLocaleDateString('en-CA')}
                       />
                     </FormControl>
                     <FormDescription>Leave blank if campaign is ongoing. Must be after start date.</FormDescription>
@@ -539,7 +543,7 @@ export function CampaignForm() {
                 </AlertDescription>
             </Alert>
             
-            <Button type="submit" className="w-full" disabled={isSubmitting || !form.formState.isValid}>
+            <Button type="submit" className="w-full" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -555,4 +559,3 @@ export function CampaignForm() {
     </Card>
   );
 }
-
