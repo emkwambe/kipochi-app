@@ -33,6 +33,7 @@ export interface MakeDonationInput {
     status?: 'active' | 'paused' | 'cancelled' | 'completed';
   };
   fulfilledPledgeId?: string;
+  phoneNumber?: string;
 }
 
 /**
@@ -79,7 +80,7 @@ export async function makeDonation(
       currency: input.currency,
       donorName: input.donorName,
       campaignName: campaign.name,
-      phoneNumber: donorProfile?.phoneNumber, // Pass phone number if available
+      phoneNumber: input.phoneNumber ?? donorProfile?.phoneNumber, // Pass phone number if available
     }
   );
   
@@ -114,13 +115,9 @@ export async function makeDonation(
 
   if (paymentResult.success) {
     // Generate AI receipt and send notifications only on success
-    const receiptResult = await generateAutomatedReceipt({
-      donorName: updatedDonation.donorName,
-      amount: updatedDonation.amount,
-      campaignName: campaign.name,
-      transactionId: updatedDonation.transactionId || updatedDonation.id,
-      date: new Date().toLocaleDateString(),
-    });
+    // AI receipt generation disabled until GEMINI_API_KEY is configured
+    // const receiptResult = await generateAutomatedReceipt({...});
+    const receiptResult = { receiptImage: null };
 
     finalDonation = await campaignService.updateDonation(updatedDonation.id, {
         receiptImage: receiptResult.receiptImage
